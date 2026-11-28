@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.443.0 — GPUs in the sandbox
+
+### Changed
+
+- On Linux the sandbox's commands, and subagents', reach the GPUs: the GPUs' devices that exist (`/dev/dxg` on WSL, `/dev/nvidia*`, `/dev/dri`, `/dev/kfd`) are in its own `/dev`, in both modes, so `nvidia-smi` and CUDA work there. Before, WSL's `nvidia-smi` said "GPU access blocked by the operating system".
+
 ## 2.442.3 — Claude Code's files on macOS and Windows
 
 ### Fixed

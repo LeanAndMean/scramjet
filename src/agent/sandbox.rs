@@ -1742,6 +1742,24 @@ pub(super) fn low(root: &Path) -> Result<Command, String> {
     Ok(process)
 }
 
+/// The GPUs' devices under `dev` that exist: WSL's, NVIDIA's, DRM's and AMD's compute one.
+#[cfg(unix)]
+fn gpu_devices(dev: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dev) else {
+        return Vec::new();
+    };
+    let mut devices: Vec<PathBuf> = (entries.flatten())
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            matches!(&*name, "dxg" | "dri" | "kfd") || name.starts_with("nvidia")
+        })
+        .map(|entry| entry.path())
+        .collect();
+    devices.sort();
+    devices
+}
+
 #[cfg(unix)]
 fn confined(root: &Path, hidden: &Hidden, sandbox: Option<&Sandbox>) -> Result<Command, String> {
     let writable = sandbox.is_some_and(|sandbox| sandbox.mode == SandboxMode::WorkspaceWrite);
@@ -1771,6 +1789,9 @@ fn confined(root: &Path, hidden: &Hidden, sandbox: Option<&Sandbox>) -> Result<C
         "--tmpfs",
         "/run",
     ]);
+    for device in gpu_devices(Path::new("/dev")) {
+        process.arg("--dev-bind").arg(&device).arg(&device);
+    }
     match hidden.scratch.as_ref().and_then(|scratch| scratch.path()) {
         Some(scratch) => process.arg("--bind").arg(scratch).arg("/tmp"),
         None => process.args(["--tmpfs", "/tmp"]),
@@ -3513,6 +3534,65 @@ echo x > ../.netrc; touch ../.ssh/new; echo done";
             refused.ends_with("add it with /add-dir or sandbox.filesystem.allowRead"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn the_gpus_devices_are_those_of_their_names() {
+        let dev = std::env::temp_dir().join(format!("scramjet-dev-{}", std::process::id()));
+        let _scratch = crate::agent::tests::ScratchDir::new(dev.clone());
+        for name in [
+            "dxg",
+            "nvidia0",
+            "nvidiactl",
+            "nvidia-caps",
+            "dri",
+            "kfd",
+            "null",
+            "sda",
+        ] {
+            std::fs::write(dev.join(name), "").unwrap();
+        }
+        let names: Vec<String> = (super::gpu_devices(&dev).iter())
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["dri", "dxg", "kfd", "nvidia-caps", "nvidia0", "nvidiactl"]
+        );
+        assert!(super::gpu_devices(&dev.join("none")).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sandboxed_commands_reach_the_gpus_in_both_modes() {
+        super::available().expect("bubblewrap works here");
+        let root = std::env::temp_dir().join(format!("scramjet-gpus-{}", std::process::id()));
+        let _scratch = crate::agent::tests::ScratchDir::new(root.clone());
+        let devices = super::gpu_devices(std::path::Path::new("/dev"));
+        let listed: Vec<String> = devices.iter().map(|d| d.display().to_string()).collect();
+        let script = format!(
+            "for d in {}; do [ -e $d ] && echo $d; done; true",
+            listed.join(" ")
+        );
+        let hidden = super::Hidden::current(&[], &Default::default());
+        for mode in [
+            super::SandboxMode::ReadOnly,
+            super::SandboxMode::WorkspaceWrite,
+        ] {
+            let sandbox = super::Sandbox {
+                mode,
+                network: false,
+                writable: Vec::new(),
+            };
+            let process = super::sandboxed(&root, &script, &hidden, &sandbox).unwrap();
+            let output = { process }.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let seen: Vec<String> = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(seen, listed, "{mode:?}");
+        }
     }
 
     #[test]
