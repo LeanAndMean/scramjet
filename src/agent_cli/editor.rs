@@ -545,7 +545,7 @@ pub struct Editor {
     double_escape: bool,
     /// Edits one text for a question, as Scramjet's dialog editor: Escape or Ctrl-C cancels.
     dialog: bool,
-    /// The texts Ctrl+U, Ctrl+K, Ctrl+W and Alt+D deleted, the latest last, which Ctrl+Y puts
+    /// The texts Ctrl+U, Ctrl+K, Ctrl+W and Alt+D deleted, the latest last, which Alt+Y puts
     /// in again: Scramjet's kill ring, kept from one prompt to the next.
     kills: Vec<String>,
 }
@@ -560,7 +560,7 @@ enum Last {
     Typing,
     /// Deleted text that the next deletion joins.
     Kill,
-    /// Ctrl+Y or Alt+Y, which Alt+Y can replace.
+    /// Alt+Y, which Alt+Y again replaces.
     Yank,
 }
 
@@ -793,18 +793,8 @@ impl Editor {
                 *browsing = None;
                 true
             }
-            _ if key.is(Binding::Yank) => {
-                match self.kills.last() {
-                    Some(text) => {
-                        buffer.insert(text);
-                        *last = Last::Yank;
-                        *completion = None;
-                    }
-                    None => *last = previous,
-                }
-                true
-            }
-            _ if key.is(Binding::YankPop) => {
+            // Alt+Y is both: right after a yank it cycles.
+            _ if key.is(Binding::YankPop) && (previous == Last::Yank || !key.is(Binding::Yank)) => {
                 let yanked = self.kills.last().map_or(0, String::len);
                 if previous == Last::Yank
                     && self.kills.len() > 1
@@ -816,6 +806,17 @@ impl Editor {
                     *last = Last::Yank;
                 } else {
                     *last = previous;
+                }
+                true
+            }
+            _ if key.is(Binding::Yank) => {
+                match self.kills.last() {
+                    Some(text) => {
+                        buffer.insert(text);
+                        *last = Last::Yank;
+                        *completion = None;
+                    }
+                    None => *last = previous,
                 }
                 true
             }
@@ -1207,7 +1208,7 @@ pub(super) enum Action {
     CycleEffort,
     /// Ctrl+P (1) or Shift+Ctrl+P (-1).
     CycleModel(isize),
-    /// Ctrl-Z.
+    /// `app.suspend`, which has no default key.
     Suspend,
     /// Ctrl-G: edit the text with `$VISUAL` or `$EDITOR` (see `Draft::edited`).
     External,
@@ -1575,7 +1576,7 @@ mod tests {
         let mut editor = prompt_editor(Vec::new());
         let mut draft = editor.draft("one two three".into());
         // Deletions in a row join, in the order the text had.
-        type_in(&mut editor, &mut draft, b"\x17\x17\x19");
+        type_in(&mut editor, &mut draft, b"\x17\x17\x1by");
         assert_eq!(draft.text(), "one two three");
         type_in(&mut editor, &mut draft, b"\x01\x0b");
         assert_eq!(draft.text(), "");
@@ -1585,15 +1586,19 @@ mod tests {
         type_in(&mut editor, &mut draft, b"\x1b[D\x0b\x02\x04\x15");
         assert_eq!(draft.text(), "");
         assert_eq!(editor.kills, ["two three", "one two three", "d", "ab "]);
-        // The editor keeps them for the next prompt; Alt+Y right after Ctrl+Y goes back.
+        // The editor keeps them for the next prompt; Alt+Y again right after goes back.
         let mut draft = editor.draft("x".into());
-        type_in(&mut editor, &mut draft, b"\x19");
+        type_in(&mut editor, &mut draft, b"\x1by");
         assert_eq!(draft.text(), "xab ");
         type_in(&mut editor, &mut draft, b"\x1by");
         assert_eq!(draft.text(), "xd");
         type_in(&mut editor, &mut draft, b"\x1by\x1by");
         assert_eq!(draft.text(), "xtwo three");
+        // After another key, Alt+Y yanks again.
         type_in(&mut editor, &mut draft, b"\x1b[D\x1by");
+        assert_eq!(draft.text(), "xtwo thretwo threee");
+        // Ctrl+Z undoes it.
+        type_in(&mut editor, &mut draft, b"\x1a");
         assert_eq!(draft.text(), "xtwo three");
         // One undo takes out what one Alt+Y put in.
         type_in(&mut editor, &mut draft, b"\x1b[C\x1f");
@@ -1603,10 +1608,10 @@ mod tests {
         type_in(&mut editor, &mut draft, b"\x02\x02\x02\x02\x0b\x0b");
         assert_eq!(draft.text(), "acd");
         assert_eq!(editor.kills.last().unwrap(), "b\n");
-        // Without deleted text, Ctrl+Y and Alt+Y do nothing.
+        // Without deleted text, Alt+Y does nothing.
         let mut editor = prompt_editor(Vec::new());
         let mut draft = editor.draft("a".into());
-        type_in(&mut editor, &mut draft, b"\x19\x1by");
+        type_in(&mut editor, &mut draft, b"\x1by\x1by");
         assert_eq!(draft.text(), "a");
     }
 
@@ -1662,6 +1667,11 @@ mod tests {
         assert_eq!(draft.text(), "oneX");
         draft.replace("forked".into());
         type_in(&mut editor, &mut draft, b"\x1e");
+        assert_eq!(draft.text(), "forked");
+        // Ctrl+Z and Ctrl+Y do the same.
+        type_in(&mut editor, &mut draft, b"\x1a");
+        assert_eq!(draft.text(), "oneX");
+        type_in(&mut editor, &mut draft, b"\x19");
         assert_eq!(draft.text(), "forked");
     }
 

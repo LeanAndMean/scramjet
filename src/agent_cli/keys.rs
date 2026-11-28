@@ -716,7 +716,9 @@ pub(super) mod tests {
         assert!(key("backspace").is(Binding::DeleteCharBackward));
         assert!(!key("ctrl+up").is(Binding::CursorUp));
         assert!(!Key::Idle.is(Binding::Interrupt));
-        assert_eq!(keys(b"\x1a")[0].is(Binding::Undo), cfg!(windows));
-        assert_eq!(keys(b"\x1a")[0].is(Binding::Suspend), cfg!(unix));
+        assert!(keys(b"\x1a")[0].is(Binding::Undo));
+        assert!(!keys(b"\x1a")[0].is(Binding::Suspend));
+        assert!(keys(b"\x19")[0].is(Binding::Redo));
+        assert!(keys(b"\x1by")[0].is(Binding::Yank));
     }
 }

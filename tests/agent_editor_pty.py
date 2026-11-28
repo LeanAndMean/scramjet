@@ -490,8 +490,8 @@ def run(arguments, script, endpoint=closed, status=0, variables={}, columns=60, 
     return output
 
 
-def run_in_shell(script, endpoint, arguments=''):
-    """Runs the agent, with `arguments`, from an interactive shell with job control, which on a
+def run_in_shell(script, endpoint, arguments='', variables={}):
+    """Runs the agent, with `arguments` and the environment's `variables`, from an interactive shell with job control, which on a
     stop restores no terminal mode of its own (dash), so the agent's own restoring is what the
     shell sees."""
     master, slave = pty.openpty()
@@ -501,7 +501,7 @@ def run_in_shell(script, endpoint, arguments=''):
         os.setsid()
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-    variables = dict(env, PS1='$ ')
+    variables = dict(env, PS1='$ ', **variables)
     variables.pop('ENV', None)
     shell = subprocess.Popen([shutil.which('dash') or 'sh', '-i'], cwd=project, env=variables,
                              stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=own_terminal)
@@ -527,7 +527,7 @@ def run_in_shell(script, endpoint, arguments=''):
     def send(data):
         os.write(master, data)
 
-    send(b'stty -g > ../mode; %s %s\r' % (agent(endpoint)[0].encode(), arguments.encode()))
+    send(b'stty -g > ../mode; %s %s\r' % (agent(endpoint, variables['XDG_CONFIG_HOME'])[0].encode(), arguments.encode()))
     script(read, until, send, output)
     send(b'exit\r')
     assert exited(shell, read) == 0, bytes(output[-2000:])
@@ -987,7 +987,11 @@ assert len(sessions) == 1, sessions
 prompts = [item['content'] for item in map(json.loads, open(sessions[0])) if item.get('role') == 'user']
 assert prompts == ['one\ntwo\nthree'], prompts
 run(['--continue'], resumed)
-run([], suspend_without_job_control, hanging)
+# Ctrl+Z undoes by default; suspending is the user's to give it.
+suspending = config_home('suspending')
+with open(os.path.join(suspending, 'scramjet', 'keybindings.json'), 'w') as file:
+    json.dump({'app.suspend': 'ctrl+z'}, file)
+run([], suspend_without_job_control, hanging, variables={'XDG_CONFIG_HOME': suspending})
 run([], cancel_retry)
 run([], escape_cancels_command)
 run(['--ask'], escape_after_approval, approved)
@@ -1934,7 +1938,7 @@ run([], calls_running_together_show_at_once, serve_items([
     [tool_call('call_1', 'bash', {'command': 'echo one-$((0+1)); sleep 2; echo one-$((1+1))'}),
      tool_call('call_2', 'bash', {'command': 'echo two-$((0+1)); sleep 4; echo two-$((1+1))'})],
     [message('Both ended.')]]))
-run_in_shell(suspend_in_shell, talking)
+run_in_shell(suspend_in_shell, talking, variables={'XDG_CONFIG_HOME': suspending})
 
 
 def printing_in_background(read, until, send, output):
@@ -4923,10 +4927,15 @@ def prompt_keys(read, until, send, output):
     on_screen('\u2500' * 20)
     send(b'alpha beta gamma')
     ending(read, output, ['> alpha beta gamma'])
-    # Ctrl+W twice deletes two words, which Ctrl+Y puts back as one, here at the start.
+    # Ctrl+W twice deletes two words, which Alt+Y puts back as one, here at the start.
     send(b'\x17\x17')
     ending(read, output, ['> alpha'])
-    send(b'\x01\x19')
+    send(b'\x01\x1by')
+    ending(read, output, ['> beta gammaalpha'])
+    # Ctrl+Z undoes it and Ctrl+Y redoes it, as Ctrl+- and Ctrl+^ do.
+    send(b'\x1a')
+    ending(read, output, ['> alpha'])
+    send(b'\x19')
     ending(read, output, ['> beta gammaalpha'])
     # Ctrl+- undoes that; Ctrl+] then p jumps to the p, where X goes in.
     send(b'\x1f')

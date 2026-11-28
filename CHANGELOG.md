@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.444.0 — Ctrl+Z undoes, Ctrl+Y redoes
+
+### Changed
+
+- In the prompt Ctrl+Z undoes and Ctrl+Y redoes on every platform, as in Windows' editors (Ctrl+_, Ctrl+Shift+- and Ctrl+6 still do too). Suspending to the shell has no key by default: `{"app.suspend": "ctrl+z"}` in `keybindings.json` gives Ctrl+Z back to it. Pasting the text deleted last (yank) moves from Ctrl+Y to Alt+Y, which pressed again cycles through what was deleted before.
+
 ## 2.443.0 — GPUs in the sandbox
 
 ### Changed
