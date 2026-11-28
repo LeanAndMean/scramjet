@@ -64,7 +64,7 @@ pub fn lint(set: &Set, mcp_servers: &[String]) -> (Vec<Diagnostic>, Vec<PathBuf>
         if let Some(command) = command {
             found.extend(framing(
                 &lines,
-                command.delegate_only,
+                command.helper,
                 command.argument_hint.is_some(),
             ));
         }
@@ -79,6 +79,7 @@ pub fn lint(set: &Set, mcp_servers: &[String]) -> (Vec<Diagnostic>, Vec<PathBuf>
         diagnostics.extend(tools);
         diagnostics.extend(checks::statuses(path, &lines));
         diagnostics.extend(checks::old_tool_names(path, &lines));
+        diagnostics.extend(checks::old_helper_key(path, &content));
         diagnostics.extend(checks::references(set, &commands, path, &content, &lines));
     }
     for path in &agents {
@@ -260,13 +261,13 @@ fn goals(lines: &[(usize, &str)]) -> Vec<Found> {
 }
 
 /// Whether the arguments are substituted once, inside the one context block a top-level
-/// (`<user-context>`) or delegate-only (`<caller-context>`) command frames them in.
-fn framing(lines: &[(usize, &str)], delegate_only: bool, takes_arguments: bool) -> Option<Found> {
+/// (`<user-context>`) or helper (`<caller-context>`) command frames them in.
+fn framing(lines: &[(usize, &str)], helper: bool, takes_arguments: bool) -> Option<Found> {
     let text = (lines.iter())
         .map(|(_, text)| *text)
         .collect::<Vec<_>>()
         .join("\n");
-    let (expected, unexpected) = match delegate_only {
+    let (expected, unexpected) = match helper {
         true => ("caller-context", "user-context"),
         false => ("user-context", "caller-context"),
     };
@@ -297,8 +298,8 @@ fn framing(lines: &[(usize, &str)], delegate_only: bool, takes_arguments: bool) 
     let line = (lines.iter())
         .find(|(_, text)| text.contains("-context>") || SUBSTITUTION.is_match(text))
         .map(|(line, _)| *line);
-    let kind = match delegate_only {
-        true => "delegate-only",
+    let kind = match helper {
+        true => "helper (user-invocable: false)",
         false => "top-level",
     };
     let message = format!(
@@ -457,8 +458,8 @@ mod tests {
     }
 
     #[test]
-    fn a_delegate_only_command_frames_its_arguments_as_its_callers() {
-        let body = "---\ndelegate-only: true\n---\n## Goals\n\n- A\n\n## Input\n\n<user-context>\n$ARGUMENTS\n\
+    fn a_helper_command_frames_its_arguments_as_its_callers() {
+        let body = "---\nuser-invocable: false\n---\n## Goals\n\n- A\n\n## Input\n\n<user-context>\n$ARGUMENTS\n\
 </user-context>\n";
         let fixed = body.replace("user-context", "caller-context");
         let hinted = "---\nargument-hint: X\n---\n## Goals\n\n- A\n";
@@ -688,6 +689,37 @@ which Scramjet reads as its find"
     }
 
     #[test]
+    fn delegate_only_is_warned_about_unless_user_invocable_false_says_it_too() {
+        let found = lint_files(
+            "helper-key",
+            &[
+                (
+                    "commands/old.md",
+                    "---\ndelegate-only: true\n---\n## Goals\n\n- A\n",
+                ),
+                (
+                    "commands/both.md",
+                    "---\nuser-invocable: false\ndelegate-only: true\n---\n## Goals\n\n- B\n",
+                ),
+                (
+                    "commands/clash.md",
+                    "---\ndescription: C\nuser-invocable: true\ndelegate-only: true\n---\n\
+## Goals\n\n- C\n",
+                ),
+                (
+                    "commands/new.md",
+                    "---\nuser-invocable: false\n---\n## Goals\n\n- D\n",
+                ),
+            ],
+        );
+        let expected = [
+            ("commands/clash.md", "key-renamed", Some(4)),
+            ("commands/old.md", "key-renamed", Some(2)),
+        ];
+        assert_eq!(found, owned(&expected));
+    }
+
+    #[test]
     fn old_tool_names_in_a_body_are_warned_about_unless_the_line_names_the_new_one() {
         let body = "## Goals\n\n- A\n\n## Report\n\n\
 Then call `report_scramjet_command_status`, or suggest_scramjet_next_steps outside one.\n\
@@ -748,7 +780,7 @@ A `function_call` line named `handoff` whose `arguments` holds its `status`.\n\
 ## Goals\n\n- A\n\nThen /set:second, (/set:gone) or /other:thing; see `/set:second`.\n";
         let second = "---\nnext:\n  mode: open\n  candidates: []\n  blacklist: [set:first]\n---\n\
 ## Goals\n\n- B\n";
-        let helper = "---\ndelegate-only: true\n---\n## Goals\n\n- C\n";
+        let helper = "---\nuser-invocable: false\n---\n## Goals\n\n- C\n";
         let edges = "edges:\n  set:first:\n    set:second: chain\n    set:third: pause\n  \
 set:second:\n    set:first: pause\n    set:third: chain\n  set:helper:\n    \"*\": pause\n";
         let found = lint_files(

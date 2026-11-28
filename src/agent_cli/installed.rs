@@ -161,7 +161,7 @@ pub(super) fn listing(loaded: &Loaded) -> Listing {
     listing.section("Command sets", sets);
     let commands = (loaded.commands.iter())
         .map(|command| {
-            let delegated = match command.delegate_only {
+            let delegated = match command.helper {
                 true => "Run by other commands, so not in the / list; typed in full, it runs.\n",
                 false => "",
             };
@@ -525,7 +525,7 @@ mod tests {
         );
         write(
             &scramjet::os::join(&set, "commands/inner.md"),
-            "---\ndescription: Help\ndelegate-only: true\n---\nHelp\n",
+            "---\ndescription: Help\nuser-invocable: false\n---\nHelp\n",
         );
         write(&scramjet::os::join(&set, "agents/helper.md"), "");
         let root = base.join("project");

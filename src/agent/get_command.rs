@@ -144,7 +144,7 @@ mod tests {
             ),
             (
                 "rs:read.md",
-                "---\ndelegate-only: true\nallowed-tools: bash, read\n---\nRead <caller-context>$1 \
+                "---\nuser-invocable: false\nallowed-tools: bash, read\n---\nRead <caller-context>$1 \
 then ${@:2}</caller-context>",
             ),
             (

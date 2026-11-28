@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 pub(super) const USAGE: &str = "Usage: scramjet lint [--strict] [--json] DIR...
 DIR: a command set, or a package holding sets. Errors are files the harness would skip, warnings
 what it would ignore and commands without an early ## Goals list or with their arguments outside
-one <user-context> (delegate-only: <caller-context>) block; also ':' in file names, no set.yaml,
+one <user-context> (a helper's: <caller-context>) block; also ':' in file names, no set.yaml,
 tool names Claude Code denies or no harness has, statuses the harness refuses, next steps, edges
-and /set:command mentions that lead nowhere, and a plugin.json naming the set otherwise.
+and /set:command mentions that lead nowhere, delegate-only without user-invocable: false, and a
+plugin.json naming the set otherwise.
 --strict fails on warnings too.";
 
 pub(super) fn run(command: &str, arguments: &[String]) -> Option<Result<(), String>> {

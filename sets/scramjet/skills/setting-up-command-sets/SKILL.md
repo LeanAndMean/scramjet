@@ -35,7 +35,7 @@ For a command set, a major version is a change that breaks how someone uses it: 
 
 ### Claude Code compatibility
 
-Whether the set should also load as a Claude Code plugin (`claude --plugin-dir <repository>` to try it). If so: `.claude-plugin/plugin.json` with the same `name` as `set.yaml` (or its commands run under another prefix there), `description`, `author`, `license`, and tool names in Claude Code's spelling (`Bash`, `Read`) in `allowed-tools` and `tools`. Scramjet-only features (`next`, `delegate`, the publication tools, `autonomy-defaults.yaml`) have no counterpart in Claude Code; say in the README what works there. For a marketplace, `claude plugin tag` makes `<name>--v<version>` tags.
+Whether the set should also load as a Claude Code plugin (`claude --plugin-dir <repository>` to try it). If so: `.claude-plugin/plugin.json` with the same `name` as `set.yaml` (or its commands run under another prefix there), `description`, `author`, `license`, and tool names in Claude Code's spelling (`Bash`, `Read`) in `allowed-tools` and `tools`. Scramjet-only features (`next`, `get_command`, the publication tools, `autonomy-defaults.yaml`) have no counterpart in Claude Code; say in the README what works there. A helper's `user-invocable: false` hides it from the `/` list in both, but Claude Code also refuses it typed in full, where Scramjet runs it. For a marketplace, `claude plugin tag` makes `<name>--v<version>` tags.
 
 ### License
 

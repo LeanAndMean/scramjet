@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.447.0 — Helpers say `user-invocable: false`
+
+### Changed
+
+- A command whose instructions only other commands get is marked with Claude Code's `user-invocable: false`, which keeps it out of the `/` list, the model's list of commands and next steps; `delegate-only: true` is still read the same way. `scramjet lint` warns on `delegate-only: true` without `user-invocable: false`, and messages say "not user-invocable".
+
 ## 2.446.0 — `update` names the local command sets it leaves alone
 
 ### Changed

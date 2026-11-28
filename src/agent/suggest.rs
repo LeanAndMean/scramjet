@@ -118,7 +118,7 @@ mod tests {
         Commands::parsed(&[
             ("rs:loop.md", "Loop"),
             ("rs:steer.md", "Steer"),
-            ("rs:helper.md", "---\ndelegate-only: true\n---\nHelp"),
+            ("rs:helper.md", "---\nuser-invocable: false\n---\nHelp"),
         ])
     }
 
@@ -145,7 +145,7 @@ mod tests {
             "Handed off: the user sees the list of next steps with /rs:loop 5, in this session \
 recommended, and accepts or dismisses it. The turn ends here."
         );
-        // A delegate-only command is left out; a text step goes into the editor when chosen.
+        // A helper is left out; a text step goes into the editor when chosen.
         let shown: Vec<_> = (suggested.steps.iter())
             .map(|step| (step.index, step.command.as_deref()))
             .collect();

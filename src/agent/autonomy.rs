@@ -320,7 +320,7 @@ impl Approval {
 }
 
 /// The publications of the commands whose policy can approve them: those run by the user (not
-/// `delegate-only`), with each publication tool their `allowed-tools` name.
+/// helpers), with each publication tool their `allowed-tools` name.
 #[derive(Debug)]
 pub struct Approvals {
     pub list: Vec<Approval>,
@@ -342,11 +342,7 @@ impl Approvals {
             ),
         };
         let mut list = Vec::new();
-        for command in commands
-            .list()
-            .iter()
-            .filter(|command| !command.delegate_only)
-        {
+        for command in commands.list().iter().filter(|command| !command.helper) {
             let declared = |tool: &str| {
                 (command.allowed_tools.iter().flatten()).any(|allowed| allowed == tool)
             };
@@ -1174,7 +1170,7 @@ publications:\n  rs:loop:\n    create_pr: auto-approve\n"
         );
         file(
             "sets/rs/commands/helper.md",
-            "---\ndelegate-only: true\nallowed-tools: [create_pr]\n---\nHelp",
+            "---\nuser-invocable: false\nallowed-tools: [create_pr]\n---\nHelp",
         );
         file("sets/rs/commands/plain.md", "Plain");
         file(
@@ -1192,7 +1188,7 @@ publications:\n  rs:loop:\n    create_pr: auto-approve\n"
             setting,
             default,
         };
-        // Without the user's file the set decides, in the tools' order; a delegate-only command
+        // Without the user's file the set decides, in the tools' order; a helper
         // and one that names no publication tool have none.
         let approvals = Approvals::load(Some(&global), &commands);
         assert_eq!(

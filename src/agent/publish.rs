@@ -115,7 +115,7 @@ impl Policy<'_> {
             return false;
         };
         let declared = (command.allowed_tools.iter().flatten()).any(|allowed| allowed == tool);
-        if command.delegate_only || !declared {
+        if command.helper || !declared {
             return false;
         }
         let setting = match autonomy::publication_override(self.autonomy, &command.name, tool) {

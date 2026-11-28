@@ -353,6 +353,26 @@ pub(super) fn old_tool_names(path: &Path, lines: &[(usize, &str)]) -> Vec<Diagno
     found
 }
 
+/// `delegate-only: true` without `user-invocable: false`, which says the same in Claude Code's
+/// words (Scramjet 1 reads only the old key, so a set for both keeps both).
+pub(super) fn old_helper_key(path: &Path, content: &str) -> Vec<Diagnostic> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let (frontmatter, _) = commands::split_frontmatter(content);
+    let Ok(frontmatter) = yaml::first(&frontmatter) else {
+        return Vec::new();
+    };
+    if frontmatter["delegate-only"] != Yaml::Boolean(true)
+        || frontmatter["user-invocable"] == Yaml::Boolean(false)
+    {
+        return Vec::new();
+    }
+    let line = frontmatter_line(content, "delegate-only");
+    let message = "\"delegate-only: true\" is the old form of \"user-invocable: false\", still \
+                   read: add \"user-invocable: false\", which Claude Code reads too, and keep \
+                   \"delegate-only\" only for Scramjet 1";
+    vec![warning("key-renamed", path, line, message.to_owned())]
+}
+
 /// The name in `known` nearest `name` by edits, ignoring case, if near enough to be a slip.
 fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let name = name.to_lowercase();
@@ -450,9 +470,9 @@ pub(super) fn statuses(path: &Path, lines: &[(usize, &str)]) -> Vec<Diagnostic> 
 /// another set, which this lint does not see.
 fn unusable(name: &str, set: &Set, commands: &Commands) -> Option<String> {
     match commands.get(name) {
-        Some(command) if command.delegate_only => {
+        Some(command) if command.helper => {
             return Some(format!(
-                "{name} is delegate-only, so it cannot be a next step"
+                "{name} is not user-invocable, so it cannot be a next step"
             ));
         }
         Some(_) => return None,

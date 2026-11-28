@@ -14,7 +14,7 @@ This holds from the first stable release on. The alphas before it kept most old 
 - **Themes:** a theme that was complete stays complete. A color added later takes a value of its own in your theme until you set one.
 - **Next steps and approvals:** `autonomy.yaml`, global and in a project.
 - **Sessions:** every session file a version wrote, with its chain, can be resumed, forked and exported by later ones.
-- **Command sets:** `set.yaml`, commands, agents, skills and `autonomy-defaults.yaml`, and packages' layout.
+- **Command sets:** `set.yaml`, commands, agents, skills and `autonomy-defaults.yaml`, and packages' layout. A helper's `delegate-only: true` is still read as `user-invocable: false`.
 
 A value a version cannot use in a file is warned of and passed over, and the rest of the file applies; the warning names the file and the key. A key it does not know at all is passed over without a word (a misspelt one too), which is why the tests below check that every key of the kept files is still read. Two files are used whole or not at all when one holds a mistake: `autonomy.yaml` (as Scramjet 1 reads it: both read the same file) and a theme lacking a color. A later version never turns a file that was right into one of those.
 

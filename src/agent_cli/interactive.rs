@@ -953,7 +953,7 @@ fn add_shells(agent: &mut Agent, screen: &mut Handle) {
 /// commands that are not only delegated, Claude Code's commands that none of those takes, then the skills as `skill:<name>`; and the MCP servers.
 pub(super) fn completions(agent: &Agent) -> Completions {
     let commands = (agent.commands().list().iter())
-        .filter(|command| !command.delegate_only)
+        .filter(|command| !command.helper)
         .map(command_entry)
         .chain(claude_commands(agent).map(claude_entry))
         .chain(

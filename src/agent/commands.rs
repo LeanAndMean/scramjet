@@ -406,9 +406,10 @@ pub struct Command {
     /// Whether `description` is the frontmatter's.
     described: bool,
     pub argument_hint: Option<String>,
-    /// Meant to be run by another command; Scramjet neither lists it for the model nor runs it
-    /// as a next step, and the `/` list leaves it out, though typed in full it runs.
-    pub delegate_only: bool,
+    /// Its instructions are for other commands to get (`user-invocable: false`, or the older
+    /// `delegate-only: true`): neither listed for the model nor run as a next step, and left out
+    /// of the `/` list, though typed in full it runs.
+    pub helper: bool,
     /// The tools its `allowed-tools` names, `None` without a non-empty list. As in Scramjet,
     /// they are advisory, but for the publications the running command's allow.
     pub(super) allowed_tools: Option<Vec<String>>,
@@ -572,9 +573,9 @@ impl Commands {
             }
         }
         for (name, tools) in defaults {
-            let command = self.get(&name).filter(|command| {
-                !command.delegate_only && command.path.starts_with(&set.directory)
-            });
+            let command = self
+                .get(&name)
+                .filter(|command| !command.helper && command.path.starts_with(&set.directory));
             let Some(command) = command else {
                 self.warnings.push(Problem::in_file(
                     format!(
@@ -633,7 +634,7 @@ impl Commands {
         let lines: Vec<String> = self
             .list
             .iter()
-            .filter(|command| !command.delegate_only)
+            .filter(|command| !command.helper)
             .map(|command| {
                 let prefix = match &command.argument_hint {
                     Some(hint) => format!("/{} {hint}", command.name),
@@ -843,6 +844,18 @@ fn parse(
             false
         }
     };
+    let hidden = match &frontmatter["user-invocable"] {
+        Yaml::BadValue => false,
+        Yaml::Boolean(invocable) => !invocable,
+        other => {
+            notices.push(format!(
+                "{file}: \"user-invocable\" must be true or false when present (got {}; \
+ treated as absent)",
+                json(other)
+            ));
+            false
+        }
+    };
     let allowed_tools = allowed_tools(&frontmatter["allowed-tools"], file, notices);
     Ok(Command {
         name,
@@ -850,7 +863,7 @@ fn parse(
         description,
         described: described.is_some(),
         argument_hint: field("argument-hint").map(|hint| hint.trim().to_owned()),
-        delegate_only,
+        helper: hidden || delegate_only,
         allowed_tools,
         body,
         next,
@@ -1551,11 +1564,19 @@ or agents directory, nor a models.json",
         );
         scratch.file(
             "project/rs/commands/rs:helper.md",
-            "---\ndelegate-only: true\n---\n\nHelp with <caller-context>$ARGUMENTS</caller-context>\n",
+            "---\nuser-invocable: false\n---\n\nHelp with <caller-context>$ARGUMENTS</caller-context>\n",
+        );
+        scratch.file(
+            "project/rs/commands/rs:older.md",
+            "---\ndescription: Older\ndelegate-only: true\n---\nOlder\n",
+        );
+        scratch.file(
+            "project/rs/commands/rs:shown.md",
+            "---\ndescription: Shown\nuser-invocable: true\n---\nShown\n",
         );
         scratch.file(
             "project/rs/commands/rs:odd.md",
-            "---\ndescription: Odd\nargument-hint: \"  <x>  \"\ndelegate-only: \"yes\"\n---\nOdd\n",
+            "---\ndescription: Odd\nargument-hint: \"  <x>  \"\ndelegate-only: \"yes\"\nuser-invocable: no\n---\nOdd\n",
         );
         scratch.file(
             "project/rs/commands/other:notes.md",
@@ -1574,9 +1595,16 @@ or agents directory, nor a models.json",
         let commands = Commands::discover(&Sets::find(&[], &project));
         assert_eq!(
             names(&commands),
-            ["rs:helper", "rs:loop", "rs:odd", "rs:review"]
+            [
+                "rs:helper",
+                "rs:loop",
+                "rs:odd",
+                "rs:older",
+                "rs:review",
+                "rs:shown"
+            ]
         );
-        let review = &commands.list()[3];
+        let review = &commands.list()[4];
         assert_eq!(review.description, "First review");
         assert_eq!(review.path, project.join("rs/commands/rs:review.md"));
         assert_eq!(review.argument_hint.as_deref(), Some("[commits or area]"));
@@ -1599,6 +1627,11 @@ or agents directory, nor a models.json",
                     &project.join("rs/commands/rs:odd.md")
                 ),
                 Problem::in_file(
+                    "rs:odd.md: \"user-invocable\" must be true or false when present (got \
+                     \"no\"; treated as absent)",
+                    &project.join("rs/commands/rs:odd.md")
+                ),
+                Problem::in_file(
                     format!(
                         "skipping project command rs:review at {}: name already registered from \
                          {}",
@@ -1609,11 +1642,11 @@ or agents directory, nor a models.json",
                 ),
             ]
         );
-        // Scramjet's catalog: frontmatter descriptions only, without delegate-only commands.
+        // Scramjet's catalog: frontmatter descriptions only, without helpers of either key.
         assert_eq!(
             commands.catalog(),
             "# Available commands\n\nThe following slash commands can be invoked directly:\n\n\
-- /rs:loop\n- /rs:odd <x>: Odd\n- /rs:review [commits or area]: First review"
+- /rs:loop\n- /rs:odd <x>: Odd\n- /rs:review [commits or area]: First review\n- /rs:shown: Shown"
         );
         assert_eq!(Commands::default().catalog(), "");
         assert_eq!(
@@ -1622,7 +1655,7 @@ or agents directory, nor a models.json",
                 "<scramjet-command name=\"rs:review\">\nFirst HEAD~2..\n</scramjet-command>".into()
             )
         );
-        // A delegate-only command runs when typed in full, as in Scramjet.
+        // A helper runs when typed in full, as in Scramjet.
         assert_eq!(
             commands.expand("/rs:helper a b"),
             Some(

@@ -51,7 +51,7 @@ Each step from one command to another can be set to `chain` (run at once, withou
 
 ## Another command's instructions
 
-A running command can get another's instructions with the `get_command` tool: they come into the same conversation with their arguments, and the running command carries them out as part of its own work; nothing new starts, so it still hands off when its part is over. A command used only that way says `delegate-only: true` and is left out of the `/` list and of next steps. Getting the same command with the same arguments twice in a turn is refused, so two commands cannot loop on each other. With no command running the tool refuses: to run a command, the agent hands it off for you to accept.
+A running command can get another's instructions with the `get_command` tool: they come into the same conversation with their arguments, and the running command carries them out as part of its own work; nothing new starts, so it still hands off when its part is over. A command used only that way says `user-invocable: false`, as in Claude Code, and is left out of the `/` list and of next steps (the older `delegate-only: true` is still read). Getting the same command with the same arguments twice in a turn is refused, so two commands cannot loop on each other. With no command running the tool refuses: to run a command, the agent hands it off for you to accept.
 
 ## Publications
 

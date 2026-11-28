@@ -1424,6 +1424,10 @@ fn the_files_of_earlier_versions_are_read_as_they_were() {
         );
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["model"], "fixture-model", "{name}");
+        // The set's commands are offered to the model, its helpers (from 2.447) not.
+        let offered = body.to_string();
+        assert!(offered.contains("/ship:commit"), "{name}: {offered}");
+        assert!(!offered.contains("/ship:message"), "{name}: {offered}");
         assert_eq!(body["reasoning"]["effort"], "high", "{name}");
         let input = body["input"].to_string();
         for earlier in [

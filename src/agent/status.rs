@@ -485,7 +485,7 @@ pub(super) fn validation_failed(tool: &str, errors: &[&str], arguments: &Value) 
 }
 
 /// The steps of a `suggest_scramjet_next_steps` call (valid arguments) that can be offered, as
-/// Scramjet's tool checks them: any command not `delegate-only`, or text, each with a reason;
+/// Scramjet's tool checks them: any user-invocable command, or text, each with a reason;
 /// with the recommended one's position among them. Otherwise why none can.
 pub(super) fn suggested(
     arguments: &Value,
@@ -497,7 +497,7 @@ pub(super) fn suggested(
     };
     let unknown = |name: &str| {
         let available: Vec<_> = (commands.list().iter())
-            .filter(|command| !command.delegate_only)
+            .filter(|command| !command.helper)
             .map(|command| format!("/{}", command.name))
             .collect();
         match available.is_empty() {
@@ -817,9 +817,9 @@ fn forced(target: &str, report: &Report, commands: &Commands, notices: &mut Vec<
         ));
         return Next::Nothing;
     };
-    if command.delegate_only {
+    if command.helper {
         notices.push(format!(
-            "scramjet: forced target \"{target}\" is delegate-only; auto-continue skipped"
+            "scramjet: forced target \"{target}\" is not user-invocable; auto-continue skipped"
         ));
         return Next::Nothing;
     }
@@ -957,9 +957,9 @@ fn allowed(
         }
         match commands.get(name) {
             None => return Err(unknown(name)),
-            Some(command) if command.delegate_only => {
+            Some(command) if command.helper => {
                 return Err(format!(
-                    "{name} is delegate-only (its instructions are for other commands to get)"
+                    "{name} is not user-invocable (its instructions are for other commands to get)"
                 ));
             }
             Some(_) => {}
@@ -1254,7 +1254,7 @@ mod tests {
                 "---\nnext:\n  mode: forced\n  target: rs:steer\n---\nForced",
             ),
             ("rs:ask.md", "---\nnext:\n  mode: ask\n---\nAsk"),
-            ("rs:helper.md", "---\ndelegate-only: true\n---\nHelp"),
+            ("rs:helper.md", "---\nuser-invocable: false\n---\nHelp"),
             (
                 "rs:forced-helper.md",
                 "---\nnext:\n  mode: forced\n  target: rs:helper\n---\nForced",
@@ -1680,7 +1680,7 @@ valid option(s): /rs:loop"
             notices,
             [
                 "scramjet: skipped invalid next step(s): /rs:steer (rs:steer is blacklisted), \
-/rs:nope (rs:nope is not registered), /rs:helper (rs:helper is delegate-only (its \
+/rs:nope (rs:nope is not registered), /rs:helper (rs:helper is not user-invocable (its \
 instructions are for other commands to get))"
             ]
         );
@@ -1733,7 +1733,7 @@ next steps"
             ),
             (
                 vec![
-                    "scramjet: forced target \"rs:helper\" is delegate-only; auto-continue \
+                    "scramjet: forced target \"rs:helper\" is not user-invocable; auto-continue \
 skipped"
                         .to_owned()
                 ],

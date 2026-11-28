@@ -2415,7 +2415,7 @@ impl Acp {
     fn commands(&mut self) {
         let agent = &self.session.agent;
         let commands = (agent.commands().list().iter())
-            .filter(|command| !command.delegate_only)
+            .filter(|command| !command.helper)
             .map(|command| {
                 let name = command.listed_name();
                 let mut listed = json!({"name": name, "description": command.description});

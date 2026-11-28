@@ -1007,7 +1007,7 @@ mod tests {
         let commands = crate::os::join(agent.root(), ".scramjet/rs/commands");
         std::fs::create_dir_all(&commands).unwrap();
         std::fs::write(commands.join("top.md"), "Read the issues.\n").unwrap();
-        let helper = "---\ndelegate-only: true\n---\nRead issue $1.\n";
+        let helper = "---\nuser-invocable: false\n---\nRead issue $1.\n";
         std::fs::write(commands.join("read.md"), helper).unwrap();
         project_sets(&mut agent);
         agent.autonomy = None;
