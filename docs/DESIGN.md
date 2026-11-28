@@ -67,7 +67,7 @@ Built; moved to [DECISIONS.md](DECISIONS.md#session-chains-2026-11-05) on 2026-1
 
 ### A sandbox for the main agent (2026-11-06)
 
-Built; moved to [DECISIONS.md](DECISIONS.md#a-sandbox-for-the-main-agent-2026-11-06) on 2026-11-27 for room: `--sandbox read-only|workspace-write` with network a setting of its own; MCP servers start outside it; protected paths and Unix sockets as Codex's (`.claude` no longer protected since the [scope reset](#scope-reset-steer-of-2026-11-27)), but for `.git`, writable since 2.439.0 except its hooks and configuration, as in Claude Code's sandbox (user decision, 2026-11-27; kept at the third steer of 2026-11-27 with what it leaves open in `SECURITY.md`, and no check after each command, which would catch three of its four routes).
+Built; moved out on 2026-11-27 for room, now in [SANDBOX.md](SANDBOX.md#a-sandbox-for-the-main-agent-2026-11-06): `--sandbox read-only|workspace-write` with network a setting of its own; MCP servers start outside it; protected paths and Unix sockets as Codex's (`.claude` no longer protected since the [scope reset](#scope-reset-steer-of-2026-11-27)), but for `.git`, writable since 2.439.0 except its hooks and configuration, as in Claude Code's sandbox (user decision, 2026-11-27; kept at the third steer of 2026-11-27 with what it leaves open in `SECURITY.md`, and no check after each command, which would catch three of its four routes).
 
 ### Hand-offs and going back (2026-11-07)
 
@@ -153,7 +153,7 @@ Built; moved to [DECISIONS.md](DECISIONS.md#agents-the-sandboxs-reach-and-model-
 
 ### A sandbox policy (signed off 2026-11-23)
 
-Built; moved to [DECISIONS.md](DECISIONS.md#a-sandbox-policy-signed-off-2026-11-23) on 2026-11-27 for room: `sandbox` as an object in Claude Code's shape (`filesystem.allowWrite`, `denyRead`, `allowRead`) with Codex's modes; subagents set apart (`sandbox.subagents`), read-only by default; the project-only reach (`blockReadsOutsideWorkingDirectories`), honored by the file tools always; network on or off; processes hidden on macOS as Codex's.
+Built; moved out on 2026-11-27 for room, now in [SANDBOX.md](SANDBOX.md#a-sandbox-policy-signed-off-2026-11-23): `sandbox` as an object in Claude Code's shape (`filesystem.allowWrite`, `denyRead`, `allowRead`) with Codex's modes; subagents set apart (`sandbox.subagents`), read-only by default; the project-only reach (`blockReadsOutsideWorkingDirectories`), honored by the file tools always; network on or off; processes hidden on macOS as Codex's.
 
 ### Scale through ACP sessions and an external runner (steer of 2026-11-23)
 
@@ -183,7 +183,7 @@ The tool, `dispatch`, offered to the main agent only (subagents stay read-only):
 
 ### The sandbox screen (steer of 2026-11-24)
 
-Built; moved to [DECISIONS.md](DECISIONS.md#the-sandbox-screen-steer-of-2026-11-24) on 2026-11-27 for room: `/sandbox` (`/permissions`) is the one place for the main agent's and subagents' sandbox, in plain questions; each choice means what it says, commands included; changes apply at once and are remembered per project, with a key to save them as the default; `/settings`' headings stand out.
+Built; moved out on 2026-11-27 for room, now in [SANDBOX.md](SANDBOX.md#the-sandbox-screen-steer-of-2026-11-24): `/sandbox` (`/permissions`) is the one place for the main agent's and subagents' sandbox, in plain questions; each choice means what it says, commands included; changes apply at once and are remembered per project, with a key to save them as the default; `/settings`' headings stand out.
 
 ### The draft and its undo (second steer of 2026-11-24)
 

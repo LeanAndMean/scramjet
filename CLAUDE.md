@@ -44,6 +44,7 @@ Keep the genuinely important safety properties: never execute tool calls from fa
 - `docs/ISSUES.md`: known issues, not scheduled.
 - `docs/THEMES.md`: the agreed look, themes and theme editor, moved out of `docs/DESIGN.md` for room.
 - `docs/DECISIONS.md`: user decisions moved out of `docs/DESIGN.md` once built, for room (`docs/RPC.md` holds RPC mode's).
+- `docs/SANDBOX.md`: the sandbox's built decisions, moved out of `docs/DECISIONS.md` for room.
 
 ## When to stop for the user
 
