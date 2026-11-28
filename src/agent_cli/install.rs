@@ -395,7 +395,20 @@ fn update(reference: Option<&str>) -> Result<(), String> {
         },
     };
     if chosen.is_empty() {
-        outln!("No packages. `scramjet install git:github.com/USER/REPO` installs one.");
+        let local = (settings.command_sets.iter())
+            .filter(|set| set.is_dir())
+            .count();
+        match local {
+            0 => outln!("No packages. `scramjet install git:github.com/USER/REPO` installs one."),
+            1 => outln!(
+                "No packages from git. 1 command set loads from a local directory, which \
+                 `update` leaves as it is."
+            ),
+            _ => outln!(
+                "No packages from git. {local} command sets load from local directories, which \
+                 `update` leaves as they are."
+            ),
+        }
         return Ok(());
     }
     let (mut failed, mut changed) = (0, Vec::new());

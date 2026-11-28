@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.446.0 — `update` names the local command sets it leaves alone
+
+### Changed
+
+- `scramjet update` with no packages from git says how many command sets load from local directories and that it leaves them as they are; the install hint shows only when there are none.
+
 ## 2.445.0 — Ctrl+Q quotes a selection
 
 ### Added

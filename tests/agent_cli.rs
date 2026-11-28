@@ -2086,6 +2086,14 @@ commandSets.\n"
     );
     assert!(out.contains("\nscramjet   built in  "), "{out}");
     assert!(!out.contains("Warnings"), "{out}");
+    // `update` names the local sets it leaves alone, and the install hint only without any.
+    let (ok, out, err) = run(&["update", "--extensions"]);
+    assert!(ok, "{err}");
+    assert_eq!(
+        out,
+        "No packages from git. 3 command sets load from local directories, which `update` \
+         leaves as they are.\n"
+    );
     let (ok, _, err) = run(&["remove", "mach12"]);
     assert!(!ok);
     assert!(
@@ -2099,6 +2107,12 @@ other command sets\n"
     assert!(ok, "{out}{err}");
     assert_eq!(out, native("Removed the package in ~/work\n"));
     assert_eq!(packages(), serde_json::json!([]));
+    let (ok, out, _) = run(&["update", "--extensions"]);
+    assert!(ok);
+    assert_eq!(
+        out,
+        "No packages. `scramjet install git:github.com/USER/REPO` installs one.\n"
+    );
     // From git, a Scramjet 1 extension and a package needing a later Scramjet leave no clone.
     let old = scratch.0.join("old");
     std::fs::create_dir_all(&old).unwrap();
