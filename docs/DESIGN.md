@@ -124,13 +124,16 @@ Agreed designs:
 
 ### Command tools by intent: `handoff` and `get_command` (third steer of 2026-11-27)
 
-The command tools were named for their mechanism, not for what the agent means: `suggest_scramjet_next_steps` read as optional advice, so agents (the one at this steer included) took `delegate`, "Invoke another command", for the way to run one. A top-level command run so never became active: its report found no command, its next steps and approvals were skipped, and Mach 12's `integrate-branch` guesses whether it was typed or delegated. In Scramjet 1's sessions about 50 of 10,000 delegations named a top-level command (`pr-merge` when the user asked to read it), and 11 named agents. Agreed (user decision):
+Built (2.440.0–2.442.1); moved to [DECISIONS.md](DECISIONS.md#command-tools-by-intent-handoff-and-get_command-third-steer-of-2026-11-27) on 2026-11-28 for room: `handoff` ends the agent's part (status, summary, next steps), `get_command` prints a command's instructions for the running one; the old names stay accepted until agents use the new ones reliably.
 
-- **`handoff` replaces `report_scramjet_command_status` and `suggest_scramjet_next_steps`:** one call ends the agent's part. In a command: status, summary and next steps, checked against `next:` as now; outside one: the commands to run next, which the user accepts. `fresh_session` stays required on each step, a conscious choice: `false` runs it in this session with the whole conversation, `true` in a new one that sees only the step's message; the description says so without a default, and the result says where each step runs (the name alone suggests a new session, as Amp's `/handoff` starts one). Waiting and resuming stay as they are.
-- **`get_command` replaces `delegate`:** progressive disclosure of instructions. It prints a command's instructions with its arguments, framed as retrieved for the running command; nothing starts, and the running command keeps its lifecycle. Refused when no top-level command runs (running one is `handoff`; reading one, its file). Publication gating by `allowed-tools` stays the running command's, which Mach 12 depends on; the advisory scope warning goes.
-- **The old names stay accepted**, lint warning on them, until agents are seen using the new ones reliably.
-- **Command sets describe the action, not the tool** ("hand off to", "get the instructions of"), so that they work in other harnesses and survive redesigns like this; a tool is named only where agents fail to call the right one.
-- Not chosen: `delegate` for helpers only (a steer rightly used `/scramjet:bug` within its work), a `start_command` tool, a call stack of commands (approvals would change, and `get_command` would start things).
+### Quoting, editor keys and GPUs in the sandbox (second steer of 2026-11-28)
+
+Agreed (user decisions):
+
+- **Quote a selection into the prompt:** with text selected in the conversation, Ctrl+Q copies it (as a right click does, markdown included) and inserts it into the prompt at the cursor, each line prefixed `> ` (blank lines `>`, so a multi-line selection stays one CommonMark quote with its lists and code fences), then a blank line, with the cursor placed to reply; the selection clears. Without a selection it does nothing. Remappable as any action.
+- **Ctrl+Z undoes and Ctrl+Y redoes on every platform**, as Windows editors do: suspend loses its default key on Linux, WSL and macOS (still remappable; Claude Code, Codex and Pi suspend on Ctrl+Z), and yank moves to Alt+Y, which yanks and then cycles on repeat. Ctrl+- / Ctrl+Shift+- and Ctrl+6 stay as further keys. Ctrl+Shift+Z is not offered: without the kitty keyboard protocol it reaches the program as Ctrl+Z.
+- **The sandbox reaches the GPUs:** its own `/dev` binds in whichever GPU devices exist, in both modes, with no setting; the sandbox contains files and the network, and the security notes say GPUs are reachable.
+- **`scramjet update` with no installed packages** says how many command sets load from local directories and that it leaves them alone, rather than only the install hint.
 
 ### Ahead of RPC mode (2026-11-11)
 
