@@ -69,6 +69,7 @@ pub(super) enum Binding {
     FollowUp,
     Dequeue,
     PasteImage,
+    Quote,
     SelectUp,
     SelectDown,
     SelectPageUp,
@@ -186,7 +187,7 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+-", "ctrl+shift+-"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 101] = [
+const DEFINITIONS: [Definition; 102] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
@@ -239,6 +240,7 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::FollowUp, "app.message.followUp", &["alt+enter"], S::Other, "Queue follow-up message (or send)"),
     define(B::Dequeue, "app.message.dequeue", &["alt+up"], S::Other, "Restore queued messages"),
     define(B::PasteImage, "app.clipboard.pasteImage", &["ctrl+v", "alt+v"], S::Other, "Paste image from clipboard"),
+    define(B::Quote, "app.message.quote", &["ctrl+q"], S::Other, "Quote the selected text in the prompt"),
     define(B::SelectUp, "tui.select.up", &["up"], S::Lists, "Move selection up"),
     define(B::SelectDown, "tui.select.down", &["down", "ctrl+n"], S::Lists, "Move selection down"),
     define(B::SelectPageUp, "tui.select.pageUp", &["pageUp"], S::Lists, "Move selection up a page"),
@@ -356,6 +358,7 @@ impl Keymap {
             Err(error) => return (keymap, vec![format!("{error}; using the defaults")]),
         };
         let mut warnings = Vec::new();
+        let mut given = Vec::new();
         for (id, value) in object {
             let Some(at) = DEFINITIONS
                 .iter()
@@ -383,6 +386,7 @@ impl Keymap {
                 Some(mut presses) => {
                     presses.dedup();
                     keymap.0[at] = presses;
+                    given.push(at);
                 }
                 None => {
                     let unknown = names.iter().find(|name| parse(name).is_none());
@@ -390,6 +394,20 @@ impl Keymap {
                     warnings.push(format!("{id}: {unknown:?} is no key; ignored"));
                 }
             }
+        }
+        // A key given to an action is taken from the defaults of others in the same place: both
+        // at the prompt, or in the same list.
+        let place = |at: usize| match DEFINITIONS[at].section {
+            S::Navigation | S::Selecting | S::Editing | S::Other => S::Other,
+            section => section,
+        };
+        for at in (0..DEFINITIONS.len()).filter(|at| !given.contains(at)) {
+            let mut keys = std::mem::take(&mut keymap.0[at]);
+            keys.retain(|press| {
+                !(given.iter())
+                    .any(|&other| place(other) == place(at) && keymap.0[other].contains(press))
+            });
+            keymap.0[at] = keys;
         }
         (keymap, warnings)
     }
@@ -992,6 +1010,14 @@ mod tests {
         );
         let ctrl = |c| Press::new(Code::Char(c), CTRL);
         assert_eq!(keymap.0[B::FollowUp as usize], [ctrl('q')]);
+        // The key given is taken from the quote's defaults, as it acts at the prompt too, and
+        // stays an action's elsewhere.
+        assert!(keymap.0[B::Quote as usize].is_empty());
+        assert_eq!(Keymap::defaults().0[B::Quote as usize], [ctrl('q')]);
+        let (elsewhere, _) =
+            Keymap::read(r#"{"app.session.rename": "ctrl+o", "tui.select.up": "k"}"#);
+        assert_eq!(elsewhere.0[B::ToolsExpand as usize], [ctrl('o')]);
+        assert_eq!(elsewhere.0[B::SessionDelete as usize], [ctrl('d')]);
         assert_eq!(
             keymap.0[B::ToolsExpand as usize],
             [Press::new(Code::F(2), 0)]
@@ -1059,6 +1085,12 @@ mod tests {
                 let presses: Vec<Press> = names.iter().map(|name| parse(name).unwrap()).collect();
                 assert_eq!(keymap.0[at.unwrap()], presses, "{id}");
             }
+            // Ctrl+Q, which these files give to the follow-up, stays its alone.
+            let ctrl_q = Press::new(Code::Char('q'), CTRL);
+            let holders = (keymap.0.iter())
+                .filter(|keys| keys.contains(&ctrl_q))
+                .count();
+            assert_eq!(holders, 1, "{}", path.display());
         }
     }
 }

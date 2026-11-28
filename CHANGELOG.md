@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.445.0 — Ctrl+Q quotes a selection
+
+### Added
+
+- With text selected in the conversation, Ctrl+Q copies it and quotes it in the prompt at the cursor, each line after `> ` (a reply's markdown, its lists and code blocks, in one quote), then a blank line to reply on. Remappable as `app.message.quote`; a `keybindings.json` that already gives Ctrl+Q to another action keeps it there.
+
 ## 2.444.0 — Ctrl+Z undoes, Ctrl+Y redoes
 
 ### Changed

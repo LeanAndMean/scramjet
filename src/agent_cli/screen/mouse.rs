@@ -630,12 +630,36 @@ impl App {
     /// Copies the text selected, as shown, on a thread of its own: a clipboard tool may take a
     /// while.
     pub(super) fn copy(&mut self) {
-        let Some(id) = (self.selection.as_ref()).map(|selection| selection.id) else {
+        if self.copying.is_some() {
+            return;
+        }
+        let Some((id, text)) = self.selected_text() else {
             return;
         };
-        let Some(selected) = self.selected().filter(|_| self.copying.is_none()) else {
+        self.edge = None;
+        self.copy_text(text, Some(id));
+    }
+
+    /// Copies the selection, as `copy` does, and puts it in the editor shown at the cursor as a
+    /// markdown quote, then a blank line to reply on; the selection goes.
+    pub(super) fn quote(&mut self) {
+        let Some((id, text)) = self.selected_text() else {
             return;
         };
+        let Some((editor, draft)) = self.editing() else {
+            return;
+        };
+        let quoted = quoted(&text, draft.at_line_start());
+        editor.key(draft, Key::Paste(keys::clean(&quoted)), false);
+        self.edge = None;
+        self.copy_text(text, Some(id));
+        self.clear_selection();
+    }
+
+    /// The selection's id and its text as copied, if it holds any.
+    fn selected_text(&self) -> Option<(u64, String)> {
+        let id = self.selection.as_ref()?.id;
+        let selected = self.selected()?;
         let Selected {
             start,
             end,
@@ -656,11 +680,7 @@ impl App {
             true => self.markdown_text(&lines, shown.start, left, end.1),
             false => selection::text(&lines, left, end.1),
         };
-        if text.is_empty() {
-            return;
-        }
-        self.edge = None;
-        self.copy_text(text, Some(id));
+        (!text.is_empty()).then_some((id, text))
     }
 
     /// The text selected in `lines`, the conversation's from line `top` on, as `selection::text`
@@ -815,9 +835,37 @@ impl App {
     }
 }
 
+/// `text` as a CommonMark quote, `> ` before each line and `>` for a blank one, then a blank
+/// line; on a line of its own unless `at_line_start`.
+fn quoted(text: &str, at_line_start: bool) -> String {
+    let mut quoted = String::new();
+    if !at_line_start {
+        quoted.push('\n');
+    }
+    for line in text.trim_end_matches('\n').split('\n') {
+        match line.trim_end() {
+            "" => quoted.push('>'),
+            _ => quoted.extend(["> ", line]),
+        }
+        quoted.push('\n');
+    }
+    quoted.push('\n');
+    quoted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quote_keeps_lists_and_fences_in_one_block_and_leaves_a_line_to_reply_on() {
+        let text = "Two steps:\n\n- one\n- two\n\n```sh\ncargo test\n```\n";
+        assert_eq!(
+            quoted(text, true),
+            "> Two steps:\n>\n> - one\n> - two\n>\n> ```sh\n> cargo test\n> ```\n\n"
+        );
+        assert_eq!(quoted("word", false), "\n> word\n\n");
+    }
 
     #[test]
     fn a_selection_into_the_dock_takes_the_conversation_as_far_as_shown() {

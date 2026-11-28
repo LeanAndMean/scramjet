@@ -1257,6 +1257,12 @@ impl Draft {
         self.shown_rows.set(rows);
     }
 
+    /// Whether the cursor is at the start of a line.
+    pub(super) fn at_line_start(&self) -> bool {
+        let before = &self.buffer.text[..self.buffer.cursor];
+        before.is_empty() || before.ends_with('\n')
+    }
+
     pub(super) fn deselect(&mut self) {
         self.buffer.anchor = None;
     }

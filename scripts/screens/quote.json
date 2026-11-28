@@ -1,0 +1,78 @@
+{
+  "size": "80x30",
+  "settings": {
+    "theme": "scramjet-dark"
+  },
+  "env": {
+    "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+  },
+  "prompt": "How do I check it?",
+  "replies": [
+    [
+      {
+        "text": "Run the **checks** in turn:\n\n- format\n- lint\n\n```sh\ncargo test\n```\n\nThen commit."
+      }
+    ],
+    [
+      {
+        "text": "Because it is quicker."
+      }
+    ]
+  ],
+  "steps": [
+    {
+      "until": "Then commit"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "type": "About this:"
+    },
+    {
+      "type": "\u001b[<0;3;14M\u001b[<32;8;18M\u001b[<32;15;23M\u001b[<0;15;23m"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "shot": "selected"
+    },
+    {
+      "type": "\u0011"
+    },
+    {
+      "copied": "copied"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "shot": "quoted"
+    },
+    {
+      "type": "Why lint first?"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "shot": "reply"
+    },
+    {
+      "type": "\u0011"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "shot": "nothing-selected"
+    },
+    {
+      "type": "\r"
+    },
+    {
+      "until": "quicker"
+    }
+  ]
+}

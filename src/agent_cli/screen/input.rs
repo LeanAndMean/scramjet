@@ -139,6 +139,10 @@ impl App {
                 self.copy();
                 return Flow::Go;
             }
+            if key.is(Binding::Quote) {
+                self.quote();
+                return Flow::Go;
+            }
             if key.is(Binding::Interrupt) {
                 self.clear_selection();
                 self.top = None;

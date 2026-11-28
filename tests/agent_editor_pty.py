@@ -1410,7 +1410,11 @@ def changed_keys(read, until, send, output):
     on_screen('Queue follow-up message (or send): Alt+Enter')
     send(b'\r')
     on_screen('Press the new key  Esc cancels')
+    # Ctrl+Q quotes a selection by default; given to the follow-up, it is the follow-up's alone.
     send(b'\x11')
+    rows = on_screen('Ctrl+Q is taken')
+    assert '  Ctrl+Q already means: Quote the selected text in the prompt (Other). Where' in rows, rows
+    send(b'\x1b[B\r')
     rows = on_screen('Keyboard shortcuts  Saved in ')
     assert any(re.fullmatch('\u203a +Ctrl\\+Q +Queue follow-up message \\(or send\\)', row) for row in rows), rows
     # The list shows again as it was left: its query, the rows it matches, the row changed.
