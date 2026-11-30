@@ -3725,6 +3725,106 @@ fn acp_runs_prompt_turns_with_their_updates_queues_prompts_and_cancels() {
 
 #[test]
 #[cfg(unix)]
+fn acp_gives_back_a_prompt_cancelled_before_any_reply_to_a_client_that_knows_the_extension() {
+    for scramjet in [true, false] {
+        let scratch = Scratch(std::env::temp_dir().join(format!(
+            "scramjet-cli-acp-take-back-{scramjet}-{}",
+            std::process::id()
+        )));
+        let project = scratch.0.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let text = vec![
+            r#"{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":3,"output_tokens":1}}}"#,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello."}}"#,
+            r#"{"type":"content_block_stop","index":0}"#,
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}"#,
+            r#"{"type":"message_stop"}"#,
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        // The first reply is held, so that the cancel comes before it.
+        let (port, bodies) = serve_events_after(vec![text], |n| match n {
+            0 => Duration::from_secs(1),
+            _ => Duration::ZERO,
+        });
+        let models = serde_json::json!([{"id": "claude-test", "contextWindow": 1000}]);
+        let settings = serde_json::json!({"hideCredentials": "never"});
+        let (mut child, mut stdin, messages) = acp_models(&scratch.0, port, models, settings, &[]);
+        let capabilities = match scramjet {
+            true => serde_json::json!({"_meta": {"io.github.leanandmean.scramjet": {}}}),
+            false => serde_json::json!({}),
+        };
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": 1, "clientCapabilities": capabilities}}),
+        );
+        next(&messages);
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": {"cwd": project, "mcpServers": []}}),
+        );
+        let session =
+            until(&messages, |message| message["id"] == 2).0["result"]["sessionId"].clone();
+        let prompt = |id: u64, text: &str| {
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
+                "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}})
+        };
+        send(&mut stdin, prompt(3, "take this back"));
+        std::thread::sleep(Duration::from_millis(300));
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel",
+                "params": {"sessionId": session}}),
+        );
+        let (cancelled, _) = until(&messages, |message| message.get("id").is_some());
+        assert_eq!(cancelled["id"], 3, "{cancelled}");
+        assert_eq!(
+            cancelled["result"]["stopReason"], "cancelled",
+            "{cancelled}"
+        );
+        let taken = &cancelled["result"]["_meta"]["io.github.leanandmean.scramjet"]["takenBack"];
+        match scramjet {
+            true => assert_eq!(taken, "take this back", "{cancelled}"),
+            false => assert!(cancelled["result"]["_meta"].is_null(), "{cancelled}"),
+        }
+        send(&mut stdin, prompt(4, "what now"));
+        let (answer, _) = until(&messages, |message| message.get("id").is_some());
+        assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+        // Taken back, it is out of the conversation the next prompt sends, and the session's.
+        let sent: Vec<String> =
+            std::iter::from_fn(|| bodies.recv_timeout(Duration::from_secs(5)).ok())
+                .take(2)
+                .collect();
+        let last = sent.last().unwrap();
+        assert!(last.contains("what now"), "{last}");
+        assert_eq!(last.contains("take this back"), !scramjet, "{last}");
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "session/close",
+                "params": {"sessionId": session}}),
+        );
+        until(&messages, |message| message["id"] == 5);
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": 6, "method": "session/load",
+                "params": {"sessionId": session, "cwd": project, "mcpServers": []}}),
+        );
+        let (loaded, replayed) = until(&messages, |message| message["id"] == 6);
+        assert!(loaded["result"].is_object(), "{loaded}");
+        let replayed = serde_json::to_string(&replayed).unwrap();
+        assert!(replayed.contains("what now"), "{replayed}");
+        assert_eq!(replayed.contains("take this back"), !scramjet, "{replayed}");
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+    }
+}
+
+#[test]
+#[cfg(unix)]
 fn acp_tells_a_scramjet_client_when_its_queued_prompts_are_taken() {
     let scratch = Scratch(
         std::env::temp_dir().join(format!("scramjet-cli-acp-queued-{}", std::process::id())),

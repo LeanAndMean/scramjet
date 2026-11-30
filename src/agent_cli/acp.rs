@@ -2302,6 +2302,7 @@ impl Worker {
             cancel: self.cancel,
             turn: self.turn,
             reason: None,
+            taken_back: None,
             scramjet: self.scramjet,
             renamed: self.renamed,
             booleans: self.booleans,
@@ -2322,6 +2323,9 @@ struct Acp {
     /// The stop reason of a model turn that ended without failing though it went no further:
     /// `max_tokens`, `refusal`.
     reason: Option<&'static str>,
+    /// The prompt of a turn cancelled before any reply, taken out of the conversation, for the
+    /// prompt's response to give back.
+    taken_back: Option<String>,
     scramjet: bool,
     renamed: Renamed,
     /// The client offered `session.configOptions.boolean`.
@@ -2497,6 +2501,10 @@ impl Acp {
             self.ui.taken(&text, ids);
             (prompt, start) = (Some(text), Start::Typed);
         };
+        let mut result = result;
+        if let Some(text) = self.taken_back.take() {
+            result["_meta"]["io.github.leanandmean.scramjet"]["takenBack"] = json!(text);
+        }
         match stopped {
             Ended::Reason(reason) => self.end_turn((&id, result), Ok(reason)),
             Ended::Failed(error) => {
@@ -3188,6 +3196,23 @@ impl Front for Acp {
     /// A text step the client chose to edit first, for the user to send.
     fn edit(&mut self, text: String) {
         self.ui.agent_message(&format!("\n\nNext: {text}"));
+    }
+    /// Only a client that knows the extension reads the prompt back from the response.
+    fn take_back(&mut self) -> bool {
+        if !self.scramjet {
+            return false;
+        }
+        match self.session.agent.take_back() {
+            Ok(Some(prompt)) => {
+                self.taken_back = Some(prompt);
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                self.ui.say("warning", &format!("Error: {error}"));
+                false
+            }
+        }
     }
     fn say(&mut self, text: &str) {
         self.ui.say("info", text);

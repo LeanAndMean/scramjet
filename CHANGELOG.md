@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.452.0 — A cancelled prompt given back over ACP
+
+### Added
+
+- Over ACP ([#13](https://github.com/LeanAndMean/scramjet/issues/13)): a prompt cancelled before any reply leaves the conversation, as on the full screen, and a client that knows Scramjet's extension gets its text back in the response (`takenBack`), to put back in its box.
+
 ## 2.451.0 — How a saved session ended, over ACP
 
 ### Added
