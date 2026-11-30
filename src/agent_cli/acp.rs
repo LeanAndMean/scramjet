@@ -3516,7 +3516,8 @@ impl Updates {
         let mut update =
             json!({"sessionUpdate": "usage_update", "used": used, "size": size, "cost": cost});
         let mut meta = json!({"tokens": {"input": tokens.input, "output": tokens.output,
-            "cacheRead": tokens.cache_read, "cacheWrite": tokens.cache_write}});
+            "cacheRead": tokens.cache_read, "cacheWrite": tokens.cache_write},
+            "unpriced": tokens.unpriced});
         if let Some(rate) = rate {
             meta["outputRate"] = json!(rate);
         }
@@ -3644,12 +3645,12 @@ impl Updates {
         }
     }
     /// Asks the client's permission for the tool call announced last, `text` shown with it;
-    /// the index of the option of `options` (id, name, kind) chosen, `None` when cancelled or
-    /// answered with one not offered.
+    /// the index of the option of `options` (id, name, kind, description) chosen, `None` when
+    /// cancelled or answered with one not offered.
     fn permission(
         &mut self,
         text: &str,
-        options: &[(&str, &str, &str)],
+        options: &[(&str, &str, &str, Option<&str>)],
         cancel: &AtomicBool,
     ) -> Option<usize> {
         let mut content =
@@ -3659,7 +3660,13 @@ impl Updates {
             content.insert(0, json!({"type": "terminal", "terminalId": self.call_id()}));
         }
         let offered: Vec<Value> = (options.iter())
-            .map(|(id, name, kind)| json!({"optionId": id, "name": name, "kind": kind}))
+            .map(|(id, name, kind, description)| {
+                let mut option = json!({"optionId": id, "name": name, "kind": kind});
+                if let Some(description) = description {
+                    add_meta(&mut option, json!({"description": description}));
+                }
+                option
+            })
             .collect();
         let mut call = match &self.call.shown {
             Value::Object(_) => self.call.shown.clone(),
@@ -4206,13 +4213,14 @@ impl AgentUi for Updates {
     fn approve(&mut self, question: &str, cancel: &AtomicBool) -> Answer {
         let text = self.asking(question);
         let options = [
-            ("allow_once", "Allow", "allow_once"),
+            ("allow_once", "Allow", "allow_once", None),
             (
                 "allow_always",
                 "Allow all calls this session",
                 "allow_always",
+                None,
             ),
-            ("reject_once", "Deny", "reject_once"),
+            ("reject_once", "Deny", "reject_once", None),
         ];
         match self.permission(&text, &options, cancel) {
             Some(0) => Answer::Allow,
@@ -4224,8 +4232,8 @@ impl AgentUi for Updates {
     fn approve_publication(&mut self, title: &str) -> bool {
         let text = self.asking(title);
         let options = [
-            ("approve", "Approve publication", "allow_once"),
-            ("cancel", "Cancel", "reject_once"),
+            ("approve", "Approve publication", "allow_once", None),
+            ("cancel", "Cancel", "reject_once", None),
         ];
         self.permission(&text, &options, &self.cancel.clone()) == Some(0)
     }
@@ -4323,8 +4331,11 @@ impl AgentUi for Updates {
                 false => kind.to_string(),
             })
             .collect();
-        let offered: Vec<(&str, &str, &str)> = (ids.iter().zip(options).zip(&kinds))
-            .map(|((id, option), kind)| (id.as_str(), option.label.as_str(), *kind))
+        let offered: Vec<_> = (ids.iter().zip(options).zip(&kinds))
+            .map(|((id, option), kind)| {
+                let description = option.description.as_deref();
+                (id.as_str(), option.label.as_str(), *kind, description)
+            })
             .collect();
         self.permission(&text, &offered, &self.cancel.clone())
     }

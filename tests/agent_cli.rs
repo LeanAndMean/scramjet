@@ -3695,6 +3695,8 @@ fn acp_runs_prompt_turns_with_their_updates_queues_prompts_and_cancels() {
     assert_eq!(usage["params"]["update"]["size"], 1000, "{usage}");
     let meta = &usage["params"]["update"]["_meta"]["io.github.leanandmean.scramjet"];
     assert!(meta["tokens"]["output"].is_u64(), "{usage}");
+    // The scripted model has no price.
+    assert_eq!(meta["unpriced"], true, "{usage}");
     // The first prompt titles the session, once.
     let titles: Vec<_> = (before.iter().chain(&updates))
         .filter(|message| message["params"]["update"]["sessionUpdate"] == "session_info_update")
@@ -4295,6 +4297,14 @@ fn acp_asks_questions_with_the_clients_forms_and_grants_with_permissions() {
         .collect();
     assert_eq!(kinds.first(), Some(&"allow_once"));
     assert_eq!(kinds.last(), Some(&"reject_once"));
+    let notes: Vec<_> = (asked["params"]["options"].as_array().unwrap().iter())
+        .map(|option| &option["_meta"]["io.github.leanandmean.scramjet"]["description"])
+        .collect();
+    assert_eq!(
+        notes.first().unwrap().as_str(),
+        Some("/sandbox remove DIR takes it back")
+    );
+    assert_eq!(notes.last().unwrap().as_str(), Some("they stay read-only"));
     assert!(result(&seen).contains("stays read-only"), "{seen:?}");
 }
 
@@ -6473,7 +6483,7 @@ fn acp_sends_the_display_settings_and_the_session_s_context_files() {
     let (port, _bodies) = serve_events(Vec::new());
     let models = serde_json::json!([{"id": "claude-test", "contextWindow": 1000}]);
     let settings = serde_json::json!({"look": "classic", "hideThinkingBlock": true,
-        "markdown": {"toolDisplay": "source"}});
+        "copyMarkdown": false, "markdown": {"toolDisplay": "source"}});
     let (mut child, mut stdin, messages) = acp_models(&scratch.0, port, models, settings, &[]);
     send(
         &mut stdin,
@@ -6484,7 +6494,7 @@ fn acp_sends_the_display_settings_and_the_session_s_context_files() {
     let initialized = next(&messages);
     let display = &initialized["result"]["_meta"]["io.github.leanandmean.scramjet"]["display"];
     let expected = serde_json::json!({"look": "classic", "bottom": "bar", "banner": "header",
-        "hideThinkingBlock": true, "markdown": {"toolDisplay": "source"}});
+        "hideThinkingBlock": true, "copyMarkdown": false, "markdown": {"toolDisplay": "source"}});
     assert_eq!(display, &expected);
     send(
         &mut stdin,
@@ -6503,7 +6513,7 @@ fn acp_sends_the_display_settings_and_the_session_s_context_files() {
     // Another program changes the settings: the client is told, once for each change it sees.
     let config = scratch.0.join("config/scramjet/settings.json");
     let changed = serde_json::json!({"look": "classic", "hideThinkingBlock": true,
-        "markdown": {"toolDisplay": "source"}, "bottom": "pi"});
+        "copyMarkdown": false, "markdown": {"toolDisplay": "source"}, "bottom": "pi"});
     std::fs::write(&config, changed.to_string()).unwrap();
     let display = "_io.github.leanandmean.scramjet/display";
     let (told, _) = until(&messages, |message| message["method"] == display);
@@ -6884,6 +6894,16 @@ esac
         .collect();
     assert_eq!(ids, ["chatgpt", "copilot", "acme"], "{result}");
     assert_eq!(result["authMethods"][2]["name"], "Acme");
+    let signed_in_to = |result: &serde_json::Value| -> Vec<bool> {
+        (result["authMethods"].as_array().unwrap().iter())
+            .map(|method| {
+                method["_meta"]["io.github.leanandmean.scramjet"]["signedIn"]
+                    .as_bool()
+                    .unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(signed_in_to(result), [false, false, false], "{result}");
     let authenticate = |id: u64, method: &str| {
         serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "authenticate",
             "params": {"methodId": method}})
@@ -7002,7 +7022,11 @@ esac
         assert!(!message.to_string().contains("acme-secret"), "{message}");
     }
 
-    // A client that opens no pages is told to sign in from a terminal.
+    // A client that opens no pages is told to sign in from a terminal; `authMethods` say which
+    // are signed in.
+    let saved =
+        serde_json::json!({"github-copilot": {"type": "oauth", "access": "gh", "expires": 1}});
+    std::fs::write(&auth_file, saved.to_string()).unwrap();
     let given = ["--no-session"];
     let models = serde_json::json!([{"id": "claude-test", "contextWindow": 1000}]);
     let settings = serde_json::json!({"hideCredentials": "never"});
@@ -7012,7 +7036,12 @@ esac
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}),
     );
-    next(&messages);
+    let initialized = next(&messages);
+    assert_eq!(
+        signed_in_to(&initialized["result"]),
+        [false, true],
+        "{initialized}"
+    );
     send(&mut stdin, authenticate(2, "copilot"));
     let refused = next(&messages);
     assert!(

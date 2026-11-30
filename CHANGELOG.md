@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.450.0 — More of the full screen's details over ACP
+
+### Added
+
+- Over ACP ([#14](https://github.com/LeanAndMean/scramjet/issues/14)): `usage_update` says when part of the cost is unpriced (`unpriced`, the footer's `+?`); a permission option carries the note the full screen draws under it, such as a write grant's `/sandbox remove DIR takes it back`; the display settings include `copyMarkdown`; and each of `authMethods` says whether it is signed in (`signedIn`).
+
 ## 2.449.0 — The first stable release
 
 ### Changed

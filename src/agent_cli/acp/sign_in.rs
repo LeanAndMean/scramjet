@@ -46,13 +46,15 @@ impl Method {
             _ => login::shown_name(self.provider()),
         }
     }
-    fn advertised(&self) -> Value {
+    /// As `authMethods` lists it, `signed_in` whether `auth.json` holds its credentials.
+    fn advertised(&self, signed_in: bool) -> Value {
         let description = match self {
             Self::ChatGpt => "Sign in with your ChatGPT account by a device code".to_owned(),
             Self::Copilot => "Sign in to GitHub with a device code".to_owned(),
             Self::Program(program) => format!("Sign in through {}'s package", program.name),
         };
-        json!({"id": self.id(), "name": self.name(), "description": description})
+        json!({"id": self.id(), "name": self.name(), "description": description,
+            "_meta": {META: {"signedIn": signed_in}}})
     }
 }
 
@@ -87,7 +89,12 @@ impl SignIn {
     }
 
     pub(super) fn advertised(&self) -> Value {
-        self.methods.iter().map(Method::advertised).collect()
+        let saved = login::Logins::user()
+            .and_then(|logins| login::logged_in(&logins.auth).ok())
+            .unwrap_or_default();
+        (self.methods.iter())
+            .map(|method| method.advertised(saved.iter().any(|name| name == method.provider())))
+            .collect()
     }
 
     /// Runs the sign-in `params` names on a thread of its own and answers when it ends; every

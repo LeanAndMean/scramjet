@@ -25,6 +25,7 @@ pub(super) fn of(settings: &Settings) -> Value {
         "bottom": settings.bottom.name(),
         "banner": settings.banner.name(),
         "hideThinkingBlock": settings.hide_thinking_block,
+        "copyMarkdown": settings.copy_markdown,
         "markdown": {"toolDisplay": tool_display},
     })
 }
