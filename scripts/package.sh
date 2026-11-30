@@ -1,7 +1,8 @@
 #!/bin/sh
 # Packs a release build as `scramjet update self` downloads it:
 #   scripts/package.sh BINARY PLATFORM   makes dist/scramjet-VERSION-PLATFORM.tar.gz, holding
-#                                         only scramjet (scramjet.exe for *-windows);
+#                                         scramjet (scramjet.exe for *-windows), and LICENSE
+#                                         and THIRD_PARTY_NOTICES in scramjet-licenses/;
 #   scripts/package.sh sums              writes dist/SHA256SUMS for the archives in dist.
 # PLATFORM is the target's Rust ARCH-OS: x86_64-linux, aarch64-linux, aarch64-macos,
 # x86_64-macos or x86_64-windows. VERSION is Cargo.toml's, as the binary may not run here.
@@ -25,6 +26,8 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp "$binary" "$stage/$name"
 chmod 755 "$stage/$name"
+mkdir "$stage/scramjet-licenses"
+cp LICENSE THIRD_PARTY_NOTICES "$stage/scramjet-licenses/"
 archive=dist/scramjet-$version-$platform.tar.gz
-tar -czf "$archive" -C "$stage" "$name"
+tar -czf "$archive" -C "$stage" "$name" scramjet-licenses
 echo "$archive"

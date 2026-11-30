@@ -514,13 +514,15 @@ mod tests {
         let staged = stage.join(PROGRAM);
         fs::write(&staged, format!("#!/bin/sh\necho {says}\n")).unwrap();
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir(stage.join("scramjet-licenses")).unwrap();
+        fs::write(stage.join("scramjet-licenses/LICENSE"), "Apache License\n").unwrap();
         let name = archive_name("scramjet", tag.trim_start_matches('v'), "x86_64");
         let made = Command::new("tar")
             .arg("-czf")
             .arg(assets.join(&name))
             .arg("-C")
             .arg(&stage)
-            .arg(PROGRAM)
+            .args(["scramjet-licenses", PROGRAM])
             .status()
             .unwrap();
         assert!(made.success());

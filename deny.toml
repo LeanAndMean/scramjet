@@ -1,0 +1,16 @@
+# Licenses compatible with Scramjet's Apache-2.0. `cargo deny --offline check licenses` when a
+# dependency changes, then `python3 scripts/third-party-notices.py`.
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9

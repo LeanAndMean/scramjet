@@ -22,7 +22,7 @@ None agreed. The user tries the alpha's new functionality; the release after is 
 
 ## Next candidates
 
-1. **Third-party notices** (found at the switch to Darkstar; agreed by the user, 2026-11-29). `THIRD_PARTY_NOTICES` inventories 172 packages, refreshed from `cargo metadata` on 2026-11-03 and last changed in b8f7e96c (2026-11-06); `Cargo.lock` now holds 195, and no script or workflow mentions the file, so no release archive carries it. Regenerate it, and run `cargo deny --offline check licenses` (installed; Flightdeck runs it) when a dependency changes, adding that check to `CLAUDE.md`'s Checks.
+None agreed: every agreed item that can move is in. The rest waits on the user or on others (below); recommend `/darkstar:steer`.
 
 ## Waiting on the user
 

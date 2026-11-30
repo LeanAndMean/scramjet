@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks a release archive as `scripts/package.sh` makes it: it holds only the program, which
+"""Checks a release archive as `scripts/package.sh` makes it: it holds the program and the licenses, and the program
 says the archive's version and runs one `-p` turn against a local scripted server: a bash call,
 whose output must come back in the next request, then a reply that must be printed.
 
@@ -95,9 +95,11 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix='scramjet-smoke-') as scratch:
         with tarfile.open(archive) as tar:
-            members = tar.getnames()
-            check('the archive holds only %s' % name, members == [name], repr(members))
-            if members != [name]:
+            members = sorted(tar.getnames())
+            expected = sorted([name, 'scramjet-licenses', 'scramjet-licenses/LICENSE',
+                               'scramjet-licenses/THIRD_PARTY_NOTICES'])
+            check('the archive holds %s and the licenses' % name, members == expected, repr(members))
+            if members != expected:
                 sys.exit(1)
             tar.extractall(scratch)
         binary = os.path.join(scratch, name)

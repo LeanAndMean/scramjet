@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.448.0 — Release archives carry the licenses
+
+### Changed
+
+- Each release archive holds, beside the program, `scramjet-licenses/` with Scramjet's `LICENSE` and `THIRD_PARTY_NOTICES`, now listing every one of the 194 locked dependencies (it had fallen to 172 of them). The installers and `scramjet update self` take only the program, as before; to unpack by hand, name it: `tar -xzf scramjet-VERSION-ARCH-OS.tar.gz -C ~/.local/bin scramjet`.
+
 ## 2.447.0 — Helpers say `user-invocable: false`
 
 ### Changed

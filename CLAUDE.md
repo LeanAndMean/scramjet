@@ -16,7 +16,7 @@ Most limits, checks and invariants in this codebase were written by agents. Each
 
 ## Checks
 
-- Before committing, run `cargo fmt --check`, `cargo clippy --offline --locked --all-targets -- -D warnings` and the full `cargo test --offline --locked --no-fail-fast` (about a minute; without `--no-fail-fast` a failing test binary skips the later ones). `scripts/private-terms.py` then checks the staged changes for the private terms, and as the `commit-msg` hook (`git config core.hooksPath scripts/hooks`, once per clone) the message too.
+- Before committing, run `cargo fmt --check`, `cargo clippy --offline --locked --all-targets -- -D warnings` and the full `cargo test --offline --locked --no-fail-fast` (about a minute; without `--no-fail-fast` a failing test binary skips the later ones). `scripts/private-terms.py` then checks the staged changes for the private terms, and as the `commit-msg` hook (`git config core.hooksPath scripts/hooks`, once per clone) the message too. When `Cargo.lock` changes, `cargo deny --offline check licenses` (`deny.toml` lists the licenses allowed) and `python3 scripts/third-party-notices.py`, which rewrites `THIRD_PARTY_NOTICES` and names each newly locked package: read its entry for embedded notices. The hook runs the script's `--check` when `Cargo.lock` is staged.
 
 ## Verification
 

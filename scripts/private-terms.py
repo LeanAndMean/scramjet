@@ -3,7 +3,8 @@
 
 The terms (names this repository must not hold) are regular expressions, one per line before a
 tab, in the file $SCRAMJET_RS_PRIVATE_TERMS names, or ../scramjet-rs-private/terms.tsv beside the
-repository. Without that file nothing is checked. The spelling dictionaries are left out.
+repository. Without that file nothing is checked. The spelling dictionaries and THIRD_PARTY_NOTICES,
+text reproduced from public sources, are left out.
 
   private-terms.py              the staged changes' added lines
   private-terms.py --message F  a commit message's file, as the commit-msg hook gives it
@@ -14,7 +15,7 @@ import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TERMS = os.environ.get('SCRAMJET_RS_PRIVATE_TERMS') or os.path.join(os.path.dirname(ROOT), 'scramjet-rs-private', 'terms.tsv')
-PATHS = ['--', '.', ':(exclude)src/agent_cli/spelling']
+PATHS = ['--', '.', ':(exclude)src/agent_cli/spelling', ':(exclude)THIRD_PARTY_NOTICES']
 REFS = ['--branches', '--tags', '--remotes']
 
 
