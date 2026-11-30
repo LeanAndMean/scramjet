@@ -6,7 +6,7 @@ Last steer: b46cd86
 
 ## Current state (2026-11-30)
 
-- The latest release is `v2.453.0` (2026-11-30; after `v2.449.0`, the first stable one), with items 128–131 (#12–#15, commented on and closed); Mach 12 is at `v0.3.0`. Every agreed item up to 132 is built; 132 (2.454.0) is to be released (seventh steer of 2026-11-30). On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.449.0 on 2026-11-30); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
+- The latest release is `v2.454.0` (2026-11-30; after `v2.449.0`, the first stable one), with item 132 (#17, commented on and closed); Mach 12 is at `v0.3.0`. Every agreed item up to 132 is built and released. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.449.0 on 2026-11-30); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
 - Development runs on Darkstar since 2026-11-29. The user's settings load `~/repos/darkstar` (v0.3.0), `~/repos/mach12` and `sets/scramjet` from their working trees, so an edit there changes this project's development at once. `.scramjet/autonomy.yaml` pauses develop → steer and steer → develop, also under `/autopilot on`; the other edges are unset, so autopilot chains them and the list waits otherwise. Darkstar's suggested edges are not applied (user, 2026-11-29).
 - `Last steer:` names the last commit through which every `Choice:` trailer has been reviewed; reviews after it are `Reviewed:` trailers, the first of them, for what earlier steers reviewed, in the commit that set it. About 1,900 trailers wait. Likely superseded, but not agreed to skip: `/usage`'s of 0.62.0–0.77.0 (its rework) and the nested repositories' (eb066f2, 672e2f0; matching Codex).
 - The user's settings have `sandbox.network: true` (changed after 2.326.0's network-off without a sandbox cut an instance off Docker).
@@ -22,8 +22,8 @@ None: every agreed item is built. New product scope comes only from a steer (`CL
 
 ## Next candidates
 
-- **Release 2.454.0** (user's ask, seventh steer of 2026-11-30): item 132 (`LeanAndMean/scramjet#17`). Push `main` to `public` and run `release.yml`'s rehearsal first: its pinned actions have not yet run, and a failing pin is fixed before anything is tagged. Then tag `v2.454.0`, publish the release, comment the version on #17 and close it ([MAINTAINING.md](MAINTAINING.md#releases-items-42-51)).
-- Then none agreed: recommend `/darkstar:steer`.
+- None agreed: recommend `/darkstar:steer`.
+- Before the next release: `release.yml`'s pins are the newest of the majors it always ran (checkout v5, upload- and download-artifact v4); the artifact v4s target Node 20, which GitHub runs on Node 24 with a deprecation warning. Newer majors exist (checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2 on 2026-11-30): moving to them is a major change, read their release notes and rehearse it.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
 
