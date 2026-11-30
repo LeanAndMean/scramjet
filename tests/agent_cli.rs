@@ -3825,6 +3825,119 @@ fn acp_gives_back_a_prompt_cancelled_before_any_reply_to_a_client_that_knows_the
 
 #[test]
 #[cfg(unix)]
+fn acp_gives_the_system_prompt_by_part_as_slash_system_prompt_shows_it() {
+    let scratch = Scratch(std::env::temp_dir().join(format!(
+        "scramjet-cli-acp-system-prompt-{}",
+        std::process::id()
+    )));
+    let project = scratch.0.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("AGENTS.md"), "Run the tests first.").unwrap();
+    let text = vec![
+        r#"{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":3,"output_tokens":1}}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello."}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}"#,
+        r#"{"type":"message_stop"}"#,
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    let (port, bodies) = serve_events(vec![text]);
+    let models = serde_json::json!([{"id": "claude-test", "contextWindow": 100000}]);
+    let settings = serde_json::json!({"hideCredentials": "never"});
+    let (mut child, mut stdin, messages) = acp_models(&scratch.0, port, models, settings, &[]);
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": 1, "clientCapabilities": {}}}),
+    );
+    let offered = next(&messages)["result"]["_meta"]["io.github.leanandmean.scramjet"].clone();
+    let method = "_io.github.leanandmean.scramjet/system_prompt";
+    assert!(
+        (offered["methods"].as_array().unwrap().iter()).any(|offered| offered == method),
+        "{offered}"
+    );
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+            "params": {"cwd": project, "mcpServers": []}}),
+    );
+    let session = until(&messages, |message| message["id"] == 2).0["result"]["sessionId"].clone();
+    let asked = |id: u64| {
+        serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method,
+            "params": {"sessionId": session}})
+    };
+    send(&mut stdin, asked(3));
+    let before = until(&messages, |message| message["id"] == 3).0["result"].clone();
+    assert_eq!(before["sent"], false, "{before}");
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+            "params": {"sessionId": session,
+                "prompt": [{"type": "text", "text": "/system-prompt"}]}}),
+    );
+    let refused = until(&messages, |message| message["id"] == 4).0;
+    let refusal = refused["error"]["message"].as_str().unwrap();
+    assert!(refusal.contains(method), "{refused}");
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "session/prompt",
+            "params": {"sessionId": session, "prompt": [{"type": "text", "text": "hi"}]}}),
+    );
+    let answer = until(&messages, |message| message["id"] == 5).0;
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    let body: serde_json::Value =
+        serde_json::from_str(&bodies.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
+    send(&mut stdin, asked(6));
+    let after = until(&messages, |message| message["id"] == 6).0["result"].clone();
+    assert_eq!(after["sent"], true, "{after}");
+    let parts = after["parts"].as_array().unwrap();
+    assert_eq!(parts[0]["section"], "opening", "{after}");
+    let file = (parts.iter())
+        .find(|part| part["section"] == "contextFile")
+        .unwrap_or_else(|| panic!("{after}"));
+    assert!(
+        file["name"].as_str().unwrap().ends_with("AGENTS.md"),
+        "{file}"
+    );
+    assert!(
+        file["text"]
+            .as_str()
+            .unwrap()
+            .contains("Run the tests first."),
+        "{file}"
+    );
+    assert!(file["tokens"].as_u64().unwrap() > 0, "{file}");
+    // The parts' texts, in order, are the instructions the request sent.
+    let joined: String = (parts.iter())
+        .map(|part| part["text"].as_str().unwrap())
+        .collect();
+    let system: String = match &body["system"] {
+        serde_json::Value::String(text) => text.clone(),
+        blocks => (blocks.as_array().unwrap().iter())
+            .map(|block| block["text"].as_str().unwrap())
+            .collect(),
+    };
+    assert_eq!(joined, system);
+    let tools: Vec<&str> = (after["tools"].as_array().unwrap().iter())
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(tools.contains(&"read"), "{after}");
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": method,
+            "params": {"sessionId": "nonexistent"}}),
+    );
+    let unknown = until(&messages, |message| message["id"] == 7).0;
+    assert!(unknown["error"].is_object(), "{unknown}");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+#[cfg(unix)]
 fn acp_tells_a_scramjet_client_when_its_queued_prompts_are_taken() {
     let scratch = Scratch(
         std::env::temp_dir().join(format!("scramjet-cli-acp-queued-{}", std::process::id())),

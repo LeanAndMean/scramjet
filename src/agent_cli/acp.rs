@@ -11,8 +11,8 @@ use profile::Profile;
 use scramjet::agent::{
     Agent, AgentError, AgentUi, Answer, Attached, Children, Choice, CompactRead, Compaction,
     Ending, KeyFrom, McpServer, McpState, McpTransport, ModelOption, Navigated, Purpose, Reopened,
-    Reply, SessionChoice, Shell, StreamProgress, TYPE_SOMETHING, Times, Tokens, ToolDetail,
-    TreeEntry, TreeItem, UserCommand,
+    Reply, Section, SessionChoice, Shell, StreamProgress, TYPE_SOMETHING, Times, Tokens,
+    ToolDetail, TreeEntry, TreeItem, UserCommand,
 };
 use serde_json::{Value, json};
 use std::{
@@ -71,8 +71,9 @@ const SANDBOX: &str = "_io.github.leanandmean.scramjet/sandbox";
 /// A session's context files changed at `reload`.
 const CONTEXT_FILES: &str = "_io.github.leanandmean.scramjet/context_files";
 const LIVE_SESSIONS: &str = "_io.github.leanandmean.scramjet/live_sessions";
+const SYSTEM_PROMPT: &str = "_io.github.leanandmean.scramjet/system_prompt";
 /// The extension methods the client may call, as `initialize` lists them.
-const EXTENSIONS: [&str; 23] = [
+const EXTENSIONS: [&str; 24] = [
     HOLD,
     COMPACT,
     RENAME,
@@ -94,6 +95,7 @@ const EXTENSIONS: [&str; 23] = [
     FILES,
     SANDBOX,
     LIVE_SESSIONS,
+    SYSTEM_PROMPT,
     watch::WATCH,
     watch::UNWATCH,
 ];
@@ -630,6 +632,7 @@ enum Setting {
     /// `export_html`'s path, if given.
     Export(Option<String>),
     Tree,
+    SystemPrompt,
     /// `set_label`'s entry and its label, `None` to take it away.
     Label(usize, Option<String>),
     Mcp,
@@ -679,6 +682,10 @@ impl Connection {
             BRANCH => self.branch(&id, &params),
             TREE => match self.handle(&params) {
                 Some(handle) => Self::settle(handle, &id, Setting::Tree),
+                None => self.unknown(&id, &params),
+            },
+            SYSTEM_PROMPT => match self.handle(&params) {
+                Some(handle) => Self::settle(handle, &id, Setting::SystemPrompt),
                 None => self.unknown(&id, &params),
             },
             NAVIGATE => self.navigate(id, &params),
@@ -1675,6 +1682,7 @@ it another profile";
                 Builtin::Rename(_) => format!("; {RENAME} renames"),
                 Builtin::Export(_) => format!("; {EXPORT} exports"),
                 Builtin::Usage(_) => format!("; {SPENT} gives the usage"),
+                Builtin::SystemPrompt => format!("; {SYSTEM_PROMPT} gives it"),
                 Builtin::Fork(_) => format!("; {FORK} forks"),
                 Builtin::Branch(_) => format!("; {BRANCH} branches"),
                 Builtin::Tree(_) => format!("; {TREE} lists the entries, {NAVIGATE} moves"),
@@ -2080,6 +2088,30 @@ fn queued_text(prompt: Prompt) -> Result<String, String> {
         words.push(prompt.text);
     }
     Ok(words.join(" "))
+}
+
+/// `/system-prompt` as data: the instructions by part, each with its estimated tokens, then the
+/// tool definitions.
+fn system_prompt(prompt: &scramjet::agent::context::SystemPrompt) -> Value {
+    let parts: Vec<Value> = (prompt.parts.iter())
+        .map(|part| {
+            let section = match part.section {
+                Section::Opening => "opening",
+                Section::ContextFile => "contextFile",
+                Section::Skills => "skills",
+                Section::Directives => "directives",
+                Section::Agents => "agents",
+                Section::Commands => "commands",
+                Section::Mcp => "mcp",
+                Section::Sandbox => "sandbox",
+                Section::Identity => "identity",
+                Section::Environment => "environment",
+            };
+            json!({"section": section, "name": part.name, "text": part.text,
+                "tokens": super::system_prompt::estimate(&part.text)})
+        })
+        .collect();
+    json!({"sent": prompt.sent, "parts": parts, "tools": prompt.tools})
 }
 
 /// The MCP servers `session/new` gives: stdio ones `{name, command, args, env}`, HTTP ones
@@ -2887,6 +2919,10 @@ impl Acp {
             Setting::Rename(name) => return self.rename(&id, &name, json!({})),
             Setting::Export(path) => return self.export(&id, path.as_deref()),
             Setting::Tree => return self.tree(&id),
+            Setting::SystemPrompt => {
+                let prompt = self.session.agent.system_prompt();
+                return self.ui.out.respond(&id, system_prompt(&prompt));
+            }
             Setting::Label(line, label) => return self.label(&id, line, label.as_deref()),
             Setting::Mcp => return self.mcp_servers(&id),
             Setting::Sandbox(change) => return self.sandbox(&id, change),

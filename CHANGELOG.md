@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.453.0 — The system prompt over ACP
+
+### Added
+
+- Over ACP ([#15](https://github.com/LeanAndMean/scramjet/issues/15)): `_io.github.leanandmean.scramjet/system_prompt` gives what `/system-prompt` shows: the instructions the last request sent (or, before one, the next will send), part by part with each part's estimated tokens, then the tool definitions.
+
 ## 2.452.0 — A cancelled prompt given back over ACP
 
 ### Added

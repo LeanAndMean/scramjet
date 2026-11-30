@@ -7,7 +7,7 @@ use scramjet::agent::context::SystemPrompt;
 use serde_json::Value;
 
 /// At 4 characters a token, as `/context` estimates.
-fn estimate(text: &str) -> u64 {
+pub(super) fn estimate(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(4)
 }
 
