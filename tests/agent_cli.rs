@@ -9643,10 +9643,16 @@ fn acp_lists_resumes_closes_and_deletes_saved_sessions() {
         updated.len() == 20 && updated.starts_with("20") && updated.ends_with('Z'),
         "{updated}"
     );
-    let path = &sessions[0]["_meta"]["io.github.leanandmean.scramjet"]["path"];
+    let meta = &sessions[0]["_meta"]["io.github.leanandmean.scramjet"];
+    let path = &meta["path"];
     assert!(
         std::path::Path::new(path.as_str().unwrap()).is_file(),
         "{path}"
+    );
+    assert_eq!(
+        (&meta["named"], &meta["itemCount"], &meta["outcome"]),
+        (&false.into(), &2.into(), &"Done.".into()),
+        "{meta}"
     );
     let answer = request(&mut stdin, "session/list", serde_json::json!({})).0;
     assert_eq!(answer["result"]["sessions"].as_array().unwrap().len(), 3);

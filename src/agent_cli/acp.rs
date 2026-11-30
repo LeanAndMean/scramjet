@@ -1798,17 +1798,20 @@ fn tree_entry(entry: &TreeEntry) -> Value {
 }
 
 /// A saved session as `session/list` shows it: its title its name, else its first prompt's
-/// first line; `_meta` its file and the session before it in its chain. One whose header names
-/// no project is left out, as ACP's `cwd` is required.
+/// first line; `_meta` its file, whether the title is a name (`named`), its conversation's
+/// `itemCount`, its last reply's first line (`outcome`), its latest `completed` report's
+/// `summary`, the session before it in its chain (`parentSession`) and the one it was forked
+/// from (`forkedFrom`). One whose header names no project is left out, as ACP's `cwd` is
+/// required.
 fn listed_session(session: &scramjet::agent::SessionInfo) -> Option<Value> {
     let id = |path: &Path| Some(path.file_stem()?.to_str()?.to_owned());
     let mut listed = json!({
         "sessionId": id(&session.path)?,
         "cwd": session.root.as_ref()?,
         "updatedAt": utc_time(session.modified),
-        "_meta": {"io.github.leanandmean.scramjet": {"path": session.path}},
     });
-    let title = (session.name.clone()).or_else(|| {
+    let named = session.name.as_ref().filter(|name| !name.trim().is_empty());
+    let title = named.cloned().or_else(|| {
         Some(
             session
                 .first_prompt
@@ -1822,9 +1825,24 @@ fn listed_session(session: &scramjet::agent::SessionInfo) -> Option<Value> {
     if let Some(title) = title.filter(|title| !title.is_empty()) {
         listed["title"] = json!(title);
     }
-    if let Some(before) = session.continues.as_deref().and_then(id) {
-        listed["_meta"]["io.github.leanandmean.scramjet"]["parentSession"] = json!(before);
+    let mut meta = json!({
+        "path": session.path,
+        "named": named.is_some(),
+        "itemCount": session.item_count,
+    });
+    if let Some(outcome) = &session.outcome {
+        meta["outcome"] = json!(outcome);
     }
+    if let Some(summary) = &session.summary {
+        meta["summary"] = json!(summary);
+    }
+    if let Some(before) = session.continues.as_deref().and_then(id) {
+        meta["parentSession"] = json!(before);
+    }
+    if let Some(parent) = session.parent.as_deref().and_then(id) {
+        meta["forkedFrom"] = json!(parent);
+    }
+    listed["_meta"] = json!({"io.github.leanandmean.scramjet": meta});
     Some(listed)
 }
 
@@ -4376,5 +4394,37 @@ mod tests {
         log.turn_starts();
         assert_eq!(log.events(5)["complete"], true);
         assert_eq!(log.events(4)["complete"], false);
+    }
+
+    #[test]
+    fn a_listed_session_says_where_its_title_came_from_how_it_ended_and_its_forks_parent() {
+        let mut session = scramjet::agent::SessionInfo {
+            path: PathBuf::from("/s/2-1.jsonl"),
+            first_prompt: Some("Fix it\nplease".into()),
+            text: String::new(),
+            name: Some("Parser work".into()),
+            item_count: 7,
+            summary: Some("Fixed the parser.".into()),
+            outcome: Some("All tests pass.".into()),
+            modified: std::time::UNIX_EPOCH,
+            parent: Some(PathBuf::from("/s/1-1.jsonl")),
+            continues: None,
+            root: Some(PathBuf::from("/work")),
+        };
+        let listed = listed_session(&session).unwrap();
+        assert_eq!(listed["title"], "Parser work");
+        assert_eq!(
+            listed["_meta"]["io.github.leanandmean.scramjet"],
+            json!({"path": "/s/2-1.jsonl", "named": true, "itemCount": 7,
+                "outcome": "All tests pass.", "summary": "Fixed the parser.", "forkedFrom": "1-1"})
+        );
+        (session.name, session.summary, session.outcome) = (None, None, None);
+        (session.parent, session.continues) = (None, Some(PathBuf::from("/s/1-1.jsonl")));
+        let listed = listed_session(&session).unwrap();
+        assert_eq!(listed["title"], "Fix it");
+        assert_eq!(
+            listed["_meta"]["io.github.leanandmean.scramjet"],
+            json!({"path": "/s/2-1.jsonl", "named": false, "itemCount": 7, "parentSession": "1-1"})
+        );
     }
 }

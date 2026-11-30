@@ -72,6 +72,8 @@ pub struct SessionInfo {
     pub item_count: usize,
     /// The summary of the latest `completed` report among them.
     pub summary: Option<String>,
+    /// The first line of the last reply among them that had text.
+    pub outcome: Option<String>,
     pub modified: SystemTime,
     /// The session it was forked from, as its header records it.
     pub parent: Option<PathBuf>,
@@ -80,6 +82,17 @@ pub struct SessionInfo {
     pub continues: Option<PathBuf>,
     /// The project it belongs to, as its header names it.
     pub root: Option<PathBuf>,
+}
+
+/// The first line of the last reply among `items` that had text.
+fn outcome(items: &[Value]) -> Option<String> {
+    (items.iter().rev())
+        .filter(|item| item["type"] == "message" && item["role"] == "assistant")
+        .map(super::message_text)
+        .find_map(|text| {
+            let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+            Some(line.to_owned())
+        })
 }
 
 /// The session files `Session::infos_soon` left to a thread of its own.
@@ -1099,6 +1112,7 @@ impl Session {
             name: entries.name.clone(),
             item_count: context.items.len(),
             summary: super::status::completed_summary(&context.items),
+            outcome: outcome(&context.items),
             modified,
             parent: entries.parent.clone().filter(|_| !entries.continues()),
             continues: entries.parent.clone().filter(|_| entries.continues()),

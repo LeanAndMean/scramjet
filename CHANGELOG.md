@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.451.0 — How a saved session ended, over ACP
+
+### Added
+
+- Over ACP ([#12](https://github.com/LeanAndMean/scramjet/issues/12)): each session `session/list` and `live_sessions` list says how it ended (`outcome`, its last reply's first line), its item count, the session it was forked from, its latest completed report's summary, and whether its title is a name given.
+
 ## 2.450.0 — More of the full screen's details over ACP
 
 ### Added
