@@ -4,9 +4,9 @@ Pending work only. Git history records what was done, and `CHANGELOG.md` what ea
 
 Last steer: b46cd86
 
-## Current state (2026-11-29)
+## Current state (2026-11-30)
 
-- The latest alpha is `v2.447.0` (2026-11-29), with Mach 12 `v0.3.0`; every agreed item up to 126 is in. `main` is at 2.448.0 (the licenses in the release archives), unreleased. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.447.0), updated by their `scramjet update self`; Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
+- The latest release is `v2.449.0` (2026-11-30), the first stable one (item 99; a normal release, GitHub's Latest), with #11's fix (item 127; the issue commented on and closed); Mach 12 is at `v0.3.0`. Every agreed item up to 127 is in. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.447.0 until their `scramjet update self`); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
 - Development runs on Darkstar since 2026-11-29. The user's settings load `~/repos/darkstar` (v0.3.0), `~/repos/mach12` and `sets/scramjet` from their working trees, so an edit there changes this project's development at once. `.scramjet/autonomy.yaml` pauses develop → steer and steer → develop, also under `/autopilot on`; the other edges are unset, so autopilot chains them and the list waits otherwise. Darkstar's suggested edges are not applied (user, 2026-11-29).
 - `Last steer:` names the last commit through which every `Choice:` trailer has been reviewed; reviews after it are `Reviewed:` trailers, the first of them, for what earlier steers reviewed, in the commit that set it. About 1,900 trailers wait. Likely superseded, but not agreed to skip: `/usage`'s of 0.62.0–0.77.0 (its rework) and the nested repositories' (eb066f2, 672e2f0; matching Codex).
 - The user's settings have `sandbox.network: true` (changed after 2.326.0's network-off without a sandbox cut an instance off Docker).
@@ -18,15 +18,11 @@ Last steer: b46cd86
 
 ## Current focus
 
-Item 127 (below), then item 99, the stable release: the user asked for it at the steer of 2026-11-30, once 127 is built and the loop is confident in it, which covers pushing `main` and the tag to `public`, the release, and commenting on and closing #11 with its version. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work.
+None agreed. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work. Releases after the stable one are normal releases, for a version the user asks for (51).
 
 ## Next candidates
 
-- **127, a text next step sent when chosen** (`LeanAndMean/scramjet#11`, the user's; agreed at the steer of 2026-11-30). In the next-step list, Enter on a plain-text step now puts it in the editor unsent (`take_step`, `src/agent_cli/drive.rs`; Scramjet 1 pastes it too), while a command step runs. Enter sends it at once, as a command step runs, in the full screen and line mode alike; a separate key in the list puts it in the editor to edit first (Left/Right, Tab, Shift+Tab, Enter and Escape are taken there; the key is develop's choice, recorded as a `Choice:`), named in the list's hint and the guides (`command-sets.md`, `getting-started.md`). `/autopilot on` and tool approvals are unchanged; what ACP clients get is checked and kept consistent. Name the issue in the commit, without a closing keyword.
-
-- **99, the stable release** ([design](DESIGN.md#leaving-alpha-steer-of-2026-11-25)), after 127 (built in 2.449.0, 7e9eec6e): v2.449.0. Done in the docs commit after it: `release.yml` publishing a normal release, titled without "(alpha)", from that tag, and "alpha" gone from the README and guides; a rehearsal with `-f windows-tests=true` first, then the tag and the release (MAINTAINING.md, Releases).
-
-The rest waits on the user or on others (below).
+None agreed: every agreed item that can move is in. The rest waits on the user or on others (below); recommend `/darkstar:steer`.
 
 ## Waiting on the user
 
