@@ -962,7 +962,7 @@ pub(super) fn export_branch(
             tools: &tools,
         };
         let page = export::page(&agent.branch()?, &id, Some(setup));
-        std::fs::write(&path, page)?;
+        scramjet::os::write_private(&path, page.as_bytes())?;
     }
     Ok(Some(scramjet::os::canonicalize(&path).unwrap_or(path)))
 }

@@ -53,6 +53,15 @@ pub fn make_private(file: &std::fs::File) -> std::io::Result<()> {
     }
 }
 
+/// Writes `bytes` to `path`, replacing what it held, readable by its owner only.
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file =
+        private_file(OpenOptions::new().write(true).create(true).truncate(true)).open(path)?;
+    make_private(&file)?;
+    file.write_all(bytes)
+}
+
 /// Writes `bytes` over the contents of `file`, opened for writing at its start, once the disk
 /// has given them room: a full disk leaves the contents as they were, where cutting first
 /// would lose them.

@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.454.0 — Release and install hardening
+
+### Changed
+
+- The file `/export` writes, a web page or a `.jsonl`, is readable by you only, as session files are, also when it replaces one ([#17](https://github.com/LeanAndMean/scramjet/issues/17)).
+- `install.sh` and `install.ps1` stop before installing anything when the downloaded program says a version other than the release's, as `scramjet update self` does; `install.sh` downloads over HTTPS with TLS 1.2 or newer only, redirects included. The release workflow's actions are pinned to their commits ([#17](https://github.com/LeanAndMean/scramjet/issues/17)).
+
 ## 2.453.0 — The system prompt over ACP
 
 ### Added

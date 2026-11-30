@@ -7909,11 +7909,27 @@ fn acp_exports_sessions_and_gives_the_usage_through_the_extensions() {
         format!("scramjet-session-{id}.html")
     );
     assert!(std::fs::read_to_string(&page).unwrap().contains("Hello."));
+    #[cfg(unix)]
+    let mode = |path: &std::path::Path| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    };
+    #[cfg(unix)]
+    assert_eq!(mode(&page), 0o600);
+    std::fs::write(project.join("copy.jsonl"), "old").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let open = std::fs::Permissions::from_mode(0o644);
+        std::fs::set_permissions(project.join("copy.jsonl"), open).unwrap();
+    }
     send(&mut stdin, export(6, Some("copy.jsonl")));
     let copy = answer(&messages);
     let copy = std::path::PathBuf::from(copy["result"]["path"].as_str().unwrap());
     assert_eq!(copy, project.canonicalize().unwrap().join("copy.jsonl"));
     assert!(std::fs::read_to_string(&copy).unwrap().contains("Hello."));
+    #[cfg(unix)]
+    assert_eq!(mode(&copy), 0o600);
     send(&mut stdin, export(7, Some("missing/x.html")));
     assert_eq!(answer(&messages)["error"]["code"], -32603);
 

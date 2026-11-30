@@ -1423,7 +1423,8 @@ impl Session {
 
     /// Writes the session's current branch to `to` as a session file of its own, as Scramjet's
     /// `/export` writes a `.jsonl`: its header, without the session it was forked from, the
-    /// entries on the path to the leaf in order, and its name. An existing file is replaced.
+    /// entries on the path to the leaf in order, and its name. An existing file is replaced, and
+    /// the file is left readable by its owner only, as session files are.
     pub fn export(&self, to: &Path) -> io::Result<()> {
         let source = self.bytes()?;
         let entries = parse(&self.path, &source[..])?;
@@ -1439,7 +1440,7 @@ impl Session {
         if let Some(directory) = to.parent().filter(|parent| !parent.as_os_str().is_empty()) {
             std::fs::create_dir_all(directory)?;
         }
-        std::fs::write(to, lines)
+        crate::os::write_private(to, &lines)
     }
 
     /// Copies the session file `source` into `directory` under a new session's name, so that it

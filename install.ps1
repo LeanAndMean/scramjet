@@ -66,6 +66,7 @@
         $new = Join-Path $work 'scramjet.exe'
         try { $said = (& $new --version | Out-String).Trim() } catch { Fail "the downloaded program does not run here: $($_.Exception.Message)" }
         if ($LASTEXITCODE -ne 0) { Fail "the downloaded program does not run here (exit code $LASTEXITCODE)" }
+        if ($said -ne $version) { Fail "the downloaded program says '$said' rather than $version; nothing was installed" }
 
         New-Item -ItemType Directory -Force $dir | Out-Null
         $target = Join-Path $dir 'scramjet.exe'
