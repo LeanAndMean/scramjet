@@ -4,10 +4,11 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
-## 2.449.0 — A text next step is sent when chosen
+## 2.449.0 — The first stable release
 
 ### Changed
 
+- Scramjet leaves alpha: this is a normal release, and the ones after it are too. From here on an update keeps reading your settings, key bindings, sessions and command sets in the forms they had ([compatibility](https://github.com/LeanAndMean/scramjet/blob/main/docs/guide/compatibility.md)).
 - In a next-step list, Enter on a step of plain text sends it at once, as Enter on a command runs it; Tab on it puts it in the editor to change before sending, where Enter used to ([#11](https://github.com/LeanAndMean/scramjet/issues/11)). Over ACP, a client's `next_step` answer takes `"edit": true` for that.
 
 ## 2.448.0 — Release archives carry the licenses

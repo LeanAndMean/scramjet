@@ -198,8 +198,8 @@ fn replace(
     ))
 }
 
-/// The newest of the `listed` releases with its version, prereleases included: Scramjet 2's are
-/// all prereleases until one is called stable.
+/// The newest of the `listed` releases with its version, prereleases included: the alphas before
+/// the stable 2.449.0 are prereleases.
 fn newest(listed: &Value) -> Option<(Version, &Value)> {
     let releases = listed
         .as_array()?

@@ -92,7 +92,7 @@ Light and dark themes that follow the terminal's background, several looks for t
 
 ## Status
 
-An alpha, nearing its first stable release: a working agent in daily use, still changing quickly.
+Stable since 2.449.0: a working agent in daily use. Features keep changing from release to release, and an update keeps reading the files you have ([compatibility](https://github.com/LeanAndMean/scramjet/blob/main/docs/guide/compatibility.md)).
 
 - **Linux x86_64 and WSL2:** in daily use. Builds run on glibc 2.31 (Ubuntu 20.04) and newer.
 - **Windows x86_64:** in daily use by three people, in Windows Terminal and with Git for Windows. Commands run in PowerShell, and in Git for Windows' bash where it is installed. The main agent has no sandbox there, so its commands see everything even where `hideCredentials` asks to hide the stores (it says so); subagents' run at Windows' low integrity level, which keeps them from changing files on local disks but hides nothing.

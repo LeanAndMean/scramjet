@@ -4,7 +4,7 @@
 
 An update keeps reading the files you have. When a version changes a setting, a key binding's id, a file's format or a command set's format, it goes on reading the old form, or converts it, rather than refusing it. Features and designs keep changing from release to release; your files are what stays usable.
 
-This holds from the first stable release on. The alphas before it kept most old forms too, but not by promise.
+This holds from the first stable release, 2.449.0, on. The alphas before it kept most old forms too, but not by promise.
 
 ## What it covers
 

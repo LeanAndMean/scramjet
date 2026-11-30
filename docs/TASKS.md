@@ -24,7 +24,7 @@ Item 127 (below), then item 99, the stable release: the user asked for it at the
 
 - **127, a text next step sent when chosen** (`LeanAndMean/scramjet#11`, the user's; agreed at the steer of 2026-11-30). In the next-step list, Enter on a plain-text step now puts it in the editor unsent (`take_step`, `src/agent_cli/drive.rs`; Scramjet 1 pastes it too), while a command step runs. Enter sends it at once, as a command step runs, in the full screen and line mode alike; a separate key in the list puts it in the editor to edit first (Left/Right, Tab, Shift+Tab, Enter and Escape are taken there; the key is develop's choice, recorded as a `Choice:`), named in the list's hint and the guides (`command-sets.md`, `getting-started.md`). `/autopilot on` and tool approvals are unchanged; what ACP clients get is checked and kept consistent. Name the issue in the commit, without a closing keyword.
 
-- **99, the stable release** ([design](DESIGN.md#leaving-alpha-steer-of-2026-11-25)), after 127: in the commit for its version, `release.yml` publishing a normal release, titled without "(alpha)", from that tag, and "alpha" gone from the README and guides; a rehearsal with `-f windows-tests=true` first, then the tag and the release (MAINTAINING.md, Releases).
+- **99, the stable release** ([design](DESIGN.md#leaving-alpha-steer-of-2026-11-25)), after 127 (built in 2.449.0, 7e9eec6e): v2.449.0. Done in the docs commit after it: `release.yml` publishing a normal release, titled without "(alpha)", from that tag, and "alpha" gone from the README and guides; a rehearsal with `-f windows-tests=true` first, then the tag and the release (MAINTAINING.md, Releases).
 
 The rest waits on the user or on others (below).
 
