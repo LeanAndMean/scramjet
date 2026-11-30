@@ -18,11 +18,13 @@ Last steer: b46cd86
 
 ## Current focus
 
-Item 127 (below). The user tries the alpha's new functionality; the release after is theirs to ask. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work.
+Item 127 (below), then item 99, the stable release: the user asked for it at the steer of 2026-11-30, once 127 is built and the loop is confident in it, which covers pushing `main` and the tag to `public`, the release, and commenting on and closing #11 with its version. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work.
 
 ## Next candidates
 
 - **127, a text next step sent when chosen** (`LeanAndMean/scramjet#11`, the user's; agreed at the steer of 2026-11-30). In the next-step list, Enter on a plain-text step now puts it in the editor unsent (`take_step`, `src/agent_cli/drive.rs`; Scramjet 1 pastes it too), while a command step runs. Enter sends it at once, as a command step runs, in the full screen and line mode alike; a separate key in the list puts it in the editor to edit first (Left/Right, Tab, Shift+Tab, Enter and Escape are taken there; the key is develop's choice, recorded as a `Choice:`), named in the list's hint and the guides (`command-sets.md`, `getting-started.md`). `/autopilot on` and tool approvals are unchanged; what ACP clients get is checked and kept consistent. Name the issue in the commit, without a closing keyword.
+
+- **99, the stable release** ([design](DESIGN.md#leaving-alpha-steer-of-2026-11-25)), after 127: in the commit for its version, `release.yml` publishing a normal release, titled without "(alpha)", from that tag, and "alpha" gone from the README and guides; a rehearsal with `-f windows-tests=true` first, then the tag and the release (MAINTAINING.md, Releases).
 
 The rest waits on the user or on others (below).
 
@@ -30,7 +32,6 @@ The rest waits on the user or on others (below).
 
 Ask at a steer, not mid-loop (2026-11-14), for what needs the user: Tailscale, device codes for ChatGPT's and Copilot's live sign-ins, `/login` with the private package on Windows.
 
-- **99, the stable release** ([design](DESIGN.md#leaving-alpha-steer-of-2026-11-25)): once the user has tried the alpha and signs it off, in the commit for the version they name: `release.yml` publishing a normal release, titled without "(alpha)", from that tag (a rehearsal with `-f windows-tests=true` first), and "alpha" gone from the README and guides.
 - **83 and 86, the looks and bottoms** ([THEMES.md](THEMES.md)): the user's pick from the gallery ([MAINTAINING.md](MAINTAINING.md#tests-screens-and-counts) says how to make it), which looks and bottoms stay, are renamed or dropped. The looks are built (2.270.0–2.287.0; `tinted` the default), and the bottoms `boxed`, `composer` and `bar` (2.283.0–2.286.0; `bar` the default since 2.290.0, `pi` the earlier bottom, unchanged); another bottom only if the gallery shows a gap the three leave. Then Flightdeck builds the looks kept (95: its page draws `tinted` only).
 - **51, later releases:** a version the user asks for ([MAINTAINING.md](MAINTAINING.md#releases-items-42-51)).
 - **62:** the user tries the proxy's branch with another agent (walkthrough given at the third steer of 2026-11-17); what they report, and what the pull request's reviewers ask, becomes fixes on the branch.
