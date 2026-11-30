@@ -6,7 +6,7 @@ Last steer: b46cd86
 
 ## Current state (2026-11-29)
 
-- The latest alpha is `v2.447.0` (2026-11-29), with Mach 12 `v0.3.0`; every agreed item up to 126 is in. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.447.0), updated by their `scramjet update self`; Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
+- The latest alpha is `v2.447.0` (2026-11-29), with Mach 12 `v0.3.0`; every agreed item up to 126 is in. `main` is at 2.448.0 (the licenses in the release archives), unreleased. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.447.0), updated by their `scramjet update self`; Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).
 - Development runs on Darkstar since 2026-11-29. The user's settings load `~/repos/darkstar` (v0.3.0), `~/repos/mach12` and `sets/scramjet` from their working trees, so an edit there changes this project's development at once. `.scramjet/autonomy.yaml` pauses develop → steer and steer → develop, also under `/autopilot on`; the other edges are unset, so autopilot chains them and the list waits otherwise. Darkstar's suggested edges are not applied (user, 2026-11-29).
 - `Last steer:` names the last commit through which every `Choice:` trailer has been reviewed; reviews after it are `Reviewed:` trailers, the first of them, for what earlier steers reviewed, in the commit that set it. About 1,900 trailers wait. Likely superseded, but not agreed to skip: `/usage`'s of 0.62.0–0.77.0 (its rework) and the nested repositories' (eb066f2, 672e2f0; matching Codex).
 - The user's settings have `sandbox.network: true` (changed after 2.326.0's network-off without a sandbox cut an instance off Docker).
@@ -18,11 +18,13 @@ Last steer: b46cd86
 
 ## Current focus
 
-None agreed. The user tries the alpha's new functionality; the release after is theirs to ask. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work.
+Item 127 (below). The user tries the alpha's new functionality; the release after is theirs to ask. New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): when nothing below can move, fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work.
 
 ## Next candidates
 
-None agreed: every agreed item that can move is in. The rest waits on the user or on others (below); recommend `/darkstar:steer`.
+- **127, a text next step sent when chosen** (`LeanAndMean/scramjet#11`, the user's; agreed at the steer of 2026-11-30). In the next-step list, Enter on a plain-text step now puts it in the editor unsent (`take_step`, `src/agent_cli/drive.rs`; Scramjet 1 pastes it too), while a command step runs. Enter sends it at once, as a command step runs, in the full screen and line mode alike; a separate key in the list puts it in the editor to edit first (Left/Right, Tab, Shift+Tab, Enter and Escape are taken there; the key is develop's choice, recorded as a `Choice:`), named in the list's hint and the guides (`command-sets.md`, `getting-started.md`). `/autopilot on` and tool approvals are unchanged; what ACP clients get is checked and kept consistent. Name the issue in the commit, without a closing keyword.
+
+The rest waits on the user or on others (below).
 
 ## Waiting on the user
 
