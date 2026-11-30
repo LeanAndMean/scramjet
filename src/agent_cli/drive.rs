@@ -530,6 +530,8 @@ pub(super) struct Routed {
     pub(super) effort: Option<String>,
     /// Whether the chosen step starts a fresh session, when the list knows it.
     pub(super) fresh: Option<bool>,
+    /// A text step chosen to edit in the prompt before sending, rather than sent at once.
+    pub(super) edit: bool,
 }
 
 /// What drives a `Session` and shows it: the full screen, line mode.
@@ -692,7 +694,7 @@ pub(super) fn offered_here(offer: &Reopened) -> String {
 /// forced step runs at once; otherwise the user chooses from the steps the model offered, and
 /// with `/autopilot on` the recommended command is chosen unless the user acts within
 /// `AUTOSELECT`. Without a list, `/autopilot on` runs the recommended command at once. Returns
-/// the prompt to run; a text step goes into the editor instead.
+/// the prompt to run, a text step's own when it is not to be edited first.
 pub(super) fn next_step(front: &mut dyn Front, completed: &Completed) -> Option<(String, Start)> {
     let chooses = front.chooses();
     let agent = &mut front.session().agent;
@@ -767,17 +769,22 @@ pub(super) fn offer(
 }
 
 /// Takes a next step with the model and effort `routed` chose: returns its command to run,
-/// after starting a new session when it asks for one; a text step goes into the editor.
+/// after starting a new session when it asks for one; a text step is sent as a prompt, or goes
+/// into the editor when the list chose to edit it first.
 pub(super) fn take_step(
     front: &mut dyn Front,
     step: Step,
     start: Start,
-    routed: Routed,
+    mut routed: Routed,
 ) -> Option<(String, Start)> {
     let Some(command) = step.command else {
+        let edit = std::mem::take(&mut routed.edit);
         take_route(front, routed);
-        front.edit(step.message);
-        return None;
+        if edit {
+            front.edit(step.message);
+            return None;
+        }
+        return Some((step.message, start));
     };
     if step.fresh_session && !new_session(front) {
         return None;

@@ -4053,12 +4053,22 @@ def suggested_steps(read, until, send, output):
     send(b'again\r')
     on_screen('Agent suggests a next step')
     read(.6)
-    # A text step goes into the editor, to send or change.
-    send(b'\x1b[B\r')
+    # Tab on a text step puts it in the editor, to change before sending.
+    send(b'\x1b[B')
+    on_screen('session: this one \u00b7 Tab edit first')
+    send(b'\t')
     rows = on_screen('> Explain more')
     assert '  /flow:done \u2014 Finish.' in rows and '\u2192 Explain more \u2014 Ask.' in rows, rows
     send(b'\r')
     on_screen('Last one.')
+    on_screen('Agent suggests a next step')
+    read(.6)
+    # Enter on a text step sends it at once, as a command step runs.
+    send(b'\x1b[B\r')
+    rows = on_screen('Sent at once.')
+    text = '\n'.join(rows)
+    record = text.index('Agent-suggested next step:\n  /flow:done \u2014 Finish.\n\u2192 Explain more \u2014 Ask.')
+    assert record < text.index(' \u203a Explain more') < text.index('Sent at once.'), text
     on_screen('Agent suggests a next step')
     read(.6)
     send(b'\x1b')
@@ -4492,14 +4502,15 @@ run([], suggested_steps, serve_items([
     [message('Pick one.'), suggest('call_1', [('/flow:step two', 'Go on.')], 0)],
     [report('call_2')],
     [message('Or this.'), suggest('call_3', [('/flow:done', 'Finish.'), ('Explain more', 'Ask.')], 0)],
-    [message('Last one.'), suggest('call_4', [('/flow:done', 'Finish.')], 0)],
+    [message('Last one.'), suggest('call_4', [('/flow:done', 'Finish.'), ('Explain more', 'Ask.')], 0)],
+    [message('Sent at once.'), suggest('call_5', [('/flow:done', 'Finish.')], 0)],
 ], models=route_models[:1]), rows=50)
 (suggested,) = set(session_files()) - known
 records = [json.loads(line['arguments']) for line in map(json.loads, open(suggested))
            if line.get('name') == 'scramjet_next_step_selection']
 assert [(r['outcome'], r['selectedIndex'], r['source'], r['sourceCommand']) for r in records] == [
     ('selected', 0, 'suggestion', None), ('selected', 1, 'suggestion', None),
-    ('dismissed', None, 'suggestion', None)], records
+    ('selected', 1, 'suggestion', None), ('dismissed', None, 'suggestion', None)], records
 run([], dispatched_prompt_shows_escapes, serve_items([
     [report('call_1', [('/flow:done \x1b]0;pwned\x07', False, 'Finish.')], 0)],
     [message('Finished hostile.'), report('call_2')],

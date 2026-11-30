@@ -14,7 +14,7 @@ Today the agent library (`src/agent`) runs a turn and reports it through `AgentU
 |---|---|---|
 | A turn, its pauses for commands typed meanwhile (`AgentError::Paused`, `resume_turn`) | Core, with the loop in `drive::run_turn` (stage 1); `Front::paused` runs what was typed | Core loop |
 | Routing a completed command's next step (forced, closed, open, ask; chains; autopilot) | Core: `Agent::route`, `status::route`, `record_next_step` | Stays |
-| Offering the steps, the autopilot countdown, the model and effort chosen for a step, a fresh session, running the chosen step, a text step into the editor | Front end: `next_step`, `offer`, `take_step`, `take_route` (`interactive.rs:521-690`), the countdown in the picker | Core loop; the front end only shows the list and returns the pick |
+| Offering the steps, the autopilot countdown, the model and effort chosen for a step, a fresh session, running the chosen step, a text step sent or put into the editor | Front end: `next_step`, `offer`, `take_step`, `take_route` (`interactive.rs:521-690`), the countdown in the picker | Core loop; the front end only shows the list and returns the pick |
 | Suggested steps (a `handoff` outside a command), lists reopened by going back, a question asked again | Front end: `suggested`, `reopen`, `ask_again` | Core loop |
 | Steering and follow-up queue, its modes | The screen's `Queue` (`screen.rs`), handed out by `Link` | Core loop owns the queue; each front end adds to it |
 | `!` commands while a turn runs | The screen's thread, results through `add_shells` | Core loop |
@@ -148,7 +148,7 @@ The core asks the user at six points. Each becomes a request to the client, whos
 | A status report's abandon question | `elicitation/create`, a confirm | As above. |
 | Next-step and suggestion lists | `_io.github.leanandmean.scramjet/next_step` (below) | The list goes out as an agent message; forced steps and autopilot still run. |
 
-- **`next_step`** `{sessionId, kind: "nextStep"|"suggestion", steps: [{message, reason, freshSession}], recommended, autoselectMs?, model, thinkingLevel}`. The result is `{"index": n}`, optionally with `model`, `thinkingLevel` and `freshSession` as the full screen's list lets the user change them, or `{"cancelled": true}`.
+- **`next_step`** `{sessionId, kind: "nextStep"|"suggestion", steps: [{message, reason, freshSession}], recommended, autoselectMs?, model, thinkingLevel}`. The result is `{"index": n}`, optionally with `model`, `thinkingLevel` and `freshSession` as the full screen's list lets the user change them, or `{"cancelled": true}`. A text step chosen is sent as the user's prompt, as a turn; with `"edit": true` it comes back as an agent message, `Next: TEXT`, for the user to change and send.
 - **The countdown** runs in the core (decision 2): when `autoselectMs` passes with no answer, the core takes the recommended step and sends `$/cancel_request` for its request. `_io.github.leanandmean.scramjet/hold` `{sessionId}` stops it, as a key on the full screen does. With no client that knows the extension, the countdown runs the same, and a prompt sent during it stops it and is sent as usual.
 - **One request at a time** per session: parallel calls' approvals are asked in order, as the full screen asks them. Different sessions' requests may be open together.
 - **No timeout,** as on the full screen: a request waits until it is answered, the turn is cancelled, the session closed or input ends. An outcome Scramjet does not recognize is a denial.

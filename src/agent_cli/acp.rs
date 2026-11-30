@@ -3017,10 +3017,12 @@ impl Acp {
             .map(str::to_owned);
         let fresh =
             (result["freshSession"].as_bool()).filter(|_| offer.steps[at].command.is_some());
+        let edit = result["edit"] == true && offer.steps[at].command.is_none();
         let routed = Routed {
             model,
             effort,
             fresh,
+            edit,
         };
         Some(Picked {
             at,
@@ -3165,7 +3167,7 @@ impl Front for Acp {
             }),
         }
     }
-    /// A text step, for the user to send.
+    /// A text step the client chose to edit first, for the user to send.
     fn edit(&mut self, text: String) {
         self.ui.agent_message(&format!("\n\nNext: {text}"));
     }

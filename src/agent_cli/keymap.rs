@@ -262,7 +262,7 @@ const DEFINITIONS: [Definition; 102] = [
     define(B::ModelsToggleProvider, "app.models.toggleProvider", &["ctrl+p"], S::ScopedModels, "Switch the provider's models on or off"),
     define(B::ModelsReorderUp, "app.models.reorderUp", &["alt+up"], S::ScopedModels, "Move the model up"),
     define(B::ModelsReorderDown, "app.models.reorderDown", &["alt+down"], S::ScopedModels, "Move the model down"),
-    define(B::NextStepFresh, "app.nextStep.toggleFreshSession", &["tab"], S::NextSteps, "Run the step in a fresh session, or in this one"),
+    define(B::NextStepFresh, "app.nextStep.toggleFreshSession", &["tab"], S::NextSteps, "Fresh session or this one; a text step: edit it first"),
     define(B::SandboxSave, "app.sandbox.saveDefault", &["ctrl+s"], S::Sandbox, "Save the sandbox as every project's default"),
     define(B::SandboxReset, "app.sandbox.resetProject", &["ctrl+r"], S::Sandbox, "Reset this project's sandbox to the defaults"),
     define(B::TreeFoldOrUp, "app.tree.foldOrUp", &["ctrl+left", "alt+left", "alt+b"], S::Tree, "Fold the branch, or up to the one before"),

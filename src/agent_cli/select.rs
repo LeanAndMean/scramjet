@@ -151,7 +151,8 @@ pub(super) struct Spot {
 }
 
 /// The model a next step runs with and its effort, which Left/Right and Shift+Tab choose in its
-/// list, as in Scramjet's selector, and whether it starts a fresh session, which Tab flips.
+/// list, as in Scramjet's selector, and whether it starts a fresh session, which Tab flips; on a
+/// text step, which has none, Tab chooses it to edit before sending.
 pub(super) struct Route {
     models: Vec<ModelOption>,
     /// The chosen model's index in `models`, and the session's.
@@ -162,6 +163,8 @@ pub(super) struct Route {
     cycled: bool,
     /// Each row's fresh session (`fresh_sessions`); `None`: a text step, which has none.
     fresh: Vec<Option<bool>>,
+    /// Tab chose the selected text step, to edit first.
+    edit: bool,
 }
 
 impl Route {
@@ -175,6 +178,7 @@ impl Route {
             effort,
             cycled: false,
             fresh: Vec::new(),
+            edit: false,
         }
     }
 
@@ -189,6 +193,7 @@ impl Route {
             model: (self.at != self.current).then(|| self.models[self.at].reference()),
             effort: self.effort.clone().filter(|_| self.cycled),
             fresh: self.fresh.get(row).copied().flatten(),
+            edit: self.edit,
         }
     }
 
@@ -197,8 +202,10 @@ impl Route {
         let count = self.models.len();
         match key {
             _ if !self.fresh.is_empty() && key.is(Binding::NextStepFresh) => {
-                if let Some(Some(fresh)) = self.fresh.get_mut(row) {
-                    *fresh = !*fresh;
+                match self.fresh.get_mut(row) {
+                    Some(Some(fresh)) => *fresh = !*fresh,
+                    Some(None) => self.edit = true,
+                    None => {}
                 }
             }
             _ if count > 1 && key.is(Binding::CursorLeft) => {
@@ -221,9 +228,11 @@ impl Route {
     fn lines(&self, row: usize) -> Vec<String> {
         let mut lines = self.model_lines();
         if let Some(fresh) = self.fresh.get(row) {
-            let flip = (fresh.is_some())
-                .then(|| keymap::part(&[Binding::NextStepFresh], "change"))
-                .flatten()
+            let action = match fresh {
+                Some(_) => "change",
+                None => "edit first",
+            };
+            let flip = keymap::part(&[Binding::NextStepFresh], action)
                 .map_or_else(String::new, |flip| format!(" · {flip}"));
             let session = if *fresh == Some(true) {
                 "fresh"
@@ -833,7 +842,7 @@ impl Picker {
         } = &mut self.shape
             && route.key(key, row.unwrap_or(0))
         {
-            return None;
+            return route.edit.then_some(Picked::Row(row));
         }
         if let Shape::Question {
             options,
@@ -2265,6 +2274,7 @@ mod tests {
             model: Some("claude-opus-5-5".into()),
             effort: Some("medium".into()),
             fresh: None,
+            edit: false,
         };
         assert_eq!(picker.routed(1), Some(chosen));
         // Back at the session's model, only the effort changes.
@@ -2274,6 +2284,7 @@ mod tests {
             model: None,
             effort,
             fresh: None,
+            edit: false,
         };
         assert_eq!(picker.routed(1), Some(only_effort));
         // With one model there is no model line.
@@ -2319,18 +2330,24 @@ mod tests {
             picker.routed(1).and_then(|routed| routed.fresh),
             Some(false)
         );
-        // Each row keeps its own; a text step has no session to start.
+        // Each row keeps its own; a text step has no session to start, and Tab on it chooses
+        // it to edit first, where Enter sends it.
         picker.key(&key("up"));
         picker.key(&key("tab"));
         assert_eq!(shown(&picker)[2], "→ 0: /rs:loop (fresh session)");
         picker.key(&key("down"));
         picker.key(&key("down"));
-        picker.key(&key("tab"));
         let lines = shown(&picker);
         assert_eq!(lines[4], "→ 2: write the notes");
-        assert_eq!(lines[5], "session: this one");
-        assert_eq!(picker.routed(2).and_then(|routed| routed.fresh), None);
+        assert_eq!(lines[5], "session: this one · Tab edit first");
         assert_eq!(picker.key(&key("enter")), Some(Picked::Row(Some(2))));
+        assert_eq!(picker.routed(2), Some(Routed::default()));
+        assert_eq!(picker.key(&key("tab")), Some(Picked::Row(Some(2))));
+        let edit = Routed {
+            edit: true,
+            ..Routed::default()
+        };
+        assert_eq!(picker.routed(2), Some(edit));
     }
 
     #[test]

@@ -8608,6 +8608,71 @@ fn acp_offers_the_agents_suggested_steps_with_the_extension_or_as_text() {
 
 #[test]
 #[cfg(unix)]
+fn acp_sends_a_text_step_chosen_unless_the_client_edits_it_first() {
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("scramjet-cli-acp-text-step-{}", std::process::id())),
+    );
+    let project = scratch.0.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let suggested = serde_json::json!({
+        "next_steps": [{"message": "Write the tests", "fresh_session": false, "reason": "Cover it."}],
+        "recommended_next_step": 0});
+    let (port, bodies) = serve_events(call_events("handoff", suggested));
+    let (mut child, mut stdin, messages) = acp(&scratch.0, port);
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": 1,
+                "clientCapabilities": {"_meta": {"io.github.leanandmean.scramjet": {}}}}}),
+    );
+    next(&messages);
+    send(
+        &mut stdin,
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+            "params": {"cwd": project, "mcpServers": []}}),
+    );
+    let session = next(&messages)["result"]["sessionId"].clone();
+    let is_list = |message: &serde_json::Value| {
+        message["method"] == "_io.github.leanandmean.scramjet/next_step"
+    };
+    for (id, edit) in [(3, false), (4, true)] {
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
+                "params": {"sessionId": session, "prompt": [{"type": "text", "text": "Go"}]}}),
+        );
+        let (list, _) = until(&messages, is_list);
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": list["id"],
+                "result": {"index": 0, "edit": edit}}),
+        );
+        let (ended, before) = until(&messages, |message| message["id"] == id);
+        assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended}");
+        let texts: Vec<_> = (before.iter())
+            .filter_map(|message| message["params"]["update"]["content"]["text"].as_str())
+            .collect();
+        let shown = texts
+            .iter()
+            .any(|text| text.contains("Next: Write the tests"));
+        assert_eq!(shown, edit, "{texts:?}");
+        bodies.recv_timeout(Duration::from_secs(5)).unwrap();
+        if !edit {
+            // Sent as the user's prompt, the next request ending with it.
+            let body: serde_json::Value =
+                serde_json::from_str(&bodies.recv_timeout(Duration::from_secs(5)).unwrap())
+                    .unwrap();
+            let last = body["messages"].as_array().unwrap().last().unwrap();
+            assert_eq!(last["role"], "user", "{last}");
+            assert!(last.to_string().contains("Write the tests"), "{last}");
+        }
+    }
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+#[cfg(unix)]
 fn acp_offers_again_the_next_step_list_a_fork_or_move_goes_back_to() {
     let scratch = Scratch(
         std::env::temp_dir().join(format!("scramjet-cli-acp-reopen-{}", std::process::id())),
