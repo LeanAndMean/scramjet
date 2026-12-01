@@ -58,7 +58,7 @@ Type what you want done and press Enter:
 The test in tests/parse.rs fails since the last commit. Find out why and fix it.
 ```
 
-The agent reads the code, runs commands and edits files, and each step shows as it happens: a tool call with its output cut to a few lines (Ctrl+O shows it whole), its reasoning (Ctrl+T hides or shows it), then its reply. Type `@` and part of a path to name a file in the prompt; Shift+Enter starts a new line. `!git diff` runs a command yourself and gives its output to the agent with your next prompt (`!!` keeps it out).
+The agent reads the code, runs commands and edits files, and each step shows as it happens: a tool call with its output cut to a few lines (Ctrl+O shows it whole), its reasoning (Ctrl+T hides or shows it), then its reply. Type `@` and part of a path to name a file in the prompt; Shift+Enter starts a new line (Ctrl+J in Apple's Terminal, which sends Shift+Enter as Enter). `!git diff` runs a command yourself and gives its output to the agent with your next prompt (`!!` keeps it out).
 
 ## 6. Steer and queue while it works
 
@@ -72,7 +72,7 @@ Built-in commands such as `/model`, `/usage` and `/context` run at once without 
 
 ## 7. Go back, undo and branch
 
-- **In the prompt**, Ctrl+A selects all of it, Ctrl+Z undoes your typing and Ctrl+Y redoes it; Alt+Y puts back the text you deleted last. Ctrl+Z does not suspend Scramjet to the shell: give `app.suspend` that key in `keybindings.json` if you want it to. Ctrl+C clears the prompt, which undo brings back. A prompt you were typing survives Scramjet or the terminal closing: resuming the session brings it back.
+- **In the prompt**, Ctrl+A selects all of it, Ctrl+Z undoes your typing and Ctrl+Y redoes it; Alt+Y puts back the text you deleted last (on a Mac, Alt is Option, which reaches Scramjet only with the terminal's "Use Option as Meta key" on). Ctrl+Z does not suspend Scramjet to the shell: give `app.suspend` that key in `keybindings.json` if you want it to. Ctrl+C clears the prompt, which undo brings back. A prompt you were typing survives Scramjet or the terminal closing: resuming the session brings it back.
 - **In the conversation**, Escape twice on an empty prompt (or `/tree`) shows the session as a tree and continues from the point you choose: from before one of your prompts, which comes back for you to edit and send again, or from after a reply. The branch you left stays in the tree; Enter goes back without a summary, while Shift+S, or Shift+P with your own instructions, has the model summarize the branch for the conversation to carry on with. This changes the conversation only: files the agent changed stay as they are, so undo those with Git (`git diff`, `git restore`, `git stash`).
 - `/fork` continues from before an earlier prompt in a new session, and `/branch` copies the conversation as it is into a new one.
 

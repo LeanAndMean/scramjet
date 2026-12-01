@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.458.1 — An example key that takes none
+
+### Fixed
+
+- `/hotkeys` and `/keybindings` suggest `{"app.message.followUp": "f2"}` for a key of your own, a key no action has; the old example, Ctrl+Q, silently took quoting's key, and it is what Windows Terminal and xterm users need, whose terminals keep Alt+Enter.
+- `--help` and the guides say what to press in Apple's Terminal, which sends Shift+Enter as Enter (Ctrl+J starts a new line), and that Alt with a letter needs the terminal's Option as Meta on a Mac.
+
 ## 2.458.0 — Keys the terminal keeps
 
 ### Changed

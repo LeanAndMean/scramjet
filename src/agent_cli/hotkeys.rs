@@ -13,7 +13,7 @@ use scramjet::agent::{shortened, write_replacing};
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;
 
-const EXAMPLE: &str = "{\"app.message.followUp\": \"ctrl+q\"}";
+const EXAMPLE: &str = "{\"app.message.followUp\": \"f2\"}";
 
 /// What a change does to an action's keys.
 #[derive(Clone, Copy)]

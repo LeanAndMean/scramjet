@@ -326,14 +326,16 @@ prompt, and under it the project's directory and Git branch, the session's token
 context is and the model. Page Up/Down and the mouse wheel scroll the
 conversation; Escape goes back to its end.
 In the prompt, Enter or Alt+Enter sends; Shift+Enter, Ctrl-J or a trailing \\ starts a new
-line; pasted text is inserted without sending. Up/Down recall earlier prompts. Ctrl-G edits the
-prompt in $VISUAL or $EDITOR; its text replaces the prompt when the editor exits with 0.
+line (Ctrl-J in Apple's Terminal, which sends Shift+Enter as Enter); pasted text is inserted
+without sending. Up/Down recall earlier prompts. Ctrl-G edits the prompt in $VISUAL or $EDITOR;
+its text replaces the prompt when the editor exits with 0.
 `!command` runs a bash command in the project directory without a model turn and adds its output
 to the conversation for the next prompt; `!!command` runs it without adding it.
 The prompt stays while a turn runs: Enter then queues a message for the model's next request,
 Alt+Enter one for when the turn would end (steeringMode and followUpMode: all or one-at-a-time
 at once; Windows Terminal and xterm keep Alt+Enter for full screen: /hotkeys gives it
-another key); Escape interrupts the turn and puts them back in the editor, as Alt+Up does.
+another key; on a Mac, Alt with a letter needs the terminal's Option as Meta); Escape
+interrupts the turn and puts them back in the editor, as Alt+Up does.
 Ctrl-C clears the prompt, or on an empty one interrupts a turn; on an empty prompt press it
 twice, or Ctrl-D, or type /exit, to quit. Dragging selects text, a double click a word, a triple
 click the line;
