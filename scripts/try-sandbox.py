@@ -272,7 +272,7 @@ def main():
                'cat %s 2>&1' % elsewhere, secret_hidden, None)] if beside_home else [])
           + ([('mounted drives (/mnt) list nothing', 'ls -A /mnt 2>&1 | wc -l',
                lambda o: o.strip() == '0', None)] if os.path.isdir('/mnt') and os.listdir('/mnt') else [])
-          + ([('mounted volumes (/Volumes) list nothing', 'ls -A /Volumes 2>&1 | wc -l',
+          + ([('mounted volumes (/Volumes) list nothing', 'ls -A /Volumes | wc -l',
                lambda o: o.strip() == '0', None)] if MAC and os.listdir('/Volumes') else [])),
         ('the minimal reach (blockReadsOutsideWorkingDirectories: "minimal")', [],
          {'sandbox': {'mode': 'workspace-write', 'filesystem': {'allowRead': ['~/private/open']}},

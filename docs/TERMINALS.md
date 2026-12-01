@@ -48,10 +48,11 @@ VTE is the terminal library of GNOME Terminal and others, among them LXTerminal,
 
 ## Apple's Terminal
 
-Checked against Apple's Terminal User Guide (support.apple.com, Turn on Mouse Reporting), read 2026-11-04, not on a Mac. scramjet-rs knows it by `TERM_PROGRAM=Apple_Terminal`, and shows 256 colors there, as Scramjet does.
+Checked against Apple's Terminal User Guide (support.apple.com, Turn on Mouse Reporting), read 2026-11-04, and a Mac user's report on Terminal 2.15 under macOS 26.6.2 (arm64) with scramjet-rs 2.449.0, 2026-11-30. scramjet-rs knows it by `TERM_PROGRAM=Apple_Terminal`, and shows 256 colors there, as Scramjet does.
 
-- **Paste and copy:** Command+V and Command+C belong to the terminal, and the program sees neither: Command+V works because the terminal pastes the text itself. Copy on select is on by default on macOS so that a selection is ready for Command+V.
-- **Mouse:** Allow Mouse Reporting (View menu, Command+R) is on by default, so clicks go to scramjet-rs. Users report that holding Fn selects with the terminal instead, which Apple's guide does not say.
+- **Paste and copy:** Command+V and Command+C belong to the terminal, and the program sees neither: Command+V works because the terminal pastes the text itself, and Command+C copies only the terminal's own selection, never one made in scramjet-rs (reported). Ctrl+V pastes only a clipboard image. Copy on select is on by default on macOS so that a selection is ready for Command+V.
+- **Mouse:** Allow Mouse Reporting (View menu, Command+R) is on by default, so clicks go to scramjet-rs. Holding Fn selects with the terminal instead (reported), which Apple's guide does not say.
+- **Keys:** by default it sends Shift+Up and Shift+Down as plain Up and Down, which browse the prompt's history rather than select, and Shift+Enter as plain Enter, which sends the prompt (reported, seen with `cat -v`). Settings → Profiles → Keyboard can map them: Shift+Up to `\033[1;2A`, Shift+Down to `\033[1;2B`, and Shift+Enter to `\033[13;2u`, which scramjet-rs reads as Shift+Enter; these mappings were not yet tried on a Mac. Meanwhile Ctrl+J makes a new line. Option+Left and Option+Right move by word with "Use Option as Meta key" on (reported).
 - **OSC 52:** users report that it is not supported. On a Mac scramjet-rs copies with `pbcopy`, so only a copy in a remote session is lost.
 
 ## iTerm2

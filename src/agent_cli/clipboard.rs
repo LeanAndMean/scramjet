@@ -218,10 +218,19 @@ pub(super) fn paste_image() -> Result<String, String> {
         let script = MAC_IMAGE.iter().flat_map(|line| ["-e", line]);
         let arguments: Vec<&str> = script.collect();
         return saved_by("osascript", &arguments, &env::temp_dir().to_string_lossy())?
-            .ok_or_else(|| "No image on the clipboard".to_owned());
+            .ok_or_else(no_image);
     }
-    let (bytes, extension) = image(set)?.ok_or("No image on the clipboard")?;
+    let (bytes, extension) = image(set)?.ok_or_else(no_image)?;
     save(&bytes, extension, &env::temp_dir().to_string_lossy())
+}
+
+/// That the clipboard holds no image, with the key that pastes its text through the terminal.
+fn no_image() -> String {
+    let var = |name: &str| env::var(name).unwrap_or_default();
+    format!(
+        "No image on the clipboard; for text, {}",
+        paste_key(var, false)
+    )
 }
 
 /// The AppleScript that writes the clipboard's image as PNG, as Claude Code reads it, into the file

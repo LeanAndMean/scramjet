@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.455.1 — Pasting text, and Apple's Terminal
+
+### Fixed
+
+- Ctrl+V with only text on the clipboard says which key pastes text in your terminal (Command+V on a Mac), not only that there is no image ([#2](https://github.com/LeanAndMean/scramjet/issues/2)).
+- `docs/TERMINALS.md` says what Apple's Terminal sends for Shift+Up, Shift+Down and Shift+Enter, and how to map them; `scripts/try-sandbox.py` no longer fails its `/Volumes` check on every Mac.
+
 ## 2.455.0 — Ctrl+A selects all
 
 ### Changed

@@ -389,7 +389,7 @@ for name in ['WSL_DISTRO_NAME', 'WSL_INTEROP', 'WAYLAND_DISPLAY', 'DISPLAY', 'SS
 # The same terminal wherever they run: a CI runner sets none of these, Windows Terminal WT_SESSION.
 env.update(TERM='xterm-256color', COLORTERM='truecolor')
 for name in ['WT_SESSION', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'COLORFGBG', 'TMUX', 'TMUX_PANE',
-             'STY', 'KITTY_WINDOW_ID', 'VTE_VERSION', 'ConEmuANSI', 'ConEmuPID', 'ConEmuTask']:
+             'STY', 'XTERM_VERSION', 'KITTY_WINDOW_ID', 'VTE_VERSION', 'ConEmuANSI', 'ConEmuPID', 'ConEmuTask']:
     env.pop(name, None)
 # Temporary files of the external editor go here, so the journeys can check they are removed.
 scratch = os.path.join(work, 'tmp')
@@ -5419,11 +5419,12 @@ def fullscreen_paste_image(read, until, send, output):
     while '\n'.join(shown()).count('%s/scramjet-clipboard-' % images) < 2:
         assert time.monotonic() < end, shown()
         read(.05)
-    # Without an image on the clipboard, the prompt stays as it is and says so.
+    # Without an image on the clipboard, the prompt stays as it is and says which key pastes text.
     send(b'\x16')
-    rows = on_screen('Paste failed: No image on the clipboard')
+    failed = 'Paste failed: No image on the clipboard; for text, most terminals paste with Ctrl+Shift+V'
+    rows = on_screen(failed)
     rule = rows.index('\u2500' * 159)
-    assert rows[-1].endswith('.png') and rows[rule - 1] == 'Paste failed: No image on the clipboard', rows
+    assert rows[-1].endswith('.png') and rows[rule - 1] == failed, rows
     send(b'\r')
     on_screen('Seen.')
     send(b'\x04')

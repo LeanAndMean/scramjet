@@ -44,7 +44,7 @@ The terminal may keep the key for itself: Windows Terminal's defaults keep Alt+E
 
 ## Copying and pasting
 
-- **An image does not paste** with Ctrl+V: in Windows Terminal, and others that keep Ctrl+V for their own paste, Alt+V pastes a clipboard image.
+- **An image does not paste** with Ctrl+V: in Windows Terminal, and others that keep Ctrl+V for their own paste, Alt+V pastes a clipboard image. Ctrl+V pastes only an image: text pastes with the terminal's own key (Command+V on a Mac, Ctrl+Shift+V in most others), which "No image on the clipboard" names.
 - **A copy does not reach your clipboard** in a remote session: there Scramjet copies through the terminal (OSC 52). Inside tmux that needs `set -s set-clipboard on` in tmux's configuration, and some terminals have a setting that allows it.
 
 ## An MCP server's tools are missing
