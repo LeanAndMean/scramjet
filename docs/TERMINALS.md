@@ -6,9 +6,24 @@ In the terminals below that it recognizes, scramjet-rs knows the keys each keeps
 
 Each entry gives the version and source it was checked against, and says what was not checked.
 
+## Key reporting
+
+What a terminal sends for a modified key depends on whether the program asked for more than the legacy bytes: the kitty keyboard protocol (`CSI > flags u`, queried with `CSI ? u`) or xterm's modifyOtherKeys (`CSI > 4 ; 2 m`, queried with `CSI ? 4 m`). Scramjet 1 queries kitty, enables it on an answer and otherwise enables modifyOtherKeys after 150 ms (`packages/tui/src/terminal.ts`); scramjet-rs reads both forms but requests neither yet. A key the terminal keeps for itself (Windows Terminal's Alt+Enter, xterm's Shift+PgUp) stays kept whatever is requested: its bindings act before keys are encoded. Measured on 2026-12-01 (xterm and VTE under Xvfb in a scratch container, keys sent with xdotool's XTEST; Windows Terminal by a probe in a window of its own, no keys pressed):
+
+| | kitty | modifyOtherKeys | Shift+Enter, Ctrl+Enter | Ctrl+Shift+P | Alt+V | Ctrl+- | Ctrl+Backspace |
+|---|---|---|---|---|---|---|---|
+| Windows Terminal 1.25, WSL and native | yes | no | `CSI 13;2u`, `CSI 13;5u` with kitty (from its source); legacy `\r`, and natively `\n` for Ctrl+Enter | kept | `ESC v` | kept | `0x08`; `CSI 127;5u` with kitty (source) |
+| Inbox conhost (Windows 11) | no | no | `\r`, `\n` | `0x10` | `ESC v` | unchecked | `0x08` |
+| xterm 390 | no | yes | `\r` for both; `CSI 27;2;13~`, `CSI 27;5;13~` with it | `0x10`; `CSI 27;6;80~` with it | an 8-bit character (`ö`); `CSI 27;3;118~` with it | `-` typed; `CSI 27;5;45~` with it | `0x08` |
+| GNOME Terminal 3.52 (VTE 0.76) | no | no | `\r` for both | `0x10` | `ESC v` | kept (zoom) | `0x08` |
+
+Legacy `0x10` is Ctrl+P, so without reporting Ctrl+Shift+P cycles forward, and likewise Ctrl+Shift+O is Ctrl+O; Shift+Enter is Enter, which sends. All four send Backspace as `0x7f`. Apple's Terminal and iTerm2 are not yet measured.
+
 ## Windows Terminal
 
 Checked against version 1.24.12741: its `defaults.json` and the settings file it writes for new users (`userDefaults`, in `Microsoft.Terminal.Settings.Model.dll`), read on 2026-11-04. scramjet-rs knows it by `WT_SESSION`, which also gives 24-bit colors.
+
+- **Key reporting** (1.25.3131, 2026-12-01): it implements the kitty protocol (`src/terminal/input/terminalInput.cpp` at tag `v1.25.3131.0`), on unless `compatibility.kittyKeyboardMode` is false, with separate flags for the main and alternate screens, and has no modifyOtherKeys. A probe in a new window of its own answered `CSI ? u` with `?0u`, `?1u` after `CSI > 1 u` and `?7u` on the alternate screen after `CSI > 7 u`, both from WSL and natively (a `x86_64-pc-windows-gnu` probe writing to the console as `scramjet.exe` does); XTQMODKEYS and XTVERSION got no answer. ConPTY itself ignores the kitty sequences (`adaptDispatch.cpp` returns early when it is ConPTY) and hands the CSI sequences Windows Terminal sends on to a client in VT input mode (`InputStateMachineEngine.cpp`), and with kitty flags set Windows Terminal sends keys kitty-encoded rather than as win32-input-mode; what pressed keys then arrive as is from the source, not pressed. Its 1.25.3131 `defaults.json` binds none of Alt+PgUp/PgDn, Tab, Shift+Tab, Ctrl+S, Ctrl+X, Alt+P and Ctrl+Shift+O.
 
 - **Paste:** Ctrl+Shift+V and Shift+Insert. Ctrl+V pastes as well when the settings file has it, as the one written for new users does (and this machine's, read 2026-12-01); then Ctrl+V never reaches scramjet-rs, not even with only an image on the clipboard (the user, 2026-12-01, on WSL). Alt+V always reaches it and pastes a clipboard image (checked 2026-11-04), so the hints name Alt+V there.
 - **Copy:** Ctrl+Shift+C, Ctrl+Insert, and Enter while Windows Terminal itself has a selection. The settings file for new users adds Ctrl+C, which copies only when there is a selection and otherwise reaches the program.
@@ -20,6 +35,11 @@ Checked against version 1.24.12741: its `defaults.json` and the settings file it
 - **Clipboard:** under WSL, scramjet-rs reads and writes Windows' clipboard through a PowerShell process it keeps running, not through the terminal. In a remote session it copies with OSC 52.
 - **Colors:** the full screen asks for its background, text color and 16 colors with OSC 11, 10 and 4 (for the theme editor). `Microsoft.Terminal.Control.dll` holds the answers' formats, `{};rgb:{:04x}/{:04x}/{:04x}` and `4;{};rgb:{:04x}/{:04x}/{:04x}` (read 2026-11-06), so it answers with its scheme's colors; the answers themselves were checked only from a scripted terminal sending those formats, not from Windows Terminal.
 - **Progress:** the full screen sends OSC 9;4 while the agent works, not while it waits for the user; on by default here (`WT_SESSION`), as in ConEmu, Ghostty 1.2+ and iTerm2 3.6.6+, and `terminal.showTerminalProgress` (Terminal progress in `/settings`) turns it off. Windows Terminal 1.6 and later shows it as a ring in the tab and progress on the taskbar (Microsoft's "progress bar sequences" page, read 2026-11-08). Seen in Windows Terminal on WSL and native (the user, 2026-11-09).
+
+
+## Windows console (conhost)
+
+The console a native `scramjet.exe` gets when Windows Terminal is not the default terminal. Inbox conhost on this machine's Windows 11 answered DA1 with `?1;0c` and neither the kitty query nor XTQMODKEYS (2026-12-01, the same probe). Key events written into its input buffer came back in legacy form: Shift+Enter `\r`, Ctrl+Enter `\n`, Alt+Enter `ESC \r`, Alt+V `ESC v`, Ctrl+Shift+P `0x10`, Ctrl+Backspace `0x08`. Which keys it keeps for itself (Ctrl+V among them) is unchecked: that needs keys pressed in it.
 
 ## tmux
 
@@ -38,6 +58,7 @@ Checked against its manual page (xterm patch #412, 2026-10-11, at man.openbsd.or
 - **Paste:** Shift+Insert and the middle button paste the primary selection, the text selected last, not the clipboard: `selectToClipboard` is false by default. No key pastes the clipboard unless the translations add one, as its manual suggests with `Ctrl Shift <Key>V: insert-selection(SELECT)`. scramjet-rs reads the clipboard from the X server, so its right click pastes the clipboard.
 - **Copy:** OSC 52 is off by default: `allowWindowOps` is false, and the default `disallowedWindowOps` lists `GetSelection` and `SetSelection`. scramjet-rs copies through the X server instead.
 - **Mouse:** Shift with a button overrides mouse reporting, for xterm's own selection.
+- **Measured** (xterm 390 from Ubuntu 24.04, its default resources, 2026-12-01; see Key reporting): Alt+Enter, Shift+PgUp and Shift+PgDn sent nothing; Alt with a letter sends an 8-bit character (`metaSendsEscape` is off), `ö` for Alt+V, which a UTF-8 locale sends as UTF-8, so Alt+V, Alt+B, Alt+F and Alt+D type characters unless modifyOtherKeys is on; Ctrl+- types `-`; Alt+PgUp sends `CSI 5;3~`, Ctrl+Shift+Left `CSI 1;6D`, Alt+Shift+Left `CSI 1;4D`. It answers XTQMODKEYS with `CSI > 4 ; 0 m` and not the kitty query.
 - **Keys:** its default translations bind Alt+Enter to `fullscreen()`, and Shift+PgUp and Shift+PgDn to scroll its own lines by half a page (`scroll-back(1,halfpage)`, `scroll-forw`; re-read 2026-11-18), which keeps them from scramjet-rs: to select a page, give it other keys, for example `{"tui.editor.selectPageUp": "alt+pageUp", "tui.editor.selectPageDown": "alt+pageDown"}` (not tried in xterm). scramjet-rs counts Alt+Enter, Shift+PgUp and Shift+PgDn as kept there, so the hints name no follow-up key.
 
 ## GNOME Terminal and other VTE terminals
@@ -46,6 +67,7 @@ VTE is the terminal library of GNOME Terminal and others, among them LXTerminal,
 
 - **Paste and copy:** Shift+Ctrl+V and Shift+Ctrl+C in GNOME Terminal.
 - **OSC 52:** VTE ignores it: its issue "Add support for OSC 52" (GNOME/vte#2495, opened 2018) is still open. scramjet-rs copies through the X server, the Wayland compositor or `wl-copy` instead, so only a copy in a remote session is lost.
+- **Measured** (GNOME Terminal 3.52.0 with VTE 0.76.0, and Xfce's terminal 1.1.3 on the same VTE, Ubuntu 24.04, 2026-12-01; see Key reporting): neither answers the kitty query or XTQMODKEYS, and modified Enter is `\r` whatever is requested, so Shift+Enter sends the prompt there; Ctrl+J is the new line that arrives. Shift+PgUp and PgDn, Ctrl+- and Ctrl+Shift+Left sent nothing in both (Ctrl+Shift+Left's taker not found; Alt+Shift+Left arrives as `CSI 1;4D`); Alt+Enter sends `ESC \r` and Alt with a letter `ESC` and the letter. Xfce's terminal also keeps Shift+Up, and with its menu bar shown Alt+V opens its View menu.
 - **Keys:** Shift+Page Up and Shift+Page Down scroll GNOME Terminal's own lines by a page (its help's Scrolling shortcuts, read 2026-11-18), which keeps them from scramjet-rs: give selecting a page other keys, as for xterm. scramjet-rs counts them as kept wherever `VTE_VERSION` is set, which VTE gives the programs it starts.
 - **Mouse:** others report that Shift overrides mouse reporting, for the terminal's own selection (not checked).
 
