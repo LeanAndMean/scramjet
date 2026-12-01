@@ -319,7 +319,7 @@ pub(super) fn word_step(line: &str, column: usize, forward: bool) -> usize {
 }
 
 /// Scramjet's kinds of cell for a double click: 0 whitespace, 1 punctuation, 2 other.
-fn kind(cell: &str) -> u8 {
+pub(super) fn kind(cell: &str) -> u8 {
     const PUNCTUATION: &str = "(){}[]<>.,;:'\"!?+-=*/\\|&%^$#@~`";
     if cell.chars().any(char::is_whitespace) {
         0

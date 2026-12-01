@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.457.0 — The mouse in the prompt
+
+### Changed
+
+- The mouse in the prompt, and in a dialog's text: a click puts the cursor there, a drag selects the prompt's text (staying inside it), and a double or triple click selects a word or the line. Typing, Backspace and Delete replace that selection, Shift with the arrows extends it, and Ctrl+C or a right click copies it. A drag that starts in the conversation still selects only to copy.
+- A prompt taller than its room scrolls only as far as keeps the cursor shown, as in Scramjet 1, rather than keeping the cursor on its last row shown.
+
 ## 2.456.0 — Left and Right in /settings
 
 ### Changed

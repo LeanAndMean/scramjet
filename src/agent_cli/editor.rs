@@ -6,7 +6,7 @@ use super::file_search;
 use super::keymap::{self, Binding};
 use super::keys::Key;
 use super::text::{FROM, JOINED, SPACE, UNTIL};
-use super::{console, spelling, style};
+use super::{console, selection, spelling, style};
 use std::{
     cell::Cell,
     ops::Range,
@@ -442,6 +442,23 @@ impl Layout {
             .unwrap_or_else(|| self.stops.last().unwrap())
     }
 
+    /// The offset on screen row `row`, or the last row past them, before `column`: that of the
+    /// last place at or before it, else the row's first.
+    fn offset(&self, row: usize, column: usize) -> usize {
+        let last = self.stops.last().map_or(0, |stop| stop.row);
+        let row = row.min(last);
+        let mut on_row = self.stops.iter().filter(|stop| stop.row >= row);
+        let Some(first) = on_row.next() else {
+            return 0;
+        };
+        std::iter::once(first)
+            .chain(on_row.take_while(|stop| stop.row == first.row))
+            .take_while(|stop| stop.column <= column)
+            .last()
+            .unwrap_or(first)
+            .offset
+    }
+
     /// The cursor offset on the row above or below, nearest the current column.
     fn vertical(&self, cursor: usize, up: bool) -> Option<usize> {
         self.rows_away(cursor, up, 1)
@@ -685,6 +702,7 @@ impl Editor {
             last,
             jump,
             shown_rows,
+            view_top: _,
             cleared,
             revision,
         } = draft;
@@ -1129,6 +1147,8 @@ pub(super) struct Draft {
     /// How many rows the prompt had room for when last drawn, a page for the keys that
     /// select one.
     shown_rows: Cell<usize>,
+    /// The first of its rows the prompt showed when last drawn.
+    view_top: Cell<usize>,
     /// The last key cleared the text (Ctrl+C), which an exit next takes back.
     cleared: bool,
     /// Changes with the text, the cursor or the undo and redo steps, and differs between drafts.
@@ -1261,6 +1281,67 @@ impl Draft {
     /// Notes that the prompt shows `rows` of its rows.
     pub(super) fn shown(&self, rows: usize) {
         self.shown_rows.set(rows);
+    }
+
+    /// The first of the prompt's `length` rows to show in `shown` rows with the cursor on row
+    /// `row`: as in Scramjet's editor, the view moves only as far as keeps the cursor in it.
+    pub(super) fn view_top(&self, row: usize, shown: usize, length: usize) -> usize {
+        let top = (self.view_top.get())
+            .clamp((row + 1).saturating_sub(shown), row)
+            .min(length.saturating_sub(shown));
+        self.view_top.set(top);
+        top
+    }
+
+    /// The offset in the text at `column` of row `row` of its rows wrapped to `width`: before
+    /// the character there, or the row's last place past its end.
+    pub(super) fn offset_at(&self, width: usize, (row, column): (usize, usize)) -> usize {
+        Layout::new(&self.buffer.text, width).offset(row, column)
+    }
+
+    /// Puts the cursor at `cursor`, as a click does, selecting from `anchor` when it is
+    /// elsewhere; an open list and a pending jump go.
+    pub(super) fn place(&mut self, anchor: usize, cursor: usize) {
+        let len = self.buffer.text.len();
+        let (anchor, cursor) = (anchor.min(len), cursor.min(len));
+        if (cursor, Some(anchor).filter(|&a| a != cursor))
+            == (self.buffer.cursor, self.buffer.anchor)
+        {
+            return;
+        }
+        self.buffer.cursor = cursor;
+        self.buffer.anchor = (anchor != cursor).then_some(anchor);
+        self.completion = None;
+        self.lookup = None;
+        self.jump = None;
+        self.last = Last::Other;
+        self.revision = revised();
+    }
+
+    /// The run of characters of one kind (whitespace, punctuation or other, as a double click
+    /// in the conversation takes) around the one at `offset`; `None` at a line's end.
+    pub(super) fn word_at(&self, offset: usize) -> Option<Range<usize>> {
+        let text = &self.buffer.text;
+        let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+        let cells: Vec<(usize, &str)> = text[start..end].grapheme_indices(true).collect();
+        let index = cells.iter().position(|&(at, _)| start + at == offset)?;
+        let kind = selection::kind(cells[index].1);
+        let first = (cells[..index].iter())
+            .rposition(|cell| selection::kind(cell.1) != kind)
+            .map_or(0, |before| before + 1);
+        let after = (cells[index..].iter())
+            .position(|cell| selection::kind(cell.1) != kind)
+            .map_or(cells.len(), |after| index + after);
+        let last = cells.get(after).map_or(end, |&(at, _)| start + at);
+        Some(start + cells[first].0..last)
+    }
+
+    /// The line `offset` is in, without its line break.
+    pub(super) fn line_at(&self, offset: usize) -> Range<usize> {
+        let text = &self.buffer.text;
+        let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+        start..text[offset..].find('\n').map_or(text.len(), |i| offset + i)
     }
 
     /// Whether the cursor is at the start of a line.
@@ -1747,6 +1828,31 @@ mod tests {
         type_in(&mut editor, &mut big, b" a b c d e");
         assert_eq!(big.undo.len(), 3);
         assert!(big.undo.iter().map(|step| step.text.len()).sum::<usize>() <= UNDO_BYTES);
+    }
+
+    #[test]
+    fn a_click_finds_its_place_word_and_line_and_the_view_scrolls_only_as_needed() {
+        let editor = prompt_editor(Vec::new());
+        let draft = editor.draft("let x = a.b(1);\n  second".into());
+        // Rows `> let x…` and `  ␣␣second`: before the cell clicked, a row's end past it.
+        assert_eq!(draft.offset_at(40, (0, 6)), 4);
+        assert_eq!(draft.offset_at(40, (0, 0)), 0);
+        assert_eq!(draft.offset_at(40, (0, 39)), 15);
+        assert_eq!(draft.offset_at(40, (5, 4)), 18);
+        let word = |offset| draft.word_at(offset).map(|range| &draft.text()[range]);
+        assert_eq!(word(8), Some("a"));
+        assert_eq!(word(9), Some("."));
+        assert_eq!(word(13), Some(");"));
+        assert_eq!(word(16), Some("  "));
+        assert_eq!(word(15), None);
+        assert_eq!(&draft.text()[draft.line_at(20)], "  second");
+        // Ten rows in three: the view keeps its place while the cursor stays in it.
+        assert_eq!(draft.view_top(9, 3, 10), 7);
+        assert_eq!(draft.view_top(8, 3, 10), 7);
+        assert_eq!(draft.view_top(7, 3, 10), 7);
+        assert_eq!(draft.view_top(5, 3, 10), 5);
+        assert_eq!(draft.view_top(6, 3, 10), 5);
+        assert_eq!(draft.view_top(1, 3, 2), 0);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use crate::agent_cli::selection::{self, Line};
 use crate::agent_cli::{clipboard, keys, source};
 use std::{
     io,
+    ops::Range,
     sync::mpsc::{self, TryRecvError},
     time::Instant,
 };
@@ -115,7 +116,117 @@ pub(super) struct Click {
     released: bool,
 }
 
+/// The left button pressed on an editor's text: what the press took, and what tells a double
+/// or triple click from the next press.
+pub(super) struct Pressing {
+    /// A text dialog's editor, rather than the prompt's.
+    dialog: bool,
+    /// The place pressed, or the word or line a double or triple click took.
+    taken: Range<usize>,
+    count: u8,
+    at: Instant,
+    /// The screen's column and row.
+    cell: (usize, usize),
+    /// The draft's revision once pressed: an edit or a key's move since starts a new click.
+    revision: u64,
+    held: bool,
+    dragged: bool,
+    /// Released where it was pressed, without a drag.
+    released: bool,
+}
+
 impl App {
+    /// The place in the text of the editor shown at the screen's `column` and `row`, if its
+    /// rows are there; while `dragging`, a row above or below them takes the draft's row next to
+    /// those shown, which then scroll.
+    fn typed_at(&self, column: usize, row: usize, dragging: bool) -> Option<usize> {
+        let area = self.area?;
+        let first = self.rows + area.at.0;
+        let row = match dragging {
+            false if (first..first + area.rows).contains(&row) => area.top + row - first,
+            false => return None,
+            true if row < first => area.top.saturating_sub(1),
+            true => area.top + (row - first).min(area.rows),
+        };
+        let column = column.saturating_sub(area.at.1);
+        Some(self.shown_draft().offset_at(area.width, (row, column)))
+    }
+
+    /// A press of the left button at `cell` on the editor's text at `offset`: the cursor goes
+    /// there, and a double or triple click selects the word or the line there.
+    fn press_text(&mut self, offset: usize, cell: (usize, usize)) {
+        self.click = None;
+        self.clear_selection();
+        let dialog = self.dialog.is_some();
+        let previous = self.pressing.take();
+        let Some((_, draft)) = self.editing() else {
+            return;
+        };
+        let count = match previous {
+            Some(pressing)
+                if pressing.released
+                    && pressing.dialog == dialog
+                    && pressing.at.elapsed() <= CLICKS
+                    && pressing.cell == cell
+                    && pressing.revision == draft.revision() =>
+            {
+                pressing.count % 3 + 1
+            }
+            _ => 1,
+        };
+        let taken = match count {
+            2 => draft.word_at(offset).unwrap_or(offset..offset),
+            3 => draft.line_at(offset),
+            _ => offset..offset,
+        };
+        draft.place(taken.start, taken.end);
+        self.pressing = Some(Pressing {
+            dialog,
+            taken,
+            count,
+            at: Instant::now(),
+            cell,
+            revision: draft.revision(),
+            held: true,
+            dragged: false,
+            released: false,
+        });
+    }
+
+    /// The button pressed on the editor's text dragged to `cell`: the selection runs from the
+    /// place, word or line pressed to there, kept to the editor's text.
+    fn drag_text(&mut self, cell: (usize, usize)) {
+        let Some(pressing) = self.pressing.as_ref().filter(|pressing| pressing.held) else {
+            return;
+        };
+        // A press reported again where it was is not yet a drag.
+        if !pressing.dragged && pressing.cell == cell {
+            return;
+        }
+        let (dialog, taken) = (pressing.dialog, pressing.taken.clone());
+        let offset = self.typed_at(cell.0, cell.1, true);
+        let (Some(offset), true) = (offset, dialog == self.dialog.is_some()) else {
+            return;
+        };
+        let (anchor, cursor) = match offset < taken.start {
+            true => (taken.end, offset),
+            false => (taken.start, offset.max(taken.end)),
+        };
+        if let Some((_, draft)) = self.editing() {
+            draft.place(anchor, cursor);
+            let revision = draft.revision();
+            if let Some(pressing) = &mut self.pressing {
+                (pressing.dragged, pressing.revision) = (true, revision);
+            }
+        }
+    }
+
+    /// The text selected in the editor shown, if any.
+    fn typed_selection(&mut self) -> Option<String> {
+        let (_, draft) = self.editing()?;
+        draft.selected().map(str::to_owned)
+    }
+
     /// The first line of the conversation shown: where the user scrolled to, else the end's. A
     /// selection keeps the view where it is, also at the end.
     pub(super) fn shown_top(&self) -> usize {
@@ -287,6 +398,16 @@ impl App {
                 click.released = true;
             }
             self.edge = None;
+            if let Some(pressing) = self.pressing.as_mut().filter(|pressing| pressing.held) {
+                pressing.held = false;
+                pressing.released =
+                    button == LEFT && !pressing.dragged && pressing.cell == (column, row);
+                if self.copy_on_select
+                    && let Some(text) = self.typed_selection()
+                {
+                    self.copy_text(text, None);
+                }
+            }
             if let Some(selection) = &mut self.selection {
                 let completed = selection.held;
                 selection.held = false;
@@ -300,6 +421,7 @@ impl App {
         }
         if button != LEFT && button != DRAG {
             self.click = None;
+            self.pressing.take_if(|pressing| !pressing.held);
         }
         match button {
             WHEEL_UP | WHEEL_DOWN => {
@@ -314,9 +436,13 @@ impl App {
                 }
             }
             RIGHT if self.selection.is_some() => self.copy(),
-            RIGHT if self.copying.is_none() && !self.on_scrollbar(column) => {
-                self.paste(clipboard::paste);
-            }
+            RIGHT => match self.typed_selection() {
+                Some(text) => self.copy_text(text, None),
+                None if self.copying.is_none() && !self.on_scrollbar(column) => {
+                    self.paste(clipboard::paste);
+                }
+                None => {}
+            },
             LEFT if row < self.rows && self.on_scrollbar(column) => {
                 self.click = None;
                 self.clear_selection();
@@ -334,6 +460,12 @@ impl App {
                 }
             }
             DRAG if self.thumb.is_some() => self.drag_thumb(row),
+            LEFT if let Some(offset) = self.typed_at(column, row, false) => {
+                self.press_text(offset, (column, row));
+            }
+            DRAG if (self.pressing.as_ref()).is_some_and(|pressing| pressing.held) => {
+                self.drag_text((column, row));
+            }
             LEFT => {
                 let previous = self.click.take();
                 self.clear_selection();

@@ -123,24 +123,43 @@ impl Activity {
     }
 }
 
+/// Where an editor's rows are on screen, for the mouse to place its cursor by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Area {
+    /// The dock's row and the screen's column where the first row shown starts.
+    pub(super) at: (usize, usize),
+    /// How many of the draft's rows show, and the first of them.
+    pub(super) rows: usize,
+    pub(super) top: usize,
+    /// The width they were wrapped to.
+    pub(super) width: usize,
+}
+
 /// The prompt's rows, at most the `layout`'s share of `room` around the cursor, then its
-/// completion list; where the cursor is in them, and how many of the draft's rows are hidden
-/// above and below. With `spelled`, misspelled words are marked.
+/// completion list; where the cursor is in them, how many of the draft's rows are hidden
+/// above and below, and where the draft's rows are in them. With `spelled`, misspelled words
+/// are marked.
 fn prompt_rows(
     draft: &Draft,
     (width, room): (usize, usize),
     layout: Layout,
     spelled: bool,
-) -> (Vec<String>, (usize, usize), (usize, usize)) {
+) -> (Vec<String>, (usize, usize), (usize, usize), Area) {
     let (text, row, column) = draft.rows(width, spelled);
     let most = (room * layout.editor_share / 100).max(1);
     draft.shown(most);
     let shown = most.min(text.len());
-    let top = (row + 1).saturating_sub(shown).min(text.len() - shown);
+    let top = draft.view_top(row, shown, text.len());
     let mut rows = text[top..top + shown].to_vec();
     rows.extend(draft.completion_rows(width, layout.completion_rows));
     let hidden = (top, text.len() - top - shown);
-    (rows, (row - top, column), hidden)
+    let area = Area {
+        at: (0, 0),
+        rows: shown,
+        top,
+        width,
+    };
+    (rows, (row - top, column), hidden, area)
 }
 
 /// What the dock shows in the prompt's place, or the prompt, each row in at most `width - 1`
@@ -157,6 +176,8 @@ struct Held {
     rule: style::Style,
     /// Whether `rows` are a draft's, the first with the editor's `> `.
     typed: bool,
+    /// Where the draft's rows are in `rows`.
+    area: Option<Area>,
 }
 
 /// The prompt's rule, `width` columns of it, saying how many of the draft's rows are hidden
@@ -285,7 +306,7 @@ impl App {
     }
 
     /// The draft whose note the status line shows: a text dialog's, else the prompt's.
-    fn shown_draft(&self) -> &Draft {
+    pub(super) fn shown_draft(&self) -> &Draft {
         match &self.dialog {
             Some(Open {
                 shown: Shown::Text(text),
@@ -347,6 +368,7 @@ impl App {
             prompt: None,
             rule: style::DIALOG_RULE,
             typed: false,
+            area: None,
         };
         match &self.dialog {
             Some(Open {
@@ -391,8 +413,10 @@ impl App {
                     style::RESET
                 );
                 held.title = Some(clip(&title, width.saturating_sub(1)));
-                let (rows, cursor, _) = prompt_rows(&text.draft, (width, room), self.layout, false);
+                let (rows, cursor, _, area) =
+                    prompt_rows(&text.draft, (width, room), self.layout, false);
                 (held.rows, held.cursor, held.typed) = (rows, Some(cursor), true);
+                held.area = Some(area);
             }
             Some(Open {
                 shown: Shown::Press(title, note) | Shown::Wait(title, note),
@@ -422,9 +446,10 @@ impl App {
             }
             None => {
                 let border = prompt_border(self.footer.shown.effort.as_deref(), &self.draft);
-                let (rows, cursor, hidden) =
+                let (rows, cursor, hidden, area) =
                     prompt_rows(&self.draft, (width, room), self.layout, true);
                 (held.rows, held.cursor, held.typed) = (rows, Some(cursor), true);
+                held.area = Some(area);
                 held.prompt = Some((border, hidden));
             }
         }
@@ -435,7 +460,7 @@ impl App {
     pub(super) fn dock(
         &self,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         let mut rows = selection::rows(&self.status(width));
         rows.extend(selection::rows(
             &self.queued(width, self.bottom != Bottom::Pi),
@@ -453,7 +478,7 @@ impl App {
         &self,
         rows: Vec<Line>,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         self.held_over(rows, self.footer.lines(width).to_vec(), (width, height))
     }
 
@@ -464,7 +489,7 @@ impl App {
         mut rows: Vec<Line>,
         footer: Vec<String>,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         // The rule above the footer, and the footer.
         let under = 1 + footer.len();
         let room = height.saturating_sub(rows.len() + 1 + under).max(1);
@@ -474,6 +499,10 @@ impl App {
         }
         let start = rows.len() + usize::from(held.prompt.is_some());
         let cursor = held.cursor.map(|(row, column)| (start + row, column));
+        let area = (held.area).map(|area| Area {
+            at: (start, 0),
+            ..area
+        });
         match held.prompt {
             Some((border, (above, below))) => {
                 rows.push(prompt_rule(border, width, Some(('↑', above))));
@@ -494,7 +523,7 @@ impl App {
             }
         }
         rows.extend(selection::rows(&footer));
-        (rows, cursor)
+        (rows, cursor, area)
     }
 
     /// Scramjet's prompt between rules, or a dialog over a rule, then the footer as a status bar.
@@ -502,7 +531,7 @@ impl App {
         &self,
         rows: Vec<Line>,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         let level = level_style(self.footer.shown.effort.as_deref());
         let footer = bottom::bar(&self.footer.parts(), level, width.saturating_sub(1));
         self.held_over(rows, footer, (width, height))
@@ -513,7 +542,7 @@ impl App {
         &self,
         mut rows: Vec<Line>,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         let room = width.saturating_sub(1);
         let parts = self.footer.parts();
         let mut footer = bottom::spread(&parts.place, &parts.modes, room);
@@ -552,8 +581,12 @@ impl App {
         let cursor = (held.cursor)
             .filter(|(row, _)| *row >= skipped)
             .map(|(row, column)| (start + row - skipped, column + 2));
+        let area = (held.area).map(|area| Area {
+            at: (start, 2),
+            ..area
+        });
         rows.extend(selection::rows(&footer));
-        (rows, cursor)
+        (rows, cursor, area)
     }
 
     /// The prompt or a dialog on the prompt's band, then the footer's figures and place.
@@ -561,7 +594,7 @@ impl App {
         &self,
         mut rows: Vec<Line>,
         (width, height): (usize, usize),
-    ) -> (Vec<Line>, Option<(usize, usize)>) {
+    ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
         // As the prompt's text in the conversation, two columns in.
         let room = width.saturating_sub(3);
         let parts = self.footer.parts();
@@ -600,8 +633,12 @@ impl App {
         let cursor = (held.cursor)
             .filter(|(row, _)| *row >= skipped)
             .map(|(row, column)| (start + row - skipped, column + 2));
+        let area = (held.area).map(|area| Area {
+            at: (start, 2),
+            ..area
+        });
         rows.extend(selection::rows(&footer));
-        (rows, cursor)
+        (rows, cursor, area)
     }
 
     /// How the conversation looks on a screen `width` columns wide. As Scramjet's, the last
@@ -652,7 +689,7 @@ impl App {
         self.preview();
         self.show_shells();
         let (width, height) = terminal_size();
-        let (dock, _) = self.dock((width, height));
+        let (dock, _, _) = self.dock((width, height));
         self.transcript
             .render(self.look(width), &self.hide_thinking);
         let base = style::base();
@@ -686,7 +723,7 @@ impl App {
             write!(out, "\x1b]0;{title}\x07").unwrap();
             self.title = title;
         }
-        let (dock, cursor) = self.dock((width, height));
+        let (dock, cursor, area) = self.dock((width, height));
         let rows = height.saturating_sub(dock.len()).max(1);
         self.transcript
             .render(self.look(width), &self.hide_thinking);
@@ -697,6 +734,7 @@ impl App {
             self.top = None;
         }
         self.docked = dock;
+        self.area = area;
         let selected = self.selected();
         // A row on a band is erased and painted on it rather than on the base.
         let shown = |line: &Line, at: usize| {
@@ -863,7 +901,7 @@ mod tests {
         let editor = Editor::dialog(Arc::new(AtomicBool::new(false)));
         let lines: Vec<String> = (1..=10).map(|n| format!("line {n}")).collect();
         let draft = editor.draft(lines.join("\n"));
-        let (rows, _, hidden) = prompt_rows(&draft, (40, 10), Layout::default(), false);
+        let (rows, _, hidden, _) = prompt_rows(&draft, (40, 10), Layout::default(), false);
         assert_eq!(hidden, (7, 0));
         assert_eq!(plain(&selection::row(&rows[0]).shown).trim(), "line 8");
         let rule = |hidden, width| plain(&prompt_rule(style::PROMPT_OFF, width, hidden).shown);

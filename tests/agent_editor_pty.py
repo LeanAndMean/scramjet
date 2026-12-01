@@ -5264,10 +5264,24 @@ def fullscreen_copy_into_the_dock(read, until, send, output):
     until(b'\x1b[7malpha alpha end')
     send(b'\x03')
     copied(full_width + '\n\n\n' + draft)
-    # A triple click in the dock selects its row.
-    send(b'\x1b[<0;9;%dM\x1b[<0;9;%dm' % (bottom, bottom) * 3 + b'\x03')
-    copied('alpha alpha end')
-    send(b'\x15\x04')
+    # A triple click in the prompt selects its line, on both of its rows, which Ctrl+C copies.
+    click = b'\x1b[<0;%d;%dM\x1b[<0;%d;%dm'
+    send(click % (9, bottom, 9, bottom) * 3 + b'\x03')
+    copied(draft)
+    # A click puts the cursor before the character there.
+    send(click % (3, bottom, 3, bottom) + b'X')
+    on_screen('  Xalpha alpha end')
+    # A drag selects the prompt's text, shown so, which Backspace deletes and typing replaces.
+    mark = len(output)
+    send(b'\x1b[<0;3;%dM\x1b[<32;9;%dM\x1b[<32;15;%dM\x1b[<0;15;%dm' % ((bottom,) * 4))
+    until(b'  \x1b[7mXalpha \x1b[0m', mark)
+    until(b'\x1b[7malpha\x1b[0m', mark)
+    send(b'\x7fY')
+    on_screen('alpha alpha Y')
+    # A right click copies it.
+    send(click % (9, bottom, 9, bottom) * 3 + b'\x1b[<2;9;%dM\x1b[<2;9;%dm' % (bottom, bottom))
+    copied('alpha ' * 9 + 'Y end')
+    send(b'\x05\x15\x04')
 
 
 def fullscreen_copied_by_the_terminal(read, until, send, output):

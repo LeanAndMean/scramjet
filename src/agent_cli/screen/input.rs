@@ -120,6 +120,7 @@ impl App {
         }
         if key != Key::Idle {
             self.click = None;
+            self.pressing = None;
         }
         // As in Scramjet, Ctrl+C copies what is selected, Escape lets it go and goes back to the
         // end, and other keys let it go and do what they do.

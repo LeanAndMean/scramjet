@@ -50,7 +50,7 @@ mod transcript;
 use draw::Activity;
 use input::Source;
 pub(super) use link::{Handle, Relisting, keep_draft};
-use mouse::{Click, Copying, Edge, Pasting, Selection, Thumb};
+use mouse::{Click, Copying, Edge, Pasting, Pressing, Selection, Thumb};
 use transcript::{Place, Transcript};
 
 /// How often an `@` search is looked at for its entries.
@@ -367,6 +367,8 @@ struct App {
     copying: Option<Copying>,
     pasting: Option<Pasting>,
     click: Option<Click>,
+    /// The prompt's or a text dialog's text pressed with the left button, and held.
+    pressing: Option<Pressing>,
     /// The user asked to exit; keys are no longer taken.
     exiting: bool,
     /// The terminal's size, the theme's base, the rows and the cursor drawn last.
@@ -377,6 +379,8 @@ struct App {
     title: String,
     /// The dock's rows drawn last.
     docked: Vec<Line>,
+    /// Where the editor shown drew its rows in the dock.
+    area: Option<draw::Area>,
     cursor: Option<(usize, usize)>,
     /// The last frame's transcript rows and its length, for scrolling.
     rows: usize,
@@ -436,12 +440,14 @@ impl App {
             copying: None,
             pasting: None,
             click: None,
+            pressing: None,
             exiting: false,
             size: (0, 0),
             base: "",
             drawn: Vec::new(),
             title: String::new(),
             docked: Vec::new(),
+            area: None,
             cursor: None,
             rows: 1,
             last: 0,
@@ -1319,6 +1325,7 @@ pub(super) fn leave_on_exit() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_cli::keys::Mouse;
     use crate::agent_cli::keys::tests::keys;
 
     fn app() -> (App, mpsc::Receiver<Input>) {
@@ -1444,7 +1451,7 @@ mod tests {
             .flat_map(|bottom| [100, 60, 36].map(|width| (bottom, width)))
         {
             app.bottom = bottom;
-            let (rows, cursor) = app.dock((width, 30));
+            let (rows, cursor, _) = app.dock((width, 30));
             let text: Vec<String> = rows
                 .iter()
                 .map(|row| crate::agent_cli::text::plain(&row.shown))
@@ -1482,6 +1489,100 @@ mod tests {
             assert!(text[row].starts_with(prompt), "{all}");
             assert_eq!(column, at);
         }
+    }
+
+    #[test]
+    fn the_mouse_in_the_prompt_places_the_cursor_and_selects_its_text_in_every_bottom() {
+        for bottom in [Bottom::Pi, Bottom::Boxed, Bottom::Composer, Bottom::Bar] {
+            let (mut app, _from) = app();
+            app.bottom = bottom;
+            typed(&mut app, b"hello world\nsecond line");
+            // As drawn: the conversation's rows, then the dock with the prompt's.
+            let (dock, _, area) = app.dock((60, 30));
+            let area = area.unwrap();
+            app.rows = 30 - dock.len();
+            app.docked = dock;
+            app.area = Some(area);
+            let first = app.rows + area.at.0;
+            let shown = |app: &App| crate::agent_cli::text::plain(&app.docked[area.at.0].shown);
+            assert!(
+                shown(&app).contains("hello world"),
+                "{bottom:?} {:?} {:?}",
+                shown(&app),
+                app.draft.text()
+            );
+            let x = |column: usize| area.at.1 + 2 + column;
+            let mouse = |app: &mut App, button, column, row, release| {
+                app.mouse(Mouse {
+                    button,
+                    column,
+                    row,
+                    release,
+                })
+            };
+            let click = |app: &mut App, column, row| {
+                mouse(app, LEFT, column, row, false);
+                mouse(app, LEFT, column, row, true);
+            };
+            // A click moves the cursor before the character there, and selects nothing.
+            click(&mut app, x(7), first);
+            assert!(app.selection.is_none() && app.draft.selected().is_none());
+            typed(&mut app, b"Z\x7f");
+            assert!(app.draft.selected().is_none(), "{bottom:?}");
+            // A second click there takes the word, a third the line.
+            click(&mut app, x(7), first);
+            click(&mut app, x(7), first);
+            assert_eq!(app.draft.selected(), Some("world"), "{bottom:?}");
+            click(&mut app, x(7), first);
+            assert_eq!(app.draft.selected(), Some("hello world"), "{bottom:?}");
+            typed(&mut app, b"\x1b");
+            click(&mut app, x(7), first);
+            typed(&mut app, b"Z");
+            assert_eq!(app.draft.text(), "hello wZorld\nsecond line", "{bottom:?}");
+            typed(&mut app, b"\x7f");
+            // A drag selects from the place pressed to the one under the pointer, also on the
+            // next row, which typing replaces.
+            mouse(&mut app, LEFT, x(6), first, false);
+            mouse(&mut app, DRAG, x(8), first, false);
+            mouse(&mut app, DRAG, x(3), first + 1, false);
+            mouse(&mut app, LEFT, x(3), first + 1, true);
+            assert_eq!(app.draft.selected(), Some("world\nsec"), "{bottom:?}");
+            assert!(app.selection.is_none());
+            // Shift+Left takes one less, and typing replaces what is selected.
+            typed(&mut app, b"\x1b[1;2D");
+            assert_eq!(app.draft.selected(), Some("world\nse"));
+            typed(&mut app, b"X");
+            assert_eq!(app.draft.text(), "hello Xcond line", "{bottom:?}");
+            // A drag past the text's end stops at it; Backspace deletes what it took.
+            mouse(&mut app, LEFT, x(6), first, false);
+            mouse(&mut app, DRAG, 59, 29, false);
+            mouse(&mut app, LEFT, 59, 29, true);
+            assert_eq!(app.draft.selected(), Some("Xcond line"), "{bottom:?}");
+            typed(&mut app, b"\x7f");
+            assert_eq!(app.draft.text(), "hello ", "{bottom:?}");
+        }
+        // A text dialog's editor likewise.
+        let (mut app, _from) = app();
+        let (reply, _answer) = mpsc::channel();
+        let dialog = Dialog::Text("Key".into(), "one two".into(), Optional::No);
+        app.message(ToScreen::Dialog(dialog, reply, false));
+        app.preview();
+        let (dock, _, area) = app.dock((60, 30));
+        let area = area.unwrap();
+        app.rows = 30 - dock.len();
+        (app.docked, app.area) = (dock, Some(area));
+        let row = app.rows + area.at.0;
+        for release in [false, true, false, true] {
+            app.mouse(Mouse {
+                button: LEFT,
+                column: area.at.1 + 6,
+                row,
+                release,
+            });
+        }
+        typed(&mut app, b"X");
+        assert_eq!(app.shown_draft().text(), "one X");
+        assert_eq!(app.draft.text(), "");
     }
 
     #[test]
