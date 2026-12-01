@@ -197,7 +197,7 @@ Item 137 is redesigned. 2.458.0 hides, per terminal, the default keys that termi
 - A per-terminal table stays only where no single key can serve (image paste: Ctrl+V on a Mac, Alt+V in Windows Terminal), and for `/hotkeys`' note of why a key is kept. Keys the user set in `keybindings.json` are never hidden.
 - Yank (`tui.editor.yank`, `tui.editor.yankPop`, Alt+Y) is dropped: undo and redo cover it (user).
 
-Investigate first, change no default key before the user signs off: the user approves the exact key changes at a steer before they are built (user).
+Investigate first, change no default key before the user signs off: the user approves the exact key changes at a steer before they are built (user). Signed off at the fourth steer of 2026-12-01: the proposal in `docs/TASKS.md` (item 137), with Ctrl+S, and Tab during a turn when it completes nothing, queuing a follow-up, and Ctrl+L, the model list, counting as previous model's universal key.
 
 ## Essential responsibilities and invariants
 
