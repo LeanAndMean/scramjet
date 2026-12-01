@@ -4945,7 +4945,7 @@ def prompt_keys(read, until, send, output):
     # Ctrl+W twice deletes two words, which Alt+Y puts back as one, here at the start.
     send(b'\x17\x17')
     ending(read, output, ['> alpha'])
-    send(b'\x01\x1by')
+    send(b'\x1b[H\x1by')
     ending(read, output, ['> beta gammaalpha'])
     # Ctrl+Z undoes it and Ctrl+Y redoes it, as Ctrl+- and Ctrl+^ do.
     send(b'\x1a')
@@ -4960,7 +4960,12 @@ def prompt_keys(read, until, send, output):
     ending(read, output, ['> beta gammaalpha'])
     send(b'\x1f')
     ending(read, output, ['> alpha'])
-    send(b'\x01\x1dpX')
+    send(b'\x1b[H\x1dpX')
+    ending(read, output, ['> alXpha'])
+    # Ctrl+A selects the whole prompt, which typing replaces and undo brings back.
+    send(b'\x01Z')
+    ending(read, output, ['> Z'])
+    send(b'\x1a')
     ending(read, output, ['> alXpha'])
     # Ctrl+L opens the model list in the prompt's place, which is back as it was after it.
     send(b'\x0c')

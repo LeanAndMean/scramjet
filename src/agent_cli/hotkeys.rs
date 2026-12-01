@@ -365,7 +365,8 @@ mod tests {
         let row = |width: usize, key: &str, action: &str| format!("  {key:<width$}  {action}");
         assert_eq!(lines[3], row(30, "Up", "Move cursor up / browse history"));
         for line in [
-            row(30, "Home / Ctrl+A", "Start of line"),
+            row(30, "Home", "Start of line"),
+            row(34, "Ctrl+A", "Select all"),
             row(14, "Ctrl+Shift+P", "Cycle to the previous model"),
             row(
                 14,

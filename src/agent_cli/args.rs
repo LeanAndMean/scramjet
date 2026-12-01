@@ -367,9 +367,10 @@ Page Up/Down, Home/End, Enter, and Escape or Ctrl-C to cancel; typed text filter
 and /model lists, best match first (a \"quoted phrase\" matches as written, and re:PATTERN is a
 case-insensitive regular expression). With piped input they are printed numbered instead, for
 /resume N, /fork N, /tree N and /model ID.
-In the prompt, Ctrl+Z undoes (so do Ctrl+_ and Ctrl+Shift+-), Ctrl+Y redoes (so does Ctrl+6);
-Alt+Y puts back the text deleted last, and again replaces it with what was deleted before;
-Ctrl+] then a character jumps to it, Ctrl+Alt+] backward. Suspending to the shell (app.suspend)
+In the prompt, Ctrl+A selects all of it (Home goes to the start of the line), Ctrl+Z undoes
+(so do Ctrl+_ and Ctrl+Shift+-), Ctrl+Y redoes (so does Ctrl+6); Alt+Y puts back the text
+deleted last, and again replaces it with what was deleted before; Ctrl+] then a character jumps
+to it, Ctrl+Alt+] backward. Suspending to the shell (app.suspend)
 has no key unless keybindings.json gives it one: {\"app.suspend\": \"ctrl+z\"}.
 Ctrl+Home and Ctrl+End scroll to the conversation's start and end.
 /rename NAME names the session, which /resume then lists by its name; /rename alone shows it.

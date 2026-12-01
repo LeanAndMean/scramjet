@@ -35,6 +35,7 @@ pub(super) enum Binding {
     SelectLineEnd,
     SelectPageAbove,
     SelectPageBelow,
+    SelectAll,
     JumpForward,
     JumpBackward,
     PageUp,
@@ -187,14 +188,14 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+-", "ctrl+shift+-"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 102] = [
+const DEFINITIONS: [Definition; 103] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
     define(B::CursorRight, "tui.editor.cursorRight", &["right", "ctrl+f"], S::Navigation, "Move cursor right"),
     define(B::CursorWordLeft, "tui.editor.cursorWordLeft", &["alt+left", "ctrl+left", "alt+b"], S::Navigation, "Move a word left"),
     define(B::CursorWordRight, "tui.editor.cursorWordRight", &["alt+right", "ctrl+right", "alt+f"], S::Navigation, "Move a word right"),
-    define(B::CursorLineStart, "tui.editor.cursorLineStart", &["home", "ctrl+a"], S::Navigation, "Start of line"),
+    define(B::CursorLineStart, "tui.editor.cursorLineStart", &["home"], S::Navigation, "Start of line"),
     define(B::CursorLineEnd, "tui.editor.cursorLineEnd", &["end", "ctrl+e"], S::Navigation, "End of line"),
     define(B::SelectLeft, "tui.editor.selectLeft", &["shift+left"], S::Selecting, "Select a character left"),
     define(B::SelectRight, "tui.editor.selectRight", &["shift+right"], S::Selecting, "Select a character right"),
@@ -206,6 +207,7 @@ const DEFINITIONS: [Definition; 102] = [
     define(B::SelectLineEnd, "tui.editor.selectLineEnd", &["shift+end"], S::Selecting, "Select to the end of the line"),
     define(B::SelectPageAbove, "tui.editor.selectPageUp", &["shift+pageUp"], S::Selecting, "Select a page up"),
     define(B::SelectPageBelow, "tui.editor.selectPageDown", &["shift+pageDown"], S::Selecting, "Select a page down"),
+    define(B::SelectAll, "tui.editor.selectAll", &["ctrl+a"], S::Selecting, "Select all"),
     define(B::JumpForward, "tui.editor.jumpForward", &["ctrl+]"], S::Navigation, "Jump forward to character"),
     define(B::JumpBackward, "tui.editor.jumpBackward", &["ctrl+alt+]"], S::Navigation, "Jump backward to character"),
     define(B::PageUp, "tui.viewport.pageUp", &["pageUp"], S::Navigation, "Scroll the conversation up a page"),

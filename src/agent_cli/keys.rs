@@ -675,7 +675,7 @@ pub(super) mod tests {
     #[test]
     fn keys_mean_their_actions_by_default() {
         let cases = [
-            (&b"\x01"[..], Binding::CursorLineStart),
+            (&b"\x01"[..], Binding::SelectAll),
             (b"\x01", Binding::SelectFirst),
             (b"\x01", Binding::ModelsEnableAll),
             (b"\x01", Binding::TreeFilterAll),

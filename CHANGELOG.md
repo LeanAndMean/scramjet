@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.455.0 — Ctrl+A selects all
+
+### Changed
+
+- Ctrl+A selects all of the prompt, and of a dialog's text, which typing or Backspace then replaces; Home still goes to the start of the line. `{"tui.editor.cursorLineStart": ["home", "ctrl+a"], "tui.editor.selectAll": []}` in `keybindings.json` gives Ctrl+A its old meaning. In lists Ctrl+A keeps its own.
+
 ## 2.454.0 — Release and install hardening
 
 ### Changed

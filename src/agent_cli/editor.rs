@@ -218,9 +218,10 @@ enum Extend {
     Page(bool),
     /// To the start (`true`) or end of the screen row, in a wrapped line as in VS Code.
     RowEdge(bool),
+    All,
 }
 
-const EXTENDS: [(Binding, Extend); 10] = [
+const EXTENDS: [(Binding, Extend); 11] = [
     (Binding::SelectLeft, Extend::By(Edit::Left)),
     (Binding::SelectRight, Extend::By(Edit::Right)),
     (Binding::SelectLineUp, Extend::Row(true)),
@@ -231,6 +232,7 @@ const EXTENDS: [(Binding, Extend); 10] = [
     (Binding::SelectLineEnd, Extend::RowEdge(false)),
     (Binding::SelectPageAbove, Extend::Page(true)),
     (Binding::SelectPageBelow, Extend::Page(false)),
+    (Binding::SelectAll, Extend::All),
 ];
 
 /// The way `key` extends a selection, if it is one of the keys that select.
@@ -749,7 +751,7 @@ impl Editor {
             }
             _ if let Some(extending) = extending => {
                 *completion = None;
-                let anchor = buffer.anchor.unwrap_or(buffer.cursor);
+                let mut anchor = buffer.anchor.unwrap_or(buffer.cursor);
                 buffer.anchor = None;
                 match extending {
                     Extend::By(edit) => buffer.apply(edit),
@@ -774,6 +776,10 @@ impl Editor {
                     Extend::RowEdge(start) => {
                         let layout = Layout::new(&buffer.text, terminal_size().0);
                         buffer.cursor = layout.row_edge(&buffer.text, buffer.cursor, start);
+                    }
+                    Extend::All => {
+                        anchor = 0;
+                        buffer.cursor = buffer.text.len();
                     }
                 }
                 buffer.anchor = (anchor != buffer.cursor).then_some(anchor);
@@ -1404,7 +1410,10 @@ mod tests {
         assert_eq!(edit("one\ntwo", 5, b"\x15"), ("one\nwo".into(), 4));
         assert_eq!(edit("one\ntwo", 4, b"\x15"), ("onetwo".into(), 3));
         assert_eq!(edit("one\ntwo", 1, b"\x0b"), ("o\ntwo".into(), 1));
-        assert_eq!(edit("one\ntwo", 5, b"\x01\x02\x05"), ("one\ntwo".into(), 3));
+        assert_eq!(
+            edit("one\ntwo", 5, b"\x1b[H\x02\x05"),
+            ("one\ntwo".into(), 3)
+        );
     }
 
     #[test]
@@ -1584,7 +1593,7 @@ mod tests {
         // Deletions in a row join, in the order the text had.
         type_in(&mut editor, &mut draft, b"\x17\x17\x1by");
         assert_eq!(draft.text(), "one two three");
-        type_in(&mut editor, &mut draft, b"\x01\x0b");
+        type_in(&mut editor, &mut draft, b"\x1b[H\x0b");
         assert_eq!(draft.text(), "");
         assert_eq!(editor.kills, ["two three", "one two three"]);
         // A key between them keeps them apart; Ctrl+D is no deletion that joins.
@@ -1774,7 +1783,7 @@ mod tests {
         let mut editor = prompt_editor(Vec::new());
         let mut draft = editor.draft("a,b\nc,d".into());
         let cursor = |draft: &Draft| draft.buffer.cursor;
-        type_in(&mut editor, &mut draft, b"\x01\x1b[A");
+        type_in(&mut editor, &mut draft, b"\x1b[H\x1b[A");
         assert_eq!(cursor(&draft), 0);
         // Past the character at the cursor, and over lines.
         type_in(&mut editor, &mut draft, b"\x1d,");
@@ -1794,11 +1803,30 @@ mod tests {
         assert_eq!(cursor(&draft), 4);
         // A character of several bytes, and not inside another's grapheme.
         let mut draft = editor.draft("e\u{301}x é e".into());
-        type_in(&mut editor, &mut draft, b"\x01");
+        type_in(&mut editor, &mut draft, b"\x1b[H");
         type_in(&mut editor, &mut draft, "\x1d\u{301}\x1dé".as_bytes());
         assert_eq!(cursor(&draft), "e\u{301}x ".len());
         type_in(&mut editor, &mut draft, b"\x1de");
         assert_eq!(cursor(&draft), "e\u{301}x é ".len());
+    }
+
+    #[test]
+    fn ctrl_a_selects_all_and_home_goes_to_the_line_start() {
+        let mut editor = prompt_editor(Vec::new());
+        let mut draft = editor.draft("one\ntwo".into());
+        type_in(&mut editor, &mut draft, b"\x01");
+        assert_eq!(draft.selected(), Some("one\ntwo"));
+        type_in(&mut editor, &mut draft, b"x");
+        assert_eq!(draft.text(), "x");
+        type_in(&mut editor, &mut draft, b"\x1a\x01\x7f");
+        assert_eq!(draft.text(), "");
+        let mut draft = editor.draft("one\ntwo".into());
+        type_in(&mut editor, &mut draft, b"\x1b[H");
+        assert_eq!((draft.selected(), draft.buffer.cursor), (None, 4));
+        // An empty prompt has nothing to select.
+        let mut draft = editor.draft(String::new());
+        type_in(&mut editor, &mut draft, b"\x01");
+        assert_eq!(draft.selected(), None);
     }
 
     #[test]
