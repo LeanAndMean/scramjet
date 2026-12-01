@@ -48,6 +48,12 @@ With no model yet, type `/login`: sign in to ChatGPT or GitHub Copilot, enter an
 
 While the agent works, Enter sends what you typed as a steer before its next request, Ctrl+S queues it for when the agent would stop, and Escape interrupts. Escape twice on an empty prompt (or `/tree`) goes back to any earlier point to continue from there, keeping the branch you left; `/resume` reopens an earlier session. `/context` shows what fills the model's window, `/system-prompt` exactly what was sent, and `/usage` what the sessions cost and what is left of your quota where the provider says. The prompt you were typing survives a closed terminal: resuming the session brings it back, with its undo. [Sessions and keys](docs/guide/sessions.md).
 
+### Selecting, copying and the prompt
+
+The mouse, or Shift with the arrows, selects in the conversation and in the prompt, a page at a time with Alt+PgUp and Alt+PgDn; a double or triple click takes a word or a line, Ctrl+A all of the prompt, and typing or Backspace replaces what is selected there. Ctrl+C or a right click copies, a selection in a reply as the markdown it was written in, and Ctrl+Q quotes it in the prompt to reply to. Copying and pasting work under WSL, in tmux and over SSH, and on X and Wayland with nothing to install ([terminals](docs/TERMINALS.md)). Ctrl+V (Alt+V in Windows Terminal) pastes a screenshot from the clipboard, and `@shot.png` sends an image file.
+
+The prompt underlines misspelled words (your own go in `words.txt`), Ctrl+Z and Ctrl+Y undo and redo, Up and Down recall earlier prompts, and Ctrl+G edits the prompt in your `$EDITOR`. Commands after `/`, files after `@` and `/mcp`'s servers complete, lists filter as you type, `/hotkeys` rebinds any key, and `/model` and `/settings` open during a turn without stopping it. With Retain transcript in `/settings`, the conversation stays in the terminal after you exit.
+
 ### Your models
 
 `/login` signs in to ChatGPT or GitHub Copilot, takes an Anthropic, Google Gemini, OpenAI or OpenRouter API key and lists that provider's models, or connects Ollama, llama.cpp, vLLM or LM Studio on your machine. A server of your own (a company proxy, a hosted gateway) goes in `~/.config/scramjet/models.json`, or comes with its models from a catalog URL. `/model` or Ctrl+P switches the model mid-session, and Shift+Tab the effort. [Providers and logins](docs/guide/providers.md).
@@ -64,7 +70,7 @@ A command is a Markdown file of instructions you would otherwise retype, run as 
 scramjet install git:github.com/LeanAndMean/mach12
 ```
 
-The `writing-scramjet-commands` skill, built in, helps the agent write your own. [Command sets](docs/guide/command-sets.md).
+Claude Code's plugins, skills and commands load as they are, once turned on in `/settings`, and the `writing-scramjet-commands` skill, built in, helps the agent write command sets of your own. [Command sets](docs/guide/command-sets.md).
 
 ### Subagents
 
@@ -76,7 +82,11 @@ The agent hands bounded tasks to subagents, which run in their own context and r
   <img src="assets/readme-sandbox.png" alt="The /sandbox screen: what the agent can change and read, the network, hidden paths and subagents" width="760">
 </p>
 
-`/sandbox` shows and changes what the agent's commands can change and read and whether they reach the network, for this project or every one. On Linux they run under Bubblewrap, on macOS under Seatbelt; subagents' commands always do (on Windows, at a low integrity level). Credential stores such as `~/.ssh` can be hidden from turns nobody watches, or from every turn. [The sandbox](docs/guide/configuration.md#the-sandbox) and [credentials](docs/guide/configuration.md#credentials).
+`/sandbox` shows and changes what the agent's commands can change and read and whether they reach the network, for this project or every one. On Linux they run under Bubblewrap, on macOS under Seatbelt; subagents' commands always do (on Windows, at a low integrity level). On Linux the GPUs stay reachable, so CUDA and ROCm work runs in the sandbox. Credential stores such as `~/.ssh` can be hidden from turns nobody watches, or from every turn. [The sandbox](docs/guide/configuration.md#the-sandbox) and [credentials](docs/guide/configuration.md#credentials).
+
+### Scripting
+
+`scramjet -p 'PROMPT'` does one task and exits. As in Claude Code, `--output-format json` prints its result, cost and usage as one JSON object and `stream-json` a line per reply and tool result as they come, and `--max-turns` and `--max-budget-usd` stop a run that goes on too long. [The command line](docs/guide/sessions.md).
 
 ### MCP servers
 

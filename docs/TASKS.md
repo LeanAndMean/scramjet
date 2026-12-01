@@ -28,20 +28,6 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-Agreed at the fifth steer of 2026-12-01, after item 137 (the README names its keys):
-
-- **The README's features** (keep it short, `CLAUDE.md` Documents). Add, each in a line or two where it fits:
-  - spell check in the prompt, your own words in `words.txt`;
-  - images and the clipboard: paste a screenshot with the image-paste key item 137 settles (Alt+V in Windows Terminal, Ctrl+V elsewhere), or `@image.png`;
-  - selection and copy, which took much work to get right and should not be undersold (user): the mouse and Shift with the arrows select in the conversation and in the prompt, where typing or Backspace replaces what is selected (2.457.0), double and triple click, Ctrl+A in the prompt, a page at a time, copying a reply as its markdown, Ctrl+Q quoting a selection, copy and paste under WSL, tmux and SSH, and on Wayland without xclip;
-  - undo and redo in the prompt;
-  - the other conveniences: Ctrl+G edits the prompt in `$EDITOR`, Up and Down recall prompts, completion of `/` commands, `@` files and MCP servers, `/hotkeys` rebinds any key, `/model` and `/settings` work during a turn without stopping it, lists filter as you type, the conversation stays in the terminal after exit;
-  - in the sandbox section, that the GPUs stay reachable (CUDA work in the sandbox), said as Scramjet's own, naming no other harness. Checked 2026-12-01 on this WSL: Codex 0.169.1's `codex sandbox -P :workspace -- nvidia-smi -L` failed with "GPU access blocked by the operating system", and Claude Code 2.1.259's Linux sandbox passes `--dev /dev` and skips `/dev/` paths (read from its bundle, not run);
-  - a short "Scripting" paragraph: `-p` with `--output-format json` or `stream-json`, `--max-turns` and `--max-budget-usd`, as Claude Code's;
-  - in "Commands and workflows", that Claude Code's plugins, skills and commands load as they are once turned on in `/settings`, and that Scramjet helps you write command sets (its built-in skill; `scramjet lint` not named).
-
-  Left out (user): privacy and the absence of telemetry, resilience (outages, full disks, compaction), the smaller safety measures, `/export`, session chains, the pull request in the footer, commits in the sandbox, and `/goal` and `/loop` until the user decides on them.
-
 - `release.yml`'s pins are the newest of the majors it always ran (checkout v5, upload- and download-artifact v4); the artifact v4s target Node 20, which GitHub runs on Node 24 with a deprecation warning. Newer majors exist (checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2 on 2026-11-30): moving to them is a major change, read their release notes and rehearse it.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
