@@ -294,6 +294,86 @@ const DEFINITIONS: [Definition; 103] = [
     define(B::ThemeMoveDown, "app.theme.moveDown", &["alt+down"], S::ThemeEditor, "Move the main color down"),
 ];
 
+/// A terminal or system that keeps keys for itself by default, so they never reach scramjet-rs as
+/// themselves: hints and `/hotkeys` name an action's other keys there (docs/TERMINALS.md has
+/// each entry's source).
+pub(super) struct Keeper {
+    who: &'static str,
+    keys: Vec<Press>,
+    /// Option types characters, as on a Mac by default: Alt with a character never arrives.
+    option: bool,
+}
+
+impl Keeper {
+    fn new(who: &'static str, keys: &[&str], option: bool) -> Self {
+        let keys = (keys.iter())
+            .map(|name| parse(name).expect("a key"))
+            .collect();
+        Self { who, keys, option }
+    }
+
+    fn keeps(&self, press: Press) -> bool {
+        self.keys.contains(&press)
+            || (self.option && press.modifiers & ALT != 0 && matches!(press.code, Code::Char(_)))
+    }
+}
+
+/// Who keeps keys where the variables (`var`) say scramjet-rs runs, on a Mac's desktop when
+/// `mac`: the terminal, and macOS itself.
+fn keepers_in(var: impl Fn(&str) -> String, mac: bool) -> Vec<Keeper> {
+    let program = var("TERM_PROGRAM");
+    let mut keepers = Vec::new();
+    if !var("WT_SESSION").is_empty() {
+        // Its defaults.json (1.25), and Ctrl+V from the settings it writes for new users.
+        let keys = [
+            "ctrl+v",
+            "alt+enter",
+            "ctrl+-",
+            "ctrl+^",
+            "ctrl+shift+p",
+            "alt+shift+left",
+            "alt+shift+right",
+        ];
+        keepers.push(Keeper::new("Windows Terminal", &keys, false));
+    } else if program == "Apple_Terminal" {
+        let keys = ["shift+up", "shift+down", "shift+enter"];
+        keepers.push(Keeper::new("Apple's Terminal", &keys, true));
+    } else if program == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
+        keepers.push(Keeper::new("iTerm2", &[], true));
+    } else if program.is_empty() && !var("XTERM_VERSION").is_empty() {
+        let keys = ["alt+enter", "shift+pageUp", "shift+pageDown"];
+        keepers.push(Keeper::new("xterm", &keys, false));
+    } else if program.is_empty() && !var("VTE_VERSION").is_empty() {
+        let keys = ["shift+pageUp", "shift+pageDown"];
+        keepers.push(Keeper::new("This terminal (VTE)", &keys, false));
+    }
+    if mac {
+        // Mission Control's and Spaces' shortcuts.
+        let keys = ["ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right"];
+        keepers.push(Keeper::new("macOS", &keys, false));
+    }
+    keepers
+}
+
+/// Who keeps keys here; none in unit tests, which then see every key wherever they run.
+static KEEPERS: LazyLock<Vec<Keeper>> = LazyLock::new(|| {
+    if cfg!(test) {
+        return Vec::new();
+    }
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let remote = ["SSH_CONNECTION", "SSH_CLIENT", "MOSH_CONNECTION"]
+        .iter()
+        .any(|name| !var(name).is_empty());
+    keepers_in(var, cfg!(target_os = "macos") && !remote)
+});
+
+/// Who keeps `press` among `keepers`.
+fn keeper(keepers: &[Keeper], press: Press) -> Option<&'static str> {
+    (keepers.iter())
+        .find(|keeper| keeper.keeps(press))
+        .map(|keeper| keeper.who)
+}
+
 /// The keys of every action, in `DEFINITIONS`' order.
 #[derive(Debug, PartialEq)]
 pub(super) struct Keymap(Vec<Vec<Press>>);
@@ -319,12 +399,20 @@ impl Keymap {
         &self.0[binding as usize]
     }
 
-    /// The first key of each of `bindings` that has any, named together as hints do: `Ctrl+O`;
-    /// arrows with the same modifiers as `↑↓` or `Ctrl+←→`, other keys with the same ones as
-    /// `Ctrl+D/T/U`, else `Ctrl+O/Ctrl+Shift+O`; `None` when none has a key.
-    fn hinted(&self, bindings: &[Binding]) -> Option<String> {
+    /// `binding`'s keys that reach scramjet-rs, those none of `keepers` keeps.
+    fn reaching(&self, binding: Binding, keepers: &[Keeper]) -> Vec<Press> {
+        let keys = self.of(binding).iter().copied();
+        keys.filter(|&press| keeper(keepers, press).is_none())
+            .collect()
+    }
+
+    /// The first key that reaches scramjet-rs (none of `keepers` keeps it) of each of `bindings`
+    /// that has any, named together as hints do: `Ctrl+O`; arrows with the same modifiers as
+    /// `↑↓` or `Ctrl+←→`, other keys with the same ones as `Ctrl+D/T/U`, else
+    /// `Ctrl+O/Ctrl+Shift+O`; `None` when none has a key.
+    fn hinted(&self, bindings: &[Binding], keepers: &[Keeper]) -> Option<String> {
         let presses: Vec<Press> = (bindings.iter())
-            .filter_map(|&binding| self.0[binding as usize].first().copied())
+            .filter_map(|&binding| self.reaching(binding, keepers).first().copied())
             .collect();
         let first = *presses.first()?;
         let shared =
@@ -428,12 +516,48 @@ pub(super) fn bound(binding: Binding, press: Press) -> bool {
 
 /// `binding`'s first key as hints name it, `Ctrl+O`; `None` when it has none.
 pub(super) fn key(binding: Binding) -> Option<String> {
-    current().hinted(&[binding])
+    current().hinted(&[binding], &KEEPERS)
 }
 
 /// The first keys of `bindings` named together as hints do: `↑↓`, `Ctrl+D/T/U`.
 pub(super) fn keys(bindings: &[Binding]) -> Option<String> {
-    current().hinted(bindings)
+    current().hinted(bindings, &KEEPERS)
+}
+
+/// What keeps `binding`'s keys from scramjet-rs here, as `/hotkeys` notes it: `Windows Terminal
+/// keeps Ctrl+V for itself.`; `None` when every key reaches it.
+pub(super) fn kept(binding: Binding) -> Option<String> {
+    let keymap = current();
+    let notes: Vec<_> = (kept_by(keymap.of(binding).iter().copied(), &KEEPERS).into_iter())
+        .map(|(who, keys)| format!("{who} keeps {} for itself.", keys.join(" and ")))
+        .collect();
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// The keys of any action that the terminal or system keeps here, by who keeps them: what
+/// `/hotkeys` leaves out.
+pub(super) fn all_kept() -> Vec<(&'static str, Vec<String>)> {
+    kept_by(current().0.iter().flatten().copied(), &KEEPERS)
+}
+
+/// Those of `presses` that `keepers` keep, named once each, by who keeps them.
+fn kept_by(
+    presses: impl Iterator<Item = Press>,
+    keepers: &[Keeper],
+) -> Vec<(&'static str, Vec<String>)> {
+    let mut kept: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for press in presses {
+        let Some(who) = keeper(keepers, press) else {
+            continue;
+        };
+        let key = shown(press);
+        match kept.iter_mut().find(|(keeper, _)| *keeper == who) {
+            Some((_, keys)) if keys.contains(&key) => {}
+            Some((_, keys)) => keys.push(key),
+            None => kept.push((who, vec![key])),
+        }
+    }
+    kept
 }
 
 /// A hint's part, `↑↓ move`: `bindings`' keys and what they do; `None` without keys.
@@ -757,8 +881,14 @@ pub(super) fn listing() -> Vec<(&'static str, Vec<Shortcut>)> {
             let rows: Vec<_> = (DEFINITIONS.iter())
                 .filter(|definition| definition.section == section)
                 .flat_map(|definition| {
+                    let binding = definition.binding;
+                    let reaching = keymap.reaching(binding, &KEEPERS);
+                    let keys = match reaching.is_empty() && !keymap.of(binding).is_empty() {
+                        true => "(none here)".to_owned(),
+                        false => shown_keys(&reaching),
+                    };
                     let row = Shortcut {
-                        keys: shown_keys(keymap.of(definition.binding)),
+                        keys,
                         what: definition.description,
                         binding: Some(definition.binding),
                     };
@@ -963,7 +1093,7 @@ mod tests {
     #[test]
     fn hints_name_each_actions_first_key_and_keys_alike_together() {
         let keymap = Keymap::defaults();
-        let hinted = |keymap: &Keymap, bindings: &[Binding]| keymap.hinted(bindings);
+        let hinted = |keymap: &Keymap, bindings: &[Binding]| keymap.hinted(bindings, &[]);
         let filters = [
             B::TreeFilterDefault,
             B::TreeFilterNoTools,
@@ -996,6 +1126,74 @@ mod tests {
         assert_eq!(hinted(&keymap, &[B::SelectDown]), None);
         assert_eq!(hinted(&keymap, &[B::Dequeue]).as_deref(), Some("Ctrl+Q"));
         assert_eq!(hinted(&keymap, &filters).as_deref(), Some("Ctrl+D/U"));
+    }
+
+    #[test]
+    fn hints_name_the_keys_the_terminal_lets_through() {
+        let keepers = |variables: &[(&str, &str)], mac: bool| {
+            let var = |name: &str| {
+                let found = variables.iter().find(|(n, _)| *n == name);
+                found.map_or(String::new(), |(_, value)| (*value).to_owned())
+            };
+            keepers_in(var, mac)
+        };
+        let keymap = Keymap::defaults();
+        let windows = keepers(&[("WT_SESSION", "5f1c")], false);
+        let hinted = |bindings: &[Binding], keepers: &[Keeper]| keymap.hinted(bindings, keepers);
+        assert_eq!(hinted(&[B::PasteImage], &[]).as_deref(), Some("Ctrl+V"));
+        assert_eq!(hinted(&[B::PasteImage], &windows).as_deref(), Some("Alt+V"));
+        // Alt+Enter is all follow-ups have: no key is named for them there.
+        assert_eq!(hinted(&[B::FollowUp], &windows), None);
+        let models = [B::ModelCycleForward, B::ModelCycleBackward];
+        assert_eq!(hinted(&models, &windows).as_deref(), Some("Ctrl+P"));
+        assert_eq!(
+            kept_by(keymap.of(B::PasteImage).iter().copied(), &windows),
+            [("Windows Terminal", vec!["Ctrl+V".to_owned()])]
+        );
+        assert_eq!(kept_by(keymap.of(B::Undo).iter().copied(), &[]), []);
+        // Every terminal keeps something of ours; Ctrl+V reaches all but Windows Terminal.
+        let apple = keepers(&[("TERM_PROGRAM", "Apple_Terminal")], true);
+        let cases: [(&[Keeper], Binding, Option<&str>); 9] = [
+            (&apple, B::PasteImage, Some("Ctrl+V")),
+            (&apple, B::NewLine, Some("Ctrl+J")),
+            (&apple, B::SelectLineUp, None),
+            (&apple, B::Yank, None),
+            (&apple, B::CursorWordLeft, Some("Alt+Left")),
+            (&apple, B::TreeFoldOrUp, Some("Alt+Left")),
+            (
+                &keepers(&[("XTERM_VERSION", "XTerm(390)")], false),
+                B::FollowUp,
+                None,
+            ),
+            (
+                &keepers(&[("VTE_VERSION", "7600")], false),
+                B::SelectPageAbove,
+                None,
+            ),
+            (
+                &keepers(&[("LC_TERMINAL", "iTerm2")], false),
+                B::PasteImage,
+                Some("Ctrl+V"),
+            ),
+        ];
+        for (keepers, binding, hint) in cases {
+            assert_eq!(hinted(&[binding], keepers).as_deref(), hint, "{binding:?}");
+        }
+        // Another terminal started from xterm sets its own TERM_PROGRAM, and keeps other keys.
+        let inner = keepers(
+            &[("XTERM_VERSION", "XTerm(390)"), ("TERM_PROGRAM", "vscode")],
+            false,
+        );
+        assert!(inner.is_empty());
+        let mac = keepers(&[], true);
+        assert_eq!(
+            hinted(&[B::TreeFoldOrUp], &mac).as_deref(),
+            Some("Alt+Left")
+        );
+        assert_eq!(
+            hinted(&[B::CursorWordLeft], &mac).as_deref(),
+            Some("Alt+Left")
+        );
     }
 
     #[test]

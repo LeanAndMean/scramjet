@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.458.0 — Keys the terminal keeps
+
+### Changed
+
+- The hints name only keys that reach Scramjet in the terminal it runs in: in Windows Terminal, which keeps Ctrl+V for its own paste, image paste shows as Alt+V, and keys it keeps for itself (Alt+Enter, Ctrl+Shift+P and a few more) are left out; likewise xterm's, VTE terminals', Apple's Terminal's and iTerm2's own keys (Option with a letter on a Mac), and macOS's Ctrl+arrows.
+- `/hotkeys` lists the keys that reach Scramjet, `(none here)` for an action left without one (queuing a follow-up in Windows Terminal and xterm, which keep Alt+Enter), says on each action what the terminal keeps, and its printed list ends with every key kept.
+
 ## 2.457.0 — The mouse in the prompt
 
 ### Changed

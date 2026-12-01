@@ -54,12 +54,16 @@ impl Rows {
             rows.bindings.push(None);
             for shortcut in shortcuts {
                 let note = match shortcut.binding {
-                    Some(binding) => format!(
-                        "{}\n{}, by default {}",
-                        shortcut.what,
-                        keymap::id(binding),
-                        shown_keys(&keymap::defaults_of(binding))
-                    ),
+                    Some(binding) => {
+                        let kept =
+                            keymap::kept(binding).map_or(String::new(), |kept| format!(". {kept}"));
+                        format!(
+                            "{}\n{}, by default {}{kept}",
+                            shortcut.what,
+                            keymap::id(binding),
+                            shown_keys(&keymap::defaults_of(binding))
+                        )
+                    }
                     None => format!("{}\nNot an action of its own: it stays.", shortcut.what),
                 };
                 let id = shortcut.binding.map_or("", keymap::id);
@@ -322,6 +326,9 @@ fn printed(settings: Option<&Path>) -> String {
                 what = "";
             }
         }
+    }
+    for (who, keys) in keymap::all_kept() {
+        text += &format!("\n{who} keeps {} for itself.\n", keys.join(", "));
     }
     if let Some(settings) = settings {
         let file = shortened(&keymap::path(settings).display().to_string());

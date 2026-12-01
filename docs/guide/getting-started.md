@@ -65,7 +65,7 @@ The agent reads the code, runs commands and edits files, and each step shows as 
 The prompt stays usable during a turn:
 
 - **Enter** sends what you typed as a steer: the agent sees it before its next request, mid-task (`Also check the Windows path handling`).
-- **Alt+Enter** queues it for when the agent would stop, as the next prompt (`Then update the CHANGELOG`).
+- **Alt+Enter** queues it for when the agent would stop, as the next prompt (`Then update the CHANGELOG`). Windows Terminal and xterm keep Alt+Enter for their full screen: `/hotkeys` gives queuing another key.
 - **Escape** interrupts the turn, stopping a command it is running, and puts what it had not taken yet back in the prompt.
 
 Built-in commands such as `/model`, `/usage` and `/context` run at once without stopping the turn.

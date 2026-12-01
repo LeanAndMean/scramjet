@@ -40,7 +40,7 @@ Subagents' commands, and the agent's own under `/sandbox` or `-s`, run under Bub
 
 ## A key does nothing, or does something else
 
-The terminal may keep the key for itself: Windows Terminal's defaults keep Alt+Enter (Scramjet's queue), Ctrl+- (undo: Ctrl+Shift+- reaches Scramjet) and a few more. [TERMINALS.md](../TERMINALS.md) lists what each terminal keeps. `/hotkeys` shows every key and gives an action another one ([sessions and keys](sessions.md)).
+The terminal may keep the key for itself: Windows Terminal's defaults keep Alt+Enter (Scramjet's queue), Ctrl+V (image paste: Alt+V reaches Scramjet), Ctrl+- (undo: Ctrl+Shift+- reaches Scramjet) and a few more. [TERMINALS.md](../TERMINALS.md) lists what each terminal keeps. In the terminals it knows, Scramjet's hints name only keys that reach it, and `/hotkeys` lists what the terminal keeps at its end; it shows every key and gives an action another one ([sessions and keys](sessions.md)).
 
 ## Copying and pasting
 

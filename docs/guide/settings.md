@@ -50,7 +50,7 @@ There is no project settings file: what `/sandbox` changes for one project is ke
 | Key | Values | Default | What it does |
 |---|---|---|---|
 | `steeringMode` | `"all"`, `"one-at-a-time"` | `"all"` | Messages sent with Enter during a turn: how many the model gets before its next request. |
-| `followUpMode` | `"all"`, `"one-at-a-time"` | `"one-at-a-time"` | Messages queued with Alt+Enter: how many the model gets each time it would stop. |
+| `followUpMode` | `"all"`, `"one-at-a-time"` | `"one-at-a-time"` | Messages queued as follow-ups (Alt+Enter by default): how many the model gets each time it would stop. |
 | `doubleEscapeAction` | `"tree"`, `"fork"`, `"none"` | `"tree"` | Escape twice on an empty prompt opens `/tree`, `/fork` or nothing. |
 | `copyOnSelect` | `true`, `false` | `true` on macOS, else `false` | Text selected with the mouse is copied at once; a right click copies a selection either way. |
 | `copyMarkdown` | `true`, `false` | `true` | Text selected in a reply is copied as its markdown: the marks within it, and those of a list, heading, code block or table selected whole. `false` copies it as shown. Prompts and tool output copy as shown either way. |
