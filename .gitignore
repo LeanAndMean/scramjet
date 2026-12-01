@@ -2,3 +2,4 @@
 __pycache__/
 /dist/
 CLAUDE.local.md
+.scramjet/autonomy.yaml
