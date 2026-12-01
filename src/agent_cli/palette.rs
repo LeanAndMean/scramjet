@@ -100,12 +100,26 @@ pub(super) fn contrast(a: Rgb, b: Rgb) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+fn lab(color: Oklch) -> [f64; 3] {
+    let h = color.h.to_radians();
+    [color.l, color.c * h.cos(), color.c * h.sin()]
+}
+
+/// The color `share` of the way from `a` to `b` (0 to 1), blended directly in OKLab.
+pub(super) fn mix(a: Rgb, b: Rgb, share: f64) -> Rgb {
+    let (a, b) = (lab(Oklch::of(a)), lab(Oklch::of(b)));
+    let [l, x, y] = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * share);
+    let h = y.atan2(x).to_degrees().rem_euclid(360.0);
+    Oklch {
+        l,
+        c: x.hypot(y),
+        h,
+    }
+    .rgb()
+}
+
 /// How far apart two colors look: their distance in OKLab, where about 0.02 is just noticeable.
 pub(super) fn distance(a: Rgb, b: Rgb) -> f64 {
-    let lab = |color: Oklch| {
-        let h = color.h.to_radians();
-        [color.l, color.c * h.cos(), color.c * h.sin()]
-    };
     let (a, b) = (lab(Oklch::of(a)), lab(Oklch::of(b)));
     (a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>()).sqrt()
 }

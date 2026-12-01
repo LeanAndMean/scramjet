@@ -184,7 +184,7 @@ The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, 
 - `timeline`: one spine down the conversation, as `git log --graph` draws it, with a node on it for each prompt, reply and call, a call's `○`, `●` or `✗` in the color of how it went.
 - `mono`: no color but a failure's red: a call's `○`, `✓` or `✗` and the rail beside its output, dashed while it runs and heavy once it failed, say how it went, so it reads the same in any theme.
 
-The banner is `header` by default; `/settings`' Banner row also offers `plain` start lines, `card` and `logo`, Scramjet's logo (the `banner` setting). Ctrl+O expands them to every key and what was loaded.
+The banner is `header` by default, its first row a contrail in the theme's colors ending in `▶` before the name; `/settings`' Banner row also offers `plain` start lines, `card` and `logo`, Scramjet's logo (the `banner` setting). Ctrl+O expands them to every key and what was loaded.
 
 The bottom of the screen (the status row, the prompt and the footer; the `bottom` setting, `/settings`' Bottom row):
 

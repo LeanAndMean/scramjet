@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.461.0 — The header banner's trail
+
+### Changed
+
+- The `header` banner's first row starts with a contrail and `▶` before the name, in the theme's colors: from near the background through the headings' color to the accent. In "Terminal colors" it is one color; without color, and in a copy of the banner, there is none, and a terminal too narrow for it shows the name alone.
+
 ## 2.460.0 — Keys that work in every terminal
 
 ### Added

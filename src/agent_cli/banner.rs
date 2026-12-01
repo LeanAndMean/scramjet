@@ -106,7 +106,8 @@ pub(super) fn rows(
     let width = width.max(20);
     let marks = Marks(marked);
     let mut rows = match banner {
-        Banner::Plain | Banner::Header => vec![name_line()],
+        Banner::Plain => vec![name_line()],
+        Banner::Header => vec![trailed(width, marks)],
         Banner::Card => card(opening, width, full, marks),
         Banner::Logo => logo(opening, width, marks),
     };
@@ -172,6 +173,20 @@ fn paint(style: Style, text: &str) -> String {
 fn name_line() -> String {
     let name = paint(style::BANNER_NAME, NAME);
     format!("{name} {}", paint(style::BANNER_VERSION, VERSION))
+}
+
+/// The header's name row: its trail, an arrow and the name, or the name alone where all of it
+/// does not fit; a copy takes the name only.
+fn trailed(width: usize, marks: Marks) -> String {
+    let name = name_line();
+    if style::TRAIL + 2 + columns(&name) > width {
+        return name;
+    }
+    let trail: String = (style::trail().iter())
+        .map(|cell| format!("{cell}━"))
+        .collect();
+    let arrow = paint(style::BANNER_ARROW, "▶");
+    format!("{trail}{RESET}{arrow} {}{name}", marks.from())
 }
 
 /// A key and what it does, as Scramjet's hints show them; `None` without a key.
@@ -515,6 +530,18 @@ mod tests {
         assert!(
             logo[0].starts_with(RULE) && plain(&logo[1]).contains(&format!("   {FROM}{VERSION}"))
         );
+        // The header's copy starts at its name, past the trail.
+        let header = rows(Banner::Header, &sample(), 70, false, true);
+        assert!(plain(&header[0]).starts_with(&format!("{}▶ {FROM}scramjet", "━".repeat(16))));
+    }
+
+    #[test]
+    fn the_headers_trail_gives_way_to_the_name_where_both_do_not_fit() {
+        let row = |width| shown(Banner::Header, &sample(), width, false).remove(0);
+        let name = format!("scramjet {VERSION}");
+        let fits = style::TRAIL + 2 + name.chars().count();
+        assert_eq!(row(fits), format!("{}▶ {name}", "━".repeat(16)));
+        assert_eq!(row(fits - 1), name);
     }
 
     #[test]
@@ -539,7 +566,7 @@ mod tests {
     #[test]
     fn the_header_shows_the_main_keys_then_what_was_loaded_and_every_key_expanded() {
         let rows = shown(Banner::Header, &sample(), 100, false);
-        assert_eq!(rows[0], format!("scramjet {VERSION}"));
+        assert_eq!(rows[0], format!("{}▶ scramjet {VERSION}", "━".repeat(16)));
         assert_eq!(
             rows[1],
             "Esc interrupt · Ctrl+C/D clear/exit · / commands · ! bash · Ctrl+O more"

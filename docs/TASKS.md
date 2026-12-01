@@ -28,9 +28,8 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-Agreed at the fifth steer of 2026-12-01, both after item 137 (the README names its keys, and its work in progress changes `src/agent_cli/banner.rs`):
+Agreed at the fifth steer of 2026-12-01, after item 137 (the README names its keys):
 
-- **The header banner's trail** ([THEMES.md](THEMES.md), "The header banner's trail"): the header's name row starts with the 16-cell trail and `▶` in the theme's colors (background a third of the way to `mdHeading`, then `mdHeading` to `accent`, blended in OKLab), with its fallbacks (one color in "Terminal colors", none with `NO_COLOR` or in line mode) and the copy marks leaving it out; nothing else in the banner changes. Show it in the screens that capture the start (`scripts/screens/start.json`), in a dark and a light theme and at 60 columns.
 - **The README's features** (keep it short, `CLAUDE.md` Documents). Add, each in a line or two where it fits:
   - spell check in the prompt, your own words in `words.txt`;
   - images and the clipboard: paste a screenshot with the image-paste key item 137 settles (Alt+V in Windows Terminal, Ctrl+V elsewhere), or `@image.png`;

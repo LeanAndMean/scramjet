@@ -210,7 +210,9 @@ def serve(replies, headers=None, total=None, log=None):
 class Screen(pyte.Screen):
     """pyte's screen, which has no faint text: it is kept as blink, which scramjet-rs never sends."""
 
-    def select_graphic_rendition(self, *attrs, **kwargs):
+    def select_graphic_rendition(self, *attrs, private=False, **kwargs):
+        if private:  # CSI ? 4 m, XTQMODKEYS: no rendition
+            return
         mapped, index = [], 0
         while index < len(attrs):
             attr = attrs[index]

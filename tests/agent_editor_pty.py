@@ -3429,7 +3429,7 @@ def resume_at_start(read, until, send, output):
     shown, on_screen = full_screen(100)(read, output)
     # The sessions show first, the newest selected: no session is current yet.
     rows = on_screen('\u203a mango second (2 items, now)')
-    assert not any(row.startswith('scramjet v') for row in rows), rows
+    assert not any('scramjet v' in row for row in rows), rows
     send(b'\r')
     rows = on_screen('\u2713 Resumed session \u00b7 gpt-6-luna')
     text = '\n'.join(rows)
@@ -5023,7 +5023,7 @@ def prompt_keys(read, until, send, output):
     send(b'\x1b[1;5H')
     # Shortened, beside the hand-off.
     rows = on_screen('\u219346')
-    assert rows[0] == 'scramjet v' + VERSION and ' \u203a go' in rows, rows
+    assert rows[0] == '\u2501' * 16 + '\u25b6 scramjet v' + VERSION and ' \u203a go' in rows, rows
     send(b'\x1b[1;5F')
     rows = on_screen('Row 40 of the reply.')
     assert 'Row 1 of the reply.' not in '\n'.join(rows), rows
@@ -5233,7 +5233,7 @@ def fullscreen_mouse(read, until, send, output):
     # A press on the track puts the thumb's middle there, as far as it goes: at the top, the start.
     send(b'\x1b[<0;60;1M\x1b[<0;60;1m')
     rows = on_screen('more lines below')
-    assert rows[0].startswith('scramjet v'), rows
+    assert '\u25b6 scramjet v' in rows[0], rows
     below = int(re.search(r'(\d+) more lines below', '\n'.join(rows)).group(1))
     assert thumb == track * track // (track + below), (thumb, track, below)
     assert bar() == '\u2588' * thumb + '\u2502' * (track - thumb) + at_end[track:], bar()

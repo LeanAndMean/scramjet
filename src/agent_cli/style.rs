@@ -112,6 +112,8 @@ styles! {
     BANNER_NAME: [BOLD] Accent;
     BANNER_VERSION: [] Dim;
     BANNER_LOGO: [] Accent;
+    /// The `▶` at the end of the header's trail (`trail`).
+    BANNER_ARROW: [] Accent;
     /// The logo's red "RS".
     BANNER_MARK: [BOLD, ITALIC] Error;
     BANNER_KEY: [] Dim;
@@ -351,6 +353,48 @@ impl Band {
     }
 }
 
+/// The cells of the header banner's trail.
+pub(super) const TRAIL: usize = 16;
+
+/// The escape sequences that start each of the trail's cells in the theme in use.
+pub(super) fn trail() -> &'static [String] {
+    let table = *TABLE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    &table[SPECS.len() + 1 + BANDS.len()..]
+}
+
+/// The trail's colors: from the background a third of the way to the headings' color, through
+/// it, to the accent, blended in OKLab; from the headings' color without an exact background;
+/// all in the headings' color where the theme's are not exact, such as the terminal's palette.
+fn trail_table(theme: &Theme, mode: Mode) -> Vec<String> {
+    let exact = |color| match color {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        _ => None,
+    };
+    let foreground = |color: Color| match color.foreground(mode) {
+        Some(parameter) => format!("\x1b[{parameter}m"),
+        None => String::new(),
+    };
+    let heading = theme.color(Token::MdHeading);
+    let (Some(through), Some(to)) = (exact(heading), exact(theme.color(Token::Accent))) else {
+        return vec![foreground(heading); TRAIL];
+    };
+    let from = exact(theme.background()).map_or(through, |background| {
+        super::palette::mix(background, through, 1.0 / 3.0)
+    });
+    (0..TRAIL)
+        .map(|cell| {
+            let along = 2.0 * cell as f64 / (TRAIL - 1) as f64;
+            let (r, g, b) = match along <= 1.0 {
+                true => super::palette::mix(from, through, along),
+                false => super::palette::mix(through, to, along - 1.0),
+            };
+            foreground(Color::Rgb(r, g, b))
+        })
+        .collect()
+}
+
 /// `row` on `base`, which each reset in it starts again.
 pub(super) fn painted(row: &str, base: &str) -> String {
     match base.is_empty() {
@@ -365,7 +409,7 @@ impl fmt::Display for Style {
     }
 }
 
-/// The styles' escape sequences in a theme, then its base's and its bands'.
+/// The styles' escape sequences in a theme, then its base's, its bands' and its trail's.
 fn table(theme: &Theme, mode: Mode) -> Vec<String> {
     let sequence = |spec: &Spec| {
         let mut attributes = spec.attributes.to_vec();
@@ -396,6 +440,7 @@ fn table(theme: &Theme, mode: Mode) -> Vec<String> {
     let mut table: Vec<String> = SPECS.iter().map(sequence).collect();
     table.push(base);
     table.extend(bands);
+    table.extend(trail_table(theme, mode));
     table
 }
 
@@ -468,6 +513,43 @@ mod tests {
         assert_eq!(shown(&exact, TITLE), "\x1b[1;4;38;2;255;158;90m");
         assert_eq!(shown(&exact, SUBAGENT_NAME), "\x1b[1;38;2;204;204;204m");
         assert_eq!(shown(&exact, CODE_BLOCK), "\x1b[38;2;204;204;204m");
+    }
+
+    #[test]
+    fn the_trail_runs_from_near_the_background_through_the_headings_color_to_the_accent() {
+        let trail = |name| {
+            let theme = Theme::built_in(name).unwrap();
+            let table = table(&theme, Mode::TrueColor);
+            let trail = table[SPECS.len() + 1 + BANDS.len()..].to_vec();
+            (theme, trail)
+        };
+        let (theme, cells) = trail("scramjet-dark");
+        assert_eq!(cells.len(), TRAIL);
+        // scramjet-dark: a third of the way from #0c0c0c to #ff9e5a, then to #38e1ff.
+        let exact = |color: Color| format!("\x1b[{}m", color.foreground(Mode::TrueColor).unwrap());
+        assert_eq!(cells[TRAIL - 1], exact(theme.color(Token::Accent)));
+        assert_ne!(cells[0], exact(theme.color(Token::MdHeading)));
+        assert!(cells.windows(2).all(|pair| pair[0] != pair[1]), "{cells:?}");
+        let Color::Rgb(r, g, b) = theme.background() else {
+            panic!()
+        };
+        let first = cells[0]
+            .trim_start_matches("\x1b[38;2;")
+            .trim_end_matches('m');
+        let first: Vec<u8> = first
+            .split(';')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let rgb = |values: &[u8]| (values[0], values[1], values[2]);
+        assert!(super::super::palette::distance(rgb(&first), (r, g, b)) > 0.1);
+        // The terminal's palette: the headings' color in every cell.
+        let (_, cells) = trail(TERMINAL_COLORS);
+        assert!(
+            cells
+                .iter()
+                .all(|cell| *cell == cells[0] && !cell.is_empty()),
+            "{cells:?}"
+        );
     }
 
     #[test]
