@@ -4646,6 +4646,8 @@ or false; ignored"
             let before = settings.shown(row);
             settings.cycle(row, false).unwrap();
             settings.cycle(row, true).unwrap();
+            // A step saves the shell, which was the default only while unset.
+            let before = before.strip_suffix(" (default)").unwrap_or(&before);
             assert_eq!(settings.shown(row), before, "{row:?}");
         }
         let seen = |row: Row, settings: &mut Settings| {
