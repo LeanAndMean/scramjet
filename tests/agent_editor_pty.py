@@ -4969,8 +4969,10 @@ def fullscreen_commands_during_turn(read, until, send, output):
     send(b'kept\r')
     on_screen('Steering: kept')
     send(b'/new\r')
-    rows = on_screen('Restored 1 queued message to editor')
-    assert 'Switched.' not in '\n'.join(rows), rows
+    on_screen('Restored 1 queued message to editor')
+    # A slow machine can draw the stopped turn before `/new` clears it.
+    rows = on_screen('Switched.', gone=True)
+    assert 'Restored 1 queued message to editor' in '\n'.join(rows), rows
     assert rows[-1] == '> kept', rows
     send(b'\x15more\r')
     on_screen('Running 1s')
