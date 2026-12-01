@@ -28,7 +28,7 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-- `release.yml`'s pins are the newest of the majors it always ran (checkout v5, upload- and download-artifact v4); the artifact v4s target Node 20, which GitHub runs on Node 24 with a deprecation warning. Newer majors exist (checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2 on 2026-11-30): moving to them is a major change, read their release notes and rehearse it.
+None the loop can move alone: the focus's remaining parts and the lists below need the user, a Mac or others.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
 
