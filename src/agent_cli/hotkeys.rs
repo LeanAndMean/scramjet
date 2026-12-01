@@ -404,13 +404,13 @@ mod tests {
         let word = at("  Ctrl+W / Alt+Backspace /");
         assert_eq!(
             lines[word],
-            row(32, "Ctrl+W / Alt+Backspace /", "Delete word backwards")
+            row(36, "Ctrl+W / Alt+Backspace /", "Delete word backwards")
         );
         assert_eq!(lines[word + 1], "  Ctrl+Backspace");
         assert_eq!(
             lines[word + 2],
             row(
-                32,
+                36,
                 "Alt+D / Alt+Delete / Ctrl+Delete",
                 "Delete word forwards"
             )

@@ -50,8 +50,6 @@ pub(super) enum Binding {
     DeleteWordForward,
     DeleteToLineStart,
     DeleteToLineEnd,
-    Yank,
-    YankPop,
     Undo,
     Redo,
     Tab,
@@ -188,7 +186,7 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+-", "ctrl+shift+-"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 103] = [
+const DEFINITIONS: [Definition; 101] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
@@ -222,8 +220,6 @@ const DEFINITIONS: [Definition; 103] = [
     define(B::DeleteWordForward, "tui.editor.deleteWordForward", &["alt+d", "alt+delete", "ctrl+delete"], S::Editing, "Delete word forwards"),
     define(B::DeleteToLineStart, "tui.editor.deleteToLineStart", &["ctrl+u"], S::Editing, "Delete to start of line"),
     define(B::DeleteToLineEnd, "tui.editor.deleteToLineEnd", &["ctrl+k"], S::Editing, "Delete to end of line"),
-    define(B::Yank, "tui.editor.yank", &["alt+y"], S::Editing, "Paste the most-recently-deleted text"),
-    define(B::YankPop, "tui.editor.yankPop", &["alt+y"], S::Editing, "Cycle through the deleted text after pasting"),
     define(B::Undo, "tui.editor.undo", UNDO, S::Editing, "Undo"),
     define(B::Redo, "tui.editor.redo", &["ctrl+y", "ctrl+6", "ctrl+^"], S::Editing, "Redo what undo took back"),
     define(B::Tab, "tui.input.tab", &["tab"], S::Other, "Path completion / accept autocomplete"),
@@ -1153,11 +1149,10 @@ mod tests {
         assert_eq!(kept_by(keymap.of(B::Undo).iter().copied(), &[]), []);
         // Every terminal keeps something of ours; Ctrl+V reaches all but Windows Terminal.
         let apple = keepers(&[("TERM_PROGRAM", "Apple_Terminal")], true);
-        let cases: [(&[Keeper], Binding, Option<&str>); 9] = [
+        let cases: [(&[Keeper], Binding, Option<&str>); 8] = [
             (&apple, B::PasteImage, Some("Ctrl+V")),
             (&apple, B::NewLine, Some("Ctrl+J")),
             (&apple, B::SelectLineUp, None),
-            (&apple, B::Yank, None),
             (&apple, B::CursorWordLeft, Some("Alt+Left")),
             (&apple, B::TreeFoldOrUp, Some("Alt+Left")),
             (

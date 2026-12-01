@@ -27,7 +27,6 @@ Last steer: b46cd86
   - List each action whose defaults have no key that reaches every supported terminal (seen so far: queuing a follow-up, previous model, the tree's previous filter, selecting a page, selecting a line in Apple's Terminal), with a proposed universal key for each, its conflicts, and what Claude Code and Codex use.
   - Say exactly what changes in the keymap, hints, `/hotkeys`, the guides and TERMINALS.md, and what of 2.458.0's hiding is removed.
   - Unchecked and not approved for desktop automation: conhost's Ctrl+V (the user tries it, or approves the check at a steer). The Mac entries go on #2's checklist.
-  - Already agreed, buildable now: drop yank (`tui.editor.yank`, `tui.editor.yankPop`, Alt+Y); undo and redo cover it. Update the guides that mention it (`sessions.md`, `migration.md`) and DESIGN.md's Ctrl+Z line.
 
 New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work. Releases after the stable one are normal releases, for a version the user asks for (51).
 

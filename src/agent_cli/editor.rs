@@ -564,23 +564,16 @@ pub struct Editor {
     double_escape: bool,
     /// Edits one text for a question, as Scramjet's dialog editor: Escape or Ctrl-C cancels.
     dialog: bool,
-    /// The texts Ctrl+U, Ctrl+K, Ctrl+W and Alt+D deleted, the latest last, which Alt+Y puts
-    /// in again: Scramjet's kill ring, kept from one prompt to the next.
-    kills: Vec<String>,
 }
 
-/// What the last key did, which decides what the next one does to the undo snapshots and
-/// deleted texts, as Scramjet's editor's last action.
+/// What the last key did, which decides how the next one is undone, as Scramjet's editor's
+/// last action.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Last {
     #[default]
     Other,
     /// Typed a character: a word typed on is undone with it, from the space before it.
     Typing,
-    /// Deleted text that the next deletion joins.
-    Kill,
-    /// Alt+Y, which Alt+Y again replaces.
-    Yank,
 }
 
 impl Editor {
@@ -601,7 +594,6 @@ impl Editor {
             models,
             double_escape,
             dialog: false,
-            kills: Vec::new(),
         }
     }
 
@@ -675,16 +667,6 @@ impl Editor {
         Some(draft)
     }
 
-    /// Adds `text`, deleted, to the kill ring; it joins the latest one when `join`, before it
-    /// when deleted `backward`, as Scramjet's consecutive kills accumulate.
-    fn kill(&mut self, text: String, backward: bool, join: bool) {
-        match self.kills.last_mut() {
-            Some(last) if join && backward => last.insert_str(0, &text),
-            Some(last) if join => last.push_str(&text),
-            _ => self.kills.push(text),
-        }
-    }
-
     /// Edits `draft` with `key`, or says what the caller should do for it; `pending`: more keys
     /// are already typed, so an `@` search waits for them.
     pub(super) fn key(&mut self, draft: &mut Draft, key: Key, pending: bool) -> Action {
@@ -730,14 +712,6 @@ impl Editor {
             (_, true) => Some(false),
             _ => None,
         };
-        let kill = [
-            Binding::DeleteToLineStart,
-            Binding::DeleteToLineEnd,
-            Binding::DeleteWordBackward,
-            Binding::DeleteWordForward,
-        ]
-        .into_iter()
-        .any(|binding| key.is(binding));
         let edit = edit(&key);
         let extending = extend(&key);
         let empty = buffer.text.is_empty();
@@ -815,47 +789,6 @@ impl Editor {
                 }
                 *completion = None;
                 *browsing = None;
-                true
-            }
-            // Alt+Y is both: right after a yank it cycles.
-            _ if key.is(Binding::YankPop) && (previous == Last::Yank || !key.is(Binding::Yank)) => {
-                let yanked = self.kills.last().map_or(0, String::len);
-                if previous == Last::Yank
-                    && self.kills.len() > 1
-                    && buffer.text[..buffer.cursor].ends_with(&self.kills[self.kills.len() - 1])
-                {
-                    buffer.remove(buffer.cursor - yanked, buffer.cursor);
-                    self.kills.rotate_right(1);
-                    buffer.insert(&self.kills[self.kills.len() - 1]);
-                    *last = Last::Yank;
-                } else {
-                    *last = previous;
-                }
-                true
-            }
-            _ if key.is(Binding::Yank) => {
-                match self.kills.last() {
-                    Some(text) => {
-                        buffer.insert(text);
-                        *last = Last::Yank;
-                        *completion = None;
-                    }
-                    None => *last = previous,
-                }
-                true
-            }
-            _ if kill && let Some(edit) = edit => {
-                *completion = None;
-                buffer.apply(edit);
-                let removed = prior.text.len() - buffer.text.len();
-                if removed > 0 {
-                    let text = prior.text[buffer.cursor..buffer.cursor + removed].to_owned();
-                    let backward = matches!(edit, Edit::KillStart | Edit::DeleteWordBack);
-                    self.kill(text, backward, previous == Last::Kill);
-                    *last = Last::Kill;
-                } else {
-                    *last = previous;
-                }
                 true
             }
             _ if key == Key::Idle || key.is(Binding::Suspend) => {
@@ -1665,50 +1598,6 @@ mod tests {
         );
         type_in(&mut editor, &mut draft, b"b");
         assert_eq!(draft.note(), None);
-    }
-
-    #[test]
-    fn deleted_text_is_put_back_and_cycled_across_prompts() {
-        let mut editor = prompt_editor(Vec::new());
-        let mut draft = editor.draft("one two three".into());
-        // Deletions in a row join, in the order the text had.
-        type_in(&mut editor, &mut draft, b"\x17\x17\x1by");
-        assert_eq!(draft.text(), "one two three");
-        type_in(&mut editor, &mut draft, b"\x1b[H\x0b");
-        assert_eq!(draft.text(), "");
-        assert_eq!(editor.kills, ["two three", "one two three"]);
-        // A key between them keeps them apart; Ctrl+D is no deletion that joins.
-        let mut draft = editor.draft("ab cd".into());
-        type_in(&mut editor, &mut draft, b"\x1b[D\x0b\x02\x04\x15");
-        assert_eq!(draft.text(), "");
-        assert_eq!(editor.kills, ["two three", "one two three", "d", "ab "]);
-        // The editor keeps them for the next prompt; Alt+Y again right after goes back.
-        let mut draft = editor.draft("x".into());
-        type_in(&mut editor, &mut draft, b"\x1by");
-        assert_eq!(draft.text(), "xab ");
-        type_in(&mut editor, &mut draft, b"\x1by");
-        assert_eq!(draft.text(), "xd");
-        type_in(&mut editor, &mut draft, b"\x1by\x1by");
-        assert_eq!(draft.text(), "xtwo three");
-        // After another key, Alt+Y yanks again.
-        type_in(&mut editor, &mut draft, b"\x1b[D\x1by");
-        assert_eq!(draft.text(), "xtwo thretwo threee");
-        // Ctrl+Z undoes it.
-        type_in(&mut editor, &mut draft, b"\x1a");
-        assert_eq!(draft.text(), "xtwo three");
-        // One undo takes out what one Alt+Y put in.
-        type_in(&mut editor, &mut draft, b"\x1b[C\x1f");
-        assert_eq!(draft.text(), "xone two three");
-        // Over lines: Ctrl+K at a line's end deletes the line break.
-        let mut draft = editor.draft("ab\ncd".into());
-        type_in(&mut editor, &mut draft, b"\x02\x02\x02\x02\x0b\x0b");
-        assert_eq!(draft.text(), "acd");
-        assert_eq!(editor.kills.last().unwrap(), "b\n");
-        // Without deleted text, Alt+Y does nothing.
-        let mut editor = prompt_editor(Vec::new());
-        let mut draft = editor.draft("a".into());
-        type_in(&mut editor, &mut draft, b"\x1by\x1by");
-        assert_eq!(draft.text(), "a");
     }
 
     #[test]

@@ -44,7 +44,7 @@ What does not carry over:
 - A command's status is `completed` or `abandoned` (only after you confirm); there is no `blocked`, `incomplete` or `continuing`. A reply that ends without a report gets a short status check, at most 3 in a row.
 - Subagents run read-only, and the main agent's commands can run in a [sandbox](configuration.md#the-sandbox) and with [credential stores hidden](configuration.md#credentials).
 - `edit` changes only the text it matched, also when it matched with trailing whitespace or typographic quotes aside (Scramjet 1 then rewrites the whole file normalized).
-- Themes, looks, banners and bottoms: Scramjet 1's themes and theme files, with a main background and a theme editor in `/settings` ([themes](configuration.md#themes-looks-banners-and-bottoms)). Keys: `keybindings.json` in Scramjet 1's format ([keys](sessions.md#keys)); in the prompt Ctrl+A selects all (Home is start of line), Ctrl+Z undoes and Ctrl+Y redoes, Alt+Y yanks, and suspending has no key (`{"app.suspend": "ctrl+z"}` gives it Ctrl+Z back).
+- Themes, looks, banners and bottoms: Scramjet 1's themes and theme files, with a main background and a theme editor in `/settings` ([themes](configuration.md#themes-looks-banners-and-bottoms)). Keys: `keybindings.json` in Scramjet 1's format ([keys](sessions.md#keys)); in the prompt Ctrl+A selects all (Home is start of line), Ctrl+Z undoes and Ctrl+Y redoes, there is no yank (undo brings deleted text back), and suspending has no key (`{"app.suspend": "ctrl+z"}` gives it Ctrl+Z back).
 - RPC mode is the Agent Client Protocol, `scramjet acp` ([ACP](acp.md)), rather than `--mode rpc`.
 
 ### Command lines

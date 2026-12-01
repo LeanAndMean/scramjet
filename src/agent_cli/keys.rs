@@ -640,7 +640,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn decodes_scramjets_kill_ring_undo_jump_and_scroll_keys() {
+    fn decodes_scramjets_undo_jump_and_scroll_keys() {
         assert_eq!(
             keys(b"\x19\x1by\x1f\x1e\x1d\x1b\x1d\x0c\x1b[1;5H\x1b[1;5F\x1b[7^\x1b[8^"),
             named(&[
@@ -719,6 +719,5 @@ pub(super) mod tests {
         assert!(keys(b"\x1a")[0].is(Binding::Undo));
         assert!(!keys(b"\x1a")[0].is(Binding::Suspend));
         assert!(keys(b"\x19")[0].is(Binding::Redo));
-        assert!(keys(b"\x1by")[0].is(Binding::Yank));
     }
 }

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.459.0 — No yank
+
+### Changed
+
+- Alt+Y no longer puts back deleted text (yank, `tui.editor.yank` and `tui.editor.yankPop`): Ctrl+Z brings back what Ctrl+W, Ctrl+U, Ctrl+K and Alt+D deleted, and Alt+Y is free. A `keybindings.json` that still names them gets the usual note that they are no action.
+
 ## 2.458.1 — An example key that takes none
 
 ### Fixed

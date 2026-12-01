@@ -4942,29 +4942,23 @@ def fullscreen_commands_during_turn(read, until, send, output):
 
 
 def prompt_keys(read, until, send, output):
-    """Scramjet's kill ring, undo, redo and jump to a character in the prompt; Ctrl+L, as /model,
-    keeps the draft; Ctrl+Home and Ctrl+End go to the conversation's start and end."""
+    """Undo, redo and jump to a character in the prompt; Ctrl+L, as /model, keeps the draft;
+    Ctrl+Home and Ctrl+End go to the conversation's start and end."""
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'alpha beta gamma')
     ending(read, output, ['> alpha beta gamma'])
-    # Ctrl+W twice deletes two words, which Alt+Y puts back as one, here at the start.
+    # Ctrl+W twice deletes two words; Ctrl+Z undoes the second and Ctrl+Y redoes it.
     send(b'\x17\x17')
     ending(read, output, ['> alpha'])
-    send(b'\x1b[H\x1by')
-    ending(read, output, ['> beta gammaalpha'])
-    # Ctrl+Z undoes it and Ctrl+Y redoes it, as Ctrl+- and Ctrl+^ do.
     send(b'\x1a')
-    ending(read, output, ['> alpha'])
+    ending(read, output, ['> alpha beta'])
     send(b'\x19')
-    ending(read, output, ['> beta gammaalpha'])
-    # Ctrl+- undoes that; Ctrl+] then p jumps to the p, where X goes in.
-    send(b'\x1f')
     ending(read, output, ['> alpha'])
-    # Ctrl+^ redoes it, and Ctrl+- undoes it again.
-    send(b'\x1e')
-    ending(read, output, ['> beta gammaalpha'])
+    # Ctrl+- and Ctrl+^ do the same; Ctrl+] then p jumps to the p, where X goes in.
     send(b'\x1f')
+    ending(read, output, ['> alpha beta'])
+    send(b'\x1e')
     ending(read, output, ['> alpha'])
     send(b'\x1b[H\x1dpX')
     ending(read, output, ['> alXpha'])
