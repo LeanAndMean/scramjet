@@ -194,6 +194,16 @@ fn main_keys() -> Vec<String> {
     .collect()
 }
 
+/// The next model's key and the model list's, which takes the place of the previous model's:
+/// Ctrl+Shift+P arrives only where the terminal reports keys, and Windows Terminal keeps it.
+fn models() -> Option<String> {
+    let keys: Vec<_> = [B::ModelCycleForward, B::ModelSelect]
+        .into_iter()
+        .filter_map(keymap::key)
+        .collect();
+    (!keys.is_empty()).then(|| keys.join("/"))
+}
+
 /// Scramjet's expanded list of keys, each on its row, and where to find the others.
 fn all_keys() -> Vec<String> {
     let typed = |text: &str| Some(text.to_owned());
@@ -206,11 +216,7 @@ fn all_keys() -> Vec<String> {
         hint(keymap::key(B::Suspend), "to suspend"),
         hint(keymap::key(B::DeleteToLineEnd), "to delete to end"),
         hint(keymap::key(B::ThinkingCycle), "to cycle thinking level"),
-        hint(
-            keymap::keys(&[B::ModelCycleForward, B::ModelCycleBackward]),
-            "to cycle models",
-        ),
-        hint(keymap::key(B::ModelSelect), "to select model"),
+        hint(models(), "to cycle or select models"),
         hint(keymap::key(B::ToolsExpand), "to expand tools"),
         hint(keymap::key(B::ThinkingToggle), "to show or hide thinking"),
         hint(keymap::key(B::External), "for external editor"),

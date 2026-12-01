@@ -1140,7 +1140,7 @@ fn field_key(field: &mut Field, key: &Key) -> Option<Option<Picked>> {
 }
 
 /// What a key does in Scramjet's tree selector: typing searches, Ctrl+D, Ctrl+T, Ctrl+U, Ctrl+L
-/// and Ctrl+A choose a filter and Ctrl+O cycles through them, Ctrl+Left and Ctrl+Right (or Alt)
+/// and Ctrl+A choose a filter and Tab or Ctrl+O cycles through them, Ctrl+Left and Ctrl+Right (or Alt)
 /// fold or jump between branches, Left and Right page, Shift+L asks to label the entry, Shift+S
 /// and Shift+P go back with a summary, Shift+T shows when labels were given, and Escape clears
 /// the query before it cancels.
@@ -2783,14 +2783,14 @@ mod tests {
         let text = |picker: &Picker| plain(picker.lines((80, 24)));
         let keys = "↑↓ move · ←→ page · Ctrl+←→ fold/branch · Enter go back · \
             Shift+S summarize · Shift+P summarize with prompt · Shift+L label · \
-            Ctrl+D/T/U/L/A filters (Ctrl+O cycle) · Shift+T label time · Esc cancel";
+            Ctrl+D/T/U/L/A filters (Tab cycle) · Shift+T label time · Esc cancel";
         assert_eq!(tree_hint(), keys);
         assert_eq!(
             text(&picker),
             [
                 "Session Tree  ↑↓ move · ←→ page · Ctrl+←→ fold/branch · Enter go back",
                 "  Shift+S summarize · Shift+P summarize with prompt · Shift+L label",
-                "  Ctrl+D/T/U/L/A filters (Ctrl+O cycle) · Shift+T label time · Esc cancel",
+                "  Ctrl+D/T/U/L/A filters (Tab cycle) · Shift+T label time · Esc cancel",
                 ">  ",
                 "  ├⊟ • user: add tests",
                 "  │     • [bash: cargo test]",

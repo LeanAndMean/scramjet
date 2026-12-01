@@ -4,6 +4,25 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.460.0 — Keys that work in every terminal
+
+### Added
+
+- The full screen asks the terminal to report keys, as Scramjet 1 does: the kitty protocol where the terminal answers (Windows Terminal), else xterm's modifyOtherKeys. Shift+Enter and Ctrl+Shift+O then arrive in Windows Terminal, and Shift+Enter, Ctrl+Shift with a letter and Alt with a letter in xterm, where Alt+V typed `ö`.
+- Ctrl+S queues a follow-up, in every terminal; Tab does too during a turn when it has nothing to complete, as in Codex. Alt+Enter, which Windows Terminal and xterm keep for their full screen, still does where it arrives.
+- In `/tree`, Tab and Shift+Tab go to the next and previous filter, beside Ctrl+O and Ctrl+Shift+O.
+- Alt+Page Up and Alt+Page Down select a page, where xterm and GNOME Terminal keep Shift+Page Up and Down.
+
+### Changed
+
+- Every action's first key arrives in every terminal measured, and the hints name it: Ctrl+J for a new line unless the terminal said it reports keys (Shift+Enter then), Ctrl+S to queue, Ctrl+P/Ctrl+L for the models, Alt+Shift+Left/Right to select a word in GNOME Terminal, Alt+V to paste an image in Windows Terminal. `/hotkeys` lists every key again, `(none here)` gone, and notes which keys do not arrive here and why.
+- Ctrl+- no longer undoes by default: no terminal measured delivers it. Ctrl+Z, Ctrl+_ and Ctrl+Shift+- still do, and a `keybindings.json` that names Ctrl+- keeps working.
+
+### Fixed
+
+- Ctrl+Backspace deletes a word in xterm, GNOME Terminal and wherever Backspace sends `0x7f`, over ssh too; it deleted only a character outside Windows Terminal.
+- Shift+Space types a space where the terminal reports keys.
+
 ## 2.459.0 — No yank
 
 ### Changed

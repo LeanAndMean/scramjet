@@ -58,14 +58,14 @@ Type what you want done and press Enter:
 The test in tests/parse.rs fails since the last commit. Find out why and fix it.
 ```
 
-The agent reads the code, runs commands and edits files, and each step shows as it happens: a tool call with its output cut to a few lines (Ctrl+O shows it whole), its reasoning (Ctrl+T hides or shows it), then its reply. Type `@` and part of a path to name a file in the prompt; Shift+Enter starts a new line (Ctrl+J in Apple's Terminal, which sends Shift+Enter as Enter). `!git diff` runs a command yourself and gives its output to the agent with your next prompt (`!!` keeps it out).
+The agent reads the code, runs commands and edits files, and each step shows as it happens: a tool call with its output cut to a few lines (Ctrl+O shows it whole), its reasoning (Ctrl+T hides or shows it), then its reply. Type `@` and part of a path to name a file in the prompt; Ctrl+J starts a new line, as does Shift+Enter where the terminal reports keys (Windows Terminal and xterm do; GNOME Terminal and Apple's Terminal send it as Enter). `!git diff` runs a command yourself and gives its output to the agent with your next prompt (`!!` keeps it out).
 
 ## 6. Steer and queue while it works
 
 The prompt stays usable during a turn:
 
 - **Enter** sends what you typed as a steer: the agent sees it before its next request, mid-task (`Also check the Windows path handling`).
-- **Alt+Enter** queues it for when the agent would stop, as the next prompt (`Then update the CHANGELOG`). Windows Terminal and xterm keep Alt+Enter for their full screen: `/hotkeys` gives queuing another key.
+- **Ctrl+S** queues it for when the agent would stop, as the next prompt (`Then update the CHANGELOG`); so does Tab when it has nothing to complete, and Alt+Enter, which Windows Terminal and xterm keep for their full screen.
 - **Escape** interrupts the turn, stopping a command it is running, and puts what it had not taken yet back in the prompt.
 
 Built-in commands such as `/model`, `/usage` and `/context` run at once without stopping the turn.

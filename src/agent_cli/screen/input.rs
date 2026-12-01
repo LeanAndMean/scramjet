@@ -238,6 +238,16 @@ impl App {
             self.enqueue(true);
             return Flow::Go;
         }
+        // As in Codex, Tab during a turn queues a follow-up once it has nothing to complete.
+        if key.is(Binding::Tab) && running && !self.draft.completing() && !self.draft.searching() {
+            let before = self.draft.text().to_owned();
+            self.editor.key(&mut self.draft, key, pending);
+            let completed = self.draft.completing() || self.draft.searching();
+            if !completed && self.draft.text() == before {
+                self.enqueue(true);
+            }
+            return Flow::Go;
+        }
         // `/model`, as typed, but the draft stays.
         if key.is(Binding::ModelSelect) {
             let model = "/model".to_owned();

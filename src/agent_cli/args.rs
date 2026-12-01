@@ -325,17 +325,17 @@ The session fills the terminal's alternate screen: the conversation above a stat
 prompt, and under it the project's directory and Git branch, the session's tokens, how full the
 context is and the model. Page Up/Down and the mouse wheel scroll the
 conversation; Escape goes back to its end.
-In the prompt, Enter or Alt+Enter sends; Shift+Enter, Ctrl-J or a trailing \\ starts a new
-line (Ctrl-J in Apple's Terminal, which sends Shift+Enter as Enter); pasted text is inserted
+In the prompt, Enter or Ctrl+S sends; Ctrl-J, a trailing \\ or, where the terminal reports
+keys (Windows Terminal, xterm), Shift+Enter starts a new line; pasted text is inserted
 without sending. Up/Down recall earlier prompts. Ctrl-G edits the prompt in $VISUAL or $EDITOR;
 its text replaces the prompt when the editor exits with 0.
 `!command` runs a bash command in the project directory without a model turn and adds its output
 to the conversation for the next prompt; `!!command` runs it without adding it.
 The prompt stays while a turn runs: Enter then queues a message for the model's next request,
-Alt+Enter one for when the turn would end (steeringMode and followUpMode: all or one-at-a-time
-at once; Windows Terminal and xterm keep Alt+Enter for full screen: /hotkeys gives it
-another key; on a Mac, Alt with a letter needs the terminal's Option as Meta); Escape
-interrupts the turn and puts them back in the editor, as Alt+Up does.
+Ctrl+S (or Alt+Enter, which Windows Terminal and xterm keep for full screen, or Tab when it has
+nothing to complete) one for when the turn would end (steeringMode and followUpMode: all or
+one-at-a-time at once); Escape interrupts the turn and puts them back in the editor, as Alt+Up
+does.
 Ctrl-C clears the prompt, or on an empty one interrupts a turn; on an empty prompt press it
 twice, or Ctrl-D, or type /exit, to quit. Dragging selects text, a double click a word, a triple
 click the line;
@@ -345,8 +345,8 @@ and pastes its path, for the model to read. Ctrl+O shows tool results whole, or 
 hides reasoning summaries behind a `Thinking...` line, or shows them again. Shift+Tab sets the
 reasoning effort to the next level the model takes. Both are saved in the settings.
 /model, or Ctrl+L, chooses a model. Ctrl+P switches to the next model of --models or
-enabledModels, else of all the providers', Shift+Ctrl+P (in a terminal that reports it) to the
-one before; during a turn, from its next request. /scoped-models lists
+enabledModels, else of all the providers', Shift+Ctrl+P (where the terminal reports keys, but
+for Windows Terminal, which keeps it) to the one before; during a turn, from its next request. /scoped-models lists
 the providers' models, those Ctrl+P takes first in its order: Enter switches one on or off,
 Ctrl+A and Ctrl+X all those shown, Ctrl+P its provider's, Alt+Up/Down moves it, for the session;
 Ctrl+S saves them as enabledModels. /clear [NAME] starts a new session;

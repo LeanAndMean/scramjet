@@ -35,6 +35,10 @@ impl Mode {
     pub(super) fn answer(&self) -> Self {
         Self(imp::answer(&self.0))
     }
+    /// The character the tty erases with, the one Backspace sends; none on Windows.
+    pub(super) fn erase(&self) -> Option<u8> {
+        imp::erase(&self.0)
+    }
 }
 
 /// Whether the agent's job has the terminal; true when the input is not a terminal.
@@ -181,6 +185,10 @@ mod imp {
         }
     }
 
+    pub(super) fn erase(mode: &Mode) -> Option<u8> {
+        Some(mode.special_codes[SpecialCodeIndex::VERASE])
+    }
+
     pub(super) fn raw(mode: &Mode) -> Mode {
         let mut raw = mode.clone();
         raw.make_raw();
@@ -318,6 +326,10 @@ mod imp {
 
     pub(super) fn foreground() -> bool {
         true
+    }
+
+    pub(super) fn erase(_: &Mode) -> Option<u8> {
+        None
     }
 
     /// The keys arrive as the escape sequences a Unix terminal sends, and the output takes them

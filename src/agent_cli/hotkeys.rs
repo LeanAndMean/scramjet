@@ -327,8 +327,8 @@ fn printed(settings: Option<&Path>) -> String {
             }
         }
     }
-    for (who, keys) in keymap::all_kept() {
-        text += &format!("\n{who} keeps {} for itself.\n", keys.join(", "));
+    for note in keymap::all_kept() {
+        text += &format!("\n{note}\n");
     }
     if let Some(settings) = settings {
         let file = shortened(&keymap::path(settings).display().to_string());
@@ -374,9 +374,9 @@ mod tests {
         for line in [
             row(30, "Home", "Start of line"),
             row(34, "Ctrl+A", "Select all"),
-            row(14, "Ctrl+Shift+P", "Cycle to the previous model"),
+            row(18, "Ctrl+Shift+P", "Cycle to the previous model"),
             row(
-                14,
+                18,
                 "Escape Escape",
                 "Open /tree on an empty prompt (doubleEscapeAction)",
             ),

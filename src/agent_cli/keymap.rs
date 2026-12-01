@@ -10,7 +10,10 @@ use serde_json::{Map, Value};
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::{LazyLock, PoisonError, RwLock, RwLockReadGuard},
+    sync::{
+        LazyLock, PoisonError, RwLock, RwLockReadGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub(super) const FILE: &str = "keybindings.json";
@@ -177,10 +180,10 @@ const fn define(
 use Binding as B;
 use Section as S;
 
-/// Terminals send Ctrl+- and Ctrl+Shift+- as Ctrl+_ when they let them through; Windows
-/// Terminal keeps Ctrl+- for its font. Ctrl+Z undoes, as in Windows' editors, so suspending has
-/// no default key.
-const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+-", "ctrl+shift+-"];
+/// Terminals send Ctrl+Shift+- as Ctrl+_ unless they report keys; none measured delivers Ctrl+-
+/// (xterm types `-`, Windows Terminal and VTE zoom), which a keybindings file may still name.
+/// Ctrl+Z undoes, as in Windows' editors, so suspending has no default key.
+const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-"];
 
 /// Every action, in `Binding`'s order. The ids and the default keys are Scramjet's
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
@@ -203,8 +206,8 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::SelectWordRight, "tui.editor.selectWordRight", &["ctrl+shift+right", "alt+shift+right"], S::Selecting, "Select a word right"),
     define(B::SelectLineStart, "tui.editor.selectLineStart", &["shift+home"], S::Selecting, "Select to the start of the line"),
     define(B::SelectLineEnd, "tui.editor.selectLineEnd", &["shift+end"], S::Selecting, "Select to the end of the line"),
-    define(B::SelectPageAbove, "tui.editor.selectPageUp", &["shift+pageUp"], S::Selecting, "Select a page up"),
-    define(B::SelectPageBelow, "tui.editor.selectPageDown", &["shift+pageDown"], S::Selecting, "Select a page down"),
+    define(B::SelectPageAbove, "tui.editor.selectPageUp", &["alt+pageUp", "shift+pageUp"], S::Selecting, "Select a page up"),
+    define(B::SelectPageBelow, "tui.editor.selectPageDown", &["alt+pageDown", "shift+pageDown"], S::Selecting, "Select a page down"),
     define(B::SelectAll, "tui.editor.selectAll", &["ctrl+a"], S::Selecting, "Select all"),
     define(B::JumpForward, "tui.editor.jumpForward", &["ctrl+]"], S::Navigation, "Jump forward to character"),
     define(B::JumpBackward, "tui.editor.jumpBackward", &["ctrl+alt+]"], S::Navigation, "Jump backward to character"),
@@ -222,7 +225,7 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::DeleteToLineEnd, "tui.editor.deleteToLineEnd", &["ctrl+k"], S::Editing, "Delete to end of line"),
     define(B::Undo, "tui.editor.undo", UNDO, S::Editing, "Undo"),
     define(B::Redo, "tui.editor.redo", &["ctrl+y", "ctrl+6", "ctrl+^"], S::Editing, "Redo what undo took back"),
-    define(B::Tab, "tui.input.tab", &["tab"], S::Other, "Path completion / accept autocomplete"),
+    define(B::Tab, "tui.input.tab", &["tab"], S::Other, "Path completion / accept autocomplete / queue in a turn"),
     define(B::Interrupt, "app.interrupt", &["escape"], S::Other, "Cancel autocomplete / interrupt the turn"),
     define(B::Clear, "app.clear", &["ctrl+c"], S::Other, "Clear editor (first) / exit (second)"),
     define(B::Copy, "tui.input.copy", &["ctrl+c"], S::Other, "Copy the text selected"),
@@ -235,7 +238,7 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::ToolsExpand, "app.tools.expand", &["ctrl+o"], S::Other, "Toggle tool output expansion"),
     define(B::ThinkingToggle, "app.thinking.toggle", &["ctrl+t"], S::Other, "Toggle thinking block visibility"),
     define(B::External, "app.editor.external", &["ctrl+g"], S::Other, "Edit message in external editor"),
-    define(B::FollowUp, "app.message.followUp", &["alt+enter"], S::Other, "Queue follow-up message (or send)"),
+    define(B::FollowUp, "app.message.followUp", &["ctrl+s", "alt+enter"], S::Other, "Queue follow-up message (or send)"),
     define(B::Dequeue, "app.message.dequeue", &["alt+up"], S::Other, "Restore queued messages"),
     define(B::PasteImage, "app.clipboard.pasteImage", &["ctrl+v", "alt+v"], S::Other, "Paste image from clipboard"),
     define(B::Quote, "app.message.quote", &["ctrl+q"], S::Other, "Quote the selected text in the prompt"),
@@ -274,8 +277,8 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::TreeFilterUserOnly, "app.tree.filter.userOnly", &["ctrl+u"], S::Tree, "Filter: only your messages"),
     define(B::TreeFilterLabeledOnly, "app.tree.filter.labeledOnly", &["ctrl+l"], S::Tree, "Filter: only labeled entries"),
     define(B::TreeFilterAll, "app.tree.filter.all", &["ctrl+a"], S::Tree, "Filter: all entries"),
-    define(B::TreeFilterCycleForward, "app.tree.filter.cycleForward", &["ctrl+o"], S::Tree, "Next filter"),
-    define(B::TreeFilterCycleBackward, "app.tree.filter.cycleBackward", &["shift+ctrl+o"], S::Tree, "Previous filter"),
+    define(B::TreeFilterCycleForward, "app.tree.filter.cycleForward", &["tab", "ctrl+o"], S::Tree, "Next filter"),
+    define(B::TreeFilterCycleBackward, "app.tree.filter.cycleBackward", &["shift+tab", "shift+ctrl+o"], S::Tree, "Previous filter"),
     define(B::ThemeRoll, "app.theme.roll", &["r"], S::ThemeEditor, "Roll the colors not locked"),
     define(B::ThemeLock, "app.theme.lock", &["l", "space"], S::ThemeEditor, "Lock or unlock the main color"),
     define(B::ThemeHarmonize, "app.theme.harmonize", &["h"], S::ThemeEditor, "Turn the colors a step toward the harmony"),
@@ -291,26 +294,24 @@ const DEFINITIONS: [Definition; 101] = [
 ];
 
 /// A terminal or system that keeps keys for itself by default, so they never reach scramjet-rs as
-/// themselves: hints and `/hotkeys` name an action's other keys there (docs/TERMINALS.md has
-/// each entry's source).
+/// themselves, where an action's other key serves: hints name that one there, and `/hotkeys`
+/// notes why (docs/TERMINALS.md has each entry's source). Every other action's first key
+/// reaches it in every terminal measured.
 pub(super) struct Keeper {
     who: &'static str,
     keys: Vec<Press>,
-    /// Option types characters, as on a Mac by default: Alt with a character never arrives.
-    option: bool,
 }
 
 impl Keeper {
-    fn new(who: &'static str, keys: &[&str], option: bool) -> Self {
+    fn new(who: &'static str, keys: &[&str]) -> Self {
         let keys = (keys.iter())
             .map(|name| parse(name).expect("a key"))
             .collect();
-        Self { who, keys, option }
+        Self { who, keys }
     }
 
     fn keeps(&self, press: Press) -> bool {
         self.keys.contains(&press)
-            || (self.option && press.modifiers & ALT != 0 && matches!(press.code, Code::Char(_)))
     }
 }
 
@@ -320,33 +321,19 @@ fn keepers_in(var: impl Fn(&str) -> String, mac: bool) -> Vec<Keeper> {
     let program = var("TERM_PROGRAM");
     let mut keepers = Vec::new();
     if !var("WT_SESSION").is_empty() {
-        // Its defaults.json (1.25), and Ctrl+V from the settings it writes for new users.
-        let keys = [
-            "ctrl+v",
-            "alt+enter",
-            "ctrl+-",
-            "ctrl+^",
-            "ctrl+shift+p",
-            "alt+shift+left",
-            "alt+shift+right",
-        ];
-        keepers.push(Keeper::new("Windows Terminal", &keys, false));
+        // From the settings it writes for new users: image paste is Alt+V there.
+        keepers.push(Keeper::new("Windows Terminal", &["ctrl+v"]));
     } else if program == "Apple_Terminal" {
-        let keys = ["shift+up", "shift+down", "shift+enter"];
-        keepers.push(Keeper::new("Apple's Terminal", &keys, true));
-    } else if program == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
-        keepers.push(Keeper::new("iTerm2", &[], true));
-    } else if program.is_empty() && !var("XTERM_VERSION").is_empty() {
-        let keys = ["alt+enter", "shift+pageUp", "shift+pageDown"];
-        keepers.push(Keeper::new("xterm", &keys, false));
-    } else if program.is_empty() && !var("VTE_VERSION").is_empty() {
-        let keys = ["shift+pageUp", "shift+pageDown"];
-        keepers.push(Keeper::new("This terminal (VTE)", &keys, false));
+        let keys = ["shift+up", "shift+down"];
+        keepers.push(Keeper::new("Apple's Terminal", &keys));
+    } else if matches!(program.as_str(), "" | "tmux") && !var("VTE_VERSION").is_empty() {
+        let keys = ["ctrl+shift+left", "ctrl+shift+right"];
+        keepers.push(Keeper::new("This terminal (VTE)", &keys));
     }
     if mac {
         // Mission Control's and Spaces' shortcuts.
         let keys = ["ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right"];
-        keepers.push(Keeper::new("macOS", &keys, false));
+        keepers.push(Keeper::new("macOS", &keys));
     }
     keepers
 }
@@ -370,6 +357,37 @@ fn keeper(keepers: &[Keeper], press: Press) -> Option<&'static str> {
         .map(|keeper| keeper.who)
 }
 
+/// The terminal said it reports keys (the kitty protocol or modifyOtherKeys), so that the keys
+/// `needs_reporting` names arrive; true in unit tests, which then see every key.
+static REPORTED: AtomicBool = AtomicBool::new(cfg!(test));
+
+/// The terminal answered the full screen's question about reporting keys.
+pub(super) fn reported() {
+    REPORTED.store(true, Ordering::Relaxed);
+}
+
+/// Whether `press` reaches scramjet-rs only where the terminal reports keys: other terminals send
+/// Shift+Enter and Ctrl+Enter as Enter, Ctrl+Shift with a character as Ctrl and it, and Ctrl
+/// with a character that has no control code of its own as the character (TERMINALS.md).
+fn needs_reporting(press: Press) -> bool {
+    match press.code {
+        Code::Enter => press.modifiers & (SHIFT | CTRL) != 0,
+        Code::Char(c) if press.modifiers & CTRL != 0 => {
+            press.modifiers & SHIFT != 0 || !(c.is_ascii_lowercase() || " []\\^_".contains(c))
+        }
+        _ => false,
+    }
+}
+
+/// Why `press` may not reach scramjet-rs here: kept by one of `keepers`, or arriving only where
+/// the terminal reports keys when it did not say it does (`reported`).
+fn withheld(keepers: &[Keeper], press: Press, reported: bool) -> Option<&'static str> {
+    keeper(keepers, press).or((!reported && needs_reporting(press)).then_some(NOT_REPORTED))
+}
+
+/// Who `withheld` names for a key that needs reporting.
+const NOT_REPORTED: &str = "";
+
 /// The keys of every action, in `DEFINITIONS`' order.
 #[derive(Debug, PartialEq)]
 pub(super) struct Keymap(Vec<Vec<Press>>);
@@ -387,18 +405,23 @@ impl Keymap {
         )
     }
 
+    /// Ctrl+_ also means a Ctrl+- given in a keybindings file: terminals send that as Ctrl+_.
     fn has(&self, binding: Binding, press: Press) -> bool {
-        self.0[binding as usize].contains(&press)
+        let keys = &self.0[binding as usize];
+        keys.contains(&press)
+            || (press == Press::new(Code::Char('_'), CTRL)
+                && keys.contains(&Press::new(Code::Char('-'), CTRL)))
     }
 
     fn of(&self, binding: Binding) -> &[Press] {
         &self.0[binding as usize]
     }
 
-    /// `binding`'s keys that reach scramjet-rs, those none of `keepers` keeps.
-    fn reaching(&self, binding: Binding, keepers: &[Keeper]) -> Vec<Press> {
+    /// `binding`'s keys that reach scramjet-rs: none of `keepers` keeps them, and they need no
+    /// reporting of keys unless `reported`.
+    fn reaching(&self, binding: Binding, keepers: &[Keeper], reported: bool) -> Vec<Press> {
         let keys = self.of(binding).iter().copied();
-        keys.filter(|&press| keeper(keepers, press).is_none())
+        keys.filter(|&press| withheld(keepers, press, reported).is_none())
             .collect()
     }
 
@@ -406,9 +429,9 @@ impl Keymap {
     /// that has any, named together as hints do: `Ctrl+O`; arrows with the same modifiers as
     /// `↑↓` or `Ctrl+←→`, other keys with the same ones as `Ctrl+D/T/U`, else
     /// `Ctrl+O/Ctrl+Shift+O`; `None` when none has a key.
-    fn hinted(&self, bindings: &[Binding], keepers: &[Keeper]) -> Option<String> {
+    fn hinted(&self, bindings: &[Binding], keepers: &[Keeper], reported: bool) -> Option<String> {
         let presses: Vec<Press> = (bindings.iter())
-            .filter_map(|&binding| self.reaching(binding, keepers).first().copied())
+            .filter_map(|&binding| self.reaching(binding, keepers, reported).first().copied())
             .collect();
         let first = *presses.first()?;
         let shared =
@@ -510,40 +533,57 @@ pub(super) fn bound(binding: Binding, press: Press) -> bool {
     current().has(binding, press)
 }
 
+/// Whether the terminal said it reports keys.
+fn reporting() -> bool {
+    REPORTED.load(Ordering::Relaxed)
+}
+
 /// `binding`'s first key as hints name it, `Ctrl+O`; `None` when it has none.
 pub(super) fn key(binding: Binding) -> Option<String> {
-    current().hinted(&[binding], &KEEPERS)
+    current().hinted(&[binding], &KEEPERS, reporting())
 }
 
 /// The first keys of `bindings` named together as hints do: `↑↓`, `Ctrl+D/T/U`.
 pub(super) fn keys(bindings: &[Binding]) -> Option<String> {
-    current().hinted(bindings, &KEEPERS)
+    current().hinted(bindings, &KEEPERS, reporting())
 }
 
 /// What keeps `binding`'s keys from scramjet-rs here, as `/hotkeys` notes it: `Windows Terminal
 /// keeps Ctrl+V for itself.`; `None` when every key reaches it.
 pub(super) fn kept(binding: Binding) -> Option<String> {
     let keymap = current();
-    let notes: Vec<_> = (kept_by(keymap.of(binding).iter().copied(), &KEEPERS).into_iter())
-        .map(|(who, keys)| format!("{who} keeps {} for itself.", keys.join(" and ")))
-        .collect();
+    let kept = kept_by(keymap.of(binding).iter().copied(), &KEEPERS, reporting());
+    let notes: Vec<_> = kept.iter().map(|(who, keys)| note(who, keys)).collect();
     (!notes.is_empty()).then(|| notes.join(" "))
 }
 
-/// The keys of any action that the terminal or system keeps here, by who keeps them: what
-/// `/hotkeys` leaves out.
-pub(super) fn all_kept() -> Vec<(&'static str, Vec<String>)> {
-    kept_by(current().0.iter().flatten().copied(), &KEEPERS)
+/// The notes on the keys of every action that do not reach scramjet-rs here.
+pub(super) fn all_kept() -> Vec<String> {
+    let kept = kept_by(current().0.iter().flatten().copied(), &KEEPERS, reporting());
+    kept.iter().map(|(who, keys)| note(who, keys)).collect()
 }
 
-/// Those of `presses` that `keepers` keep, named once each, by who keeps them.
+/// Why `keys` do not reach scramjet-rs: `who` keeps them, or they need reporting.
+fn note(who: &str, keys: &[String]) -> String {
+    match who {
+        NOT_REPORTED => format!(
+            "{} arrive{} only where the terminal reports keys, which this one has not said.",
+            keys.join(", "),
+            if keys.len() == 1 { "s" } else { "" }
+        ),
+        who => format!("{who} keeps {} for itself.", keys.join(", ")),
+    }
+}
+
+/// Those of `presses` that `withheld` names, named once each, by who keeps them.
 fn kept_by(
     presses: impl Iterator<Item = Press>,
     keepers: &[Keeper],
+    reported: bool,
 ) -> Vec<(&'static str, Vec<String>)> {
     let mut kept: Vec<(&'static str, Vec<String>)> = Vec::new();
     for press in presses {
-        let Some(who) = keeper(keepers, press) else {
+        let Some(who) = withheld(keepers, press, reported) else {
             continue;
         };
         let key = shown(press);
@@ -877,14 +917,8 @@ pub(super) fn listing() -> Vec<(&'static str, Vec<Shortcut>)> {
             let rows: Vec<_> = (DEFINITIONS.iter())
                 .filter(|definition| definition.section == section)
                 .flat_map(|definition| {
-                    let binding = definition.binding;
-                    let reaching = keymap.reaching(binding, &KEEPERS);
-                    let keys = match reaching.is_empty() && !keymap.of(binding).is_empty() {
-                        true => "(none here)".to_owned(),
-                        false => shown_keys(&reaching),
-                    };
                     let row = Shortcut {
-                        keys,
+                        keys: shown_keys(keymap.of(definition.binding)),
                         what: definition.description,
                         binding: Some(definition.binding),
                     };
@@ -1089,7 +1123,7 @@ mod tests {
     #[test]
     fn hints_name_each_actions_first_key_and_keys_alike_together() {
         let keymap = Keymap::defaults();
-        let hinted = |keymap: &Keymap, bindings: &[Binding]| keymap.hinted(bindings, &[]);
+        let hinted = |keymap: &Keymap, bindings: &[Binding]| keymap.hinted(bindings, &[], true);
         let filters = [
             B::TreeFilterDefault,
             B::TreeFilterNoTools,
@@ -1101,7 +1135,7 @@ mod tests {
             (&filters, "Ctrl+D/T/U"),
             (
                 &[B::TreeFilterCycleForward, B::TreeFilterCycleBackward],
-                "Ctrl+O/Ctrl+Shift+O",
+                "Tab/Shift+Tab",
             ),
             (&[B::SelectConfirm, B::SelectCancel], "Enter/Esc"),
             (&[B::PageDown], "PgDn"),
@@ -1125,7 +1159,7 @@ mod tests {
     }
 
     #[test]
-    fn hints_name_the_keys_the_terminal_lets_through() {
+    fn hints_name_the_keys_that_reach_scramjet_in_each_terminal() {
         let keepers = |variables: &[(&str, &str)], mac: bool| {
             let var = |name: &str| {
                 let found = variables.iter().find(|(n, _)| *n == name);
@@ -1134,61 +1168,100 @@ mod tests {
             keepers_in(var, mac)
         };
         let keymap = Keymap::defaults();
-        let windows = keepers(&[("WT_SESSION", "5f1c")], false);
-        let hinted = |bindings: &[Binding], keepers: &[Keeper]| keymap.hinted(bindings, keepers);
-        assert_eq!(hinted(&[B::PasteImage], &[]).as_deref(), Some("Ctrl+V"));
-        assert_eq!(hinted(&[B::PasteImage], &windows).as_deref(), Some("Alt+V"));
-        // Alt+Enter is all follow-ups have: no key is named for them there.
-        assert_eq!(hinted(&[B::FollowUp], &windows), None);
-        let models = [B::ModelCycleForward, B::ModelCycleBackward];
-        assert_eq!(hinted(&models, &windows).as_deref(), Some("Ctrl+P"));
+        let hinted = |bindings: &[Binding], keepers: &[Keeper], reported: bool| {
+            keymap.hinted(bindings, keepers, reported)
+        };
+        // Every action's first key reaches every terminal measured, without reporting too, but
+        // for the keys that serve only with it.
+        for keepers in [
+            &keepers(&[], false),
+            &keepers(&[("XTERM_VERSION", "XTerm(390)")], false),
+        ] {
+            let cases: [(&[Binding], &str); 7] = [
+                (&[B::FollowUp], "Ctrl+S"),
+                (&[B::NewLine], "Ctrl+J"),
+                (&[B::ModelCycleBackward], ""),
+                (
+                    &[B::TreeFilterCycleForward, B::TreeFilterCycleBackward],
+                    "Tab/Shift+Tab",
+                ),
+                (&[B::SelectPageAbove, B::SelectPageBelow], "Alt+PgUp/PgDn"),
+                (&[B::Undo], "Ctrl+Z"),
+                (&[B::PasteImage], "Ctrl+V"),
+            ];
+            for (bindings, hint) in cases {
+                let shown = hinted(bindings, keepers, false).unwrap_or_default();
+                assert_eq!(shown, hint, "{bindings:?}");
+            }
+        }
         assert_eq!(
-            kept_by(keymap.of(B::PasteImage).iter().copied(), &windows),
+            hinted(&[B::NewLine], &[], true).as_deref(),
+            Some("Shift+Enter")
+        );
+        assert_eq!(
+            hinted(&[B::ModelCycleBackward], &[], true).as_deref(),
+            Some("Ctrl+Shift+P")
+        );
+        let windows = keepers(&[("WT_SESSION", "5f1c")], false);
+        assert_eq!(
+            hinted(&[B::PasteImage], &windows, true).as_deref(),
+            Some("Alt+V")
+        );
+        assert_eq!(
+            hinted(&[B::FollowUp], &windows, true).as_deref(),
+            Some("Ctrl+S")
+        );
+        assert_eq!(
+            kept_by(keymap.of(B::PasteImage).iter().copied(), &windows, true),
             [("Windows Terminal", vec!["Ctrl+V".to_owned()])]
         );
-        assert_eq!(kept_by(keymap.of(B::Undo).iter().copied(), &[]), []);
-        // Every terminal keeps something of ours; Ctrl+V reaches all but Windows Terminal.
+        assert_eq!(
+            kept_by(keymap.of(B::NewLine).iter().copied(), &[], false),
+            [(NOT_REPORTED, vec!["Shift+Enter".to_owned()])]
+        );
+        // Ctrl+_ and Ctrl+Z serve everywhere; Ctrl+Shift+- arrives as Ctrl+_ without reporting.
+        assert_eq!(
+            kept_by(keymap.of(B::Undo).iter().copied(), &[], false),
+            [(NOT_REPORTED, vec!["Ctrl+Shift+-".to_owned()])]
+        );
+        let vte = keepers(&[("VTE_VERSION", "7600")], false);
+        let words = [B::SelectWordLeft, B::SelectWordRight];
+        assert_eq!(hinted(&words, &[], false).as_deref(), Some("Ctrl+Shift+←→"));
+        assert_eq!(hinted(&words, &vte, false).as_deref(), Some("Shift+Alt+←→"));
         let apple = keepers(&[("TERM_PROGRAM", "Apple_Terminal")], true);
-        let cases: [(&[Keeper], Binding, Option<&str>); 8] = [
-            (&apple, B::PasteImage, Some("Ctrl+V")),
-            (&apple, B::NewLine, Some("Ctrl+J")),
-            (&apple, B::SelectLineUp, None),
-            (&apple, B::CursorWordLeft, Some("Alt+Left")),
-            (&apple, B::TreeFoldOrUp, Some("Alt+Left")),
-            (
-                &keepers(&[("XTERM_VERSION", "XTerm(390)")], false),
-                B::FollowUp,
-                None,
-            ),
-            (
-                &keepers(&[("VTE_VERSION", "7600")], false),
-                B::SelectPageAbove,
-                None,
-            ),
-            (
-                &keepers(&[("LC_TERMINAL", "iTerm2")], false),
-                B::PasteImage,
-                Some("Ctrl+V"),
-            ),
+        let cases: [(Binding, Option<&str>); 4] = [
+            (B::PasteImage, Some("Ctrl+V")),
+            (B::SelectLineUp, None),
+            (B::CursorWordLeft, Some("Alt+Left")),
+            (B::TreeFoldOrUp, Some("Alt+Left")),
         ];
-        for (keepers, binding, hint) in cases {
-            assert_eq!(hinted(&[binding], keepers).as_deref(), hint, "{binding:?}");
+        for (binding, hint) in cases {
+            assert_eq!(
+                hinted(&[binding], &apple, false).as_deref(),
+                hint,
+                "{binding:?}"
+            );
         }
-        // Another terminal started from xterm sets its own TERM_PROGRAM, and keeps other keys.
+        // Another terminal started from GNOME Terminal sets its own TERM_PROGRAM.
         let inner = keepers(
-            &[("XTERM_VERSION", "XTerm(390)"), ("TERM_PROGRAM", "vscode")],
+            &[("VTE_VERSION", "7600"), ("TERM_PROGRAM", "vscode")],
             false,
         );
         assert!(inner.is_empty());
-        let mac = keepers(&[], true);
         assert_eq!(
-            hinted(&[B::TreeFoldOrUp], &mac).as_deref(),
-            Some("Alt+Left")
+            keepers(&[("VTE_VERSION", "7600"), ("TERM_PROGRAM", "tmux")], false).len(),
+            1
         );
-        assert_eq!(
-            hinted(&[B::CursorWordLeft], &mac).as_deref(),
-            Some("Alt+Left")
-        );
+    }
+
+    #[test]
+    fn ctrl_underscore_means_a_ctrl_minus_from_the_file() {
+        let (keymap, _) = Keymap::read(r#"{"tui.editor.undo": "ctrl+-"}"#);
+        let underscore = Press::new(Code::Char('_'), CTRL);
+        assert!(keymap.has(B::Undo, underscore));
+        assert!(keymap.has(B::Undo, Press::new(Code::Char('-'), CTRL)));
+        assert!(!Keymap::defaults().has(B::Undo, Press::new(Code::Char('-'), CTRL)));
+        assert!(Keymap::defaults().has(B::Undo, underscore));
     }
 
     #[test]

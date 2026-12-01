@@ -40,7 +40,7 @@ Subagents' commands, and the agent's own under `/sandbox` or `-s`, run under Bub
 
 ## A key does nothing, or does something else
 
-The terminal may keep the key for itself: Windows Terminal's defaults keep Alt+Enter (Scramjet's queue), Ctrl+V (image paste: Alt+V reaches Scramjet), Ctrl+- (undo: Ctrl+Shift+- reaches Scramjet) and a few more; Apple's Terminal sends Shift+Enter as Enter (Ctrl+J starts a new line) and, as iTerm2 does, types a character for Option with a letter unless its "Use Option as Meta key" is on. [TERMINALS.md](../TERMINALS.md) lists what each terminal keeps. In the terminals it knows, Scramjet's hints name only keys that reach it, and `/hotkeys` lists what the terminal keeps at its end; it shows every key and gives an action another one ([sessions and keys](sessions.md)).
+The terminal may keep the key for itself, or send it as another: Windows Terminal keeps Alt+Enter and Ctrl+Shift+P, and Ctrl+V for its paste (Alt+V pastes an image there); GNOME Terminal and Apple's Terminal send Shift+Enter as Enter. Every action's first key reaches Scramjet in each terminal measured, and the hints name it: Ctrl+S queues, Ctrl+J starts a new line (Shift+Enter too where the terminal reports keys, which Scramjet asks for on its full screen), Ctrl+L chooses the model. On a Mac, Option with a letter types a character unless the terminal's "Use Option as Meta key" is on. `/hotkeys` shows every key, says which one does not reach Scramjet here and why, and gives an action another one ([sessions and keys](sessions.md)); [TERMINALS.md](../TERMINALS.md) lists what each terminal does.
 
 ## Copying and pasting
 

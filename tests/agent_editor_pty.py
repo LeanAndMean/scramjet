@@ -485,6 +485,8 @@ def run(arguments, script, endpoint=closed, status=0, variables={}, columns=60, 
     # Never shown (`-p`), or left after it was.
     assert output.rfind(b'\x1b[?1049l') >= output.rfind(b'\x1b[?1049h'), 'alternate screen left on'
     assert output.rfind(b'\x1b[?1002l') >= output.rfind(b'\x1b[?1002h'), 'mouse reports left on'
+    assert output.rfind(b'\x1b[<u') >= output.rfind(b'\x1b[>1u'), 'kitty key reporting left on'
+    assert output.rfind(b'\x1b[>4;0m') >= output.rfind(b'\x1b[>4;2m'), 'modifyOtherKeys left on'
     os.close(master)
     os.close(slave)
     return output
@@ -608,10 +610,10 @@ class Screen:
             bytes(output[start:] if start >= 0 else b''), final=False)
         # Nor a sequence: one cut short would draw its parameters as text.
         escape = text.rfind('\x1b')
-        if escape >= 0 and not re.match(r'\x1b\[[?0-9;:]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[^[\]]',
+        if escape >= 0 and not re.match(r'\x1b\[[<=>?0-9;:]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[^[\]]',
                                         text[escape:]):
             text = text[:escape]
-        for match in re.finditer(r'\x1b\[([?0-9;:]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.|([\r\n])|'
+        for match in re.finditer(r'\x1b\[([<=>?0-9;:]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.|([\r\n])|'
                                  r'([^\x1b\r\n])', text):
             parameters, final, control, character = match.groups()
             if final == 'H':
@@ -843,6 +845,38 @@ def suspend_without_job_control(read, until, send, output):
     send(b'\x03\x04')
 
 
+def kitty_reporting(read, until, send, output):
+    # Asked on the alternate screen; an answer pushes the disambiguation flags, and Shift+Enter
+    # as the kitty protocol reports it is a new line.
+    mark = until(b'\x1b[?u\x1b[?4m', until(b'\x1b[?1049h'))
+    shown, on_screen = full_screen()(read, output)
+    on_screen('\u2500' * 20)
+    send(b'\x1b[?0u')
+    mark = until(b'\x1b[>1u', mark)
+    send(b'one\x1b[13;2utwo')
+    ending(read, output, ['> one', '  two'])
+    read(.3)
+    assert b'\x1b[>4;2m' not in output, 'modifyOtherKeys set beside the kitty protocol'
+    # Ctrl+C and Ctrl+D as it reports them: the prompt cleared, then the exit.
+    send(b'\x1b[99;5u')
+    ending(read, output, EMPTY)
+    send(b'\x1b[100;5u')
+    left = until(b'\x1b[?1049l', mark)
+    assert output.rfind(b'\x1b[<u', 0, left) > output.rfind(b'\x1b[>1u', 0, left), 'popped before leaving'
+
+
+def unanswered_reporting(read, until, send, output):
+    # No answer: modifyOtherKeys after 150 ms, as Scramjet 1 sets it, and its Shift+Enter.
+    mark = until(b'\x1b[>4;2m', until(b'\x1b[?u\x1b[?4m'))
+    shown, on_screen = full_screen()(read, output)
+    on_screen('\u2500' * 20)
+    send(b'one\x1b[27;2;13~two')
+    ending(read, output, ['> one', '  two'])
+    send(b'\x03\x04')
+    left = until(b'\x1b[?1049l', mark)
+    assert output.rfind(b'\x1b[>4;0m', 0, left) > mark, 'modifyOtherKeys reset before leaving'
+
+
 def cancel_retry(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
@@ -992,6 +1026,8 @@ suspending = config_home('suspending')
 with open(os.path.join(suspending, 'scramjet', 'keybindings.json'), 'w') as file:
     json.dump({'app.suspend': 'ctrl+z'}, file)
 run([], suspend_without_job_control, hanging, variables={'XDG_CONFIG_HOME': suspending})
+run([], kitty_reporting)
+run([], unanswered_reporting)
 run([], cancel_retry)
 run([], escape_cancels_command)
 run(['--ask'], escape_after_approval, approved)
@@ -1177,7 +1213,7 @@ def remapped_keys(read, until, send, output):
     send(b'/hotkeys\r')
     on_screen('Keyboard shortcuts  \u2191\u2193 move \u00b7 F6 change \u00b7 Esc close')
     send(b'queue follow')
-    rows = on_screen('app.message.followUp, by default Alt+Enter')
+    rows = on_screen('app.message.followUp, by default Ctrl+S / Alt+Enter')
     assert any(re.fullmatch('\u203a +Ctrl\\+Q +Queue follow-up message \\(or send\\)', row) for row in rows), rows
     send(b'\x7f' * 12 + b'thinking block')
     rows = on_screen('app.thinking.toggle, by default Ctrl+T')
@@ -1351,6 +1387,7 @@ def suspend_in_shell(read, until, send, output):
     stopped = until(b'Stopped', mark)
     assert output.rfind(b'\x1b[?2004l', 0, stopped) > output.rfind(b'\x1b[?2004h', 0, stopped), 'bracketed paste left on'
     assert output.rfind(b'\x1b[?1002l', 0, stopped) > output.rfind(b'\x1b[?1002h', 0, stopped), 'mouse reports left on'
+    assert output.rfind(b'\x1b[>4;0m', 0, stopped) > output.rfind(b'\x1b[>4;2m', 0, stopped), 'modifyOtherKeys left on'
     send(SAME_MODE)
     mark = until(b'restored-42', stopped)
     send(b'fg\r')
@@ -1389,14 +1426,14 @@ def changed_keys(read, until, send, output):
     send(b'/hotkeys\r')
     on_screen('Keyboard shortcuts  \u2191\u2193 move')
     send(b'queue follow')
-    on_screen('app.message.followUp, by default Alt+Enter')
+    on_screen('app.message.followUp, by default Ctrl+S / Alt+Enter')
     send(b'\r')
-    rows = on_screen('Queue follow-up message (or send): Alt+Enter  \u2191\u2193 move \u00b7 Enter choose \u00b7 Esc back')
-    assert rows[-5:] == ['\u203a Press a new key', '  Press another key', '  Remove Alt+Enter', '',
-                         '  In place of Alt+Enter.'], rows
+    rows = on_screen('Queue follow-up message (or send): Ctrl+S / Alt+Enter  \u2191\u2193 move \u00b7 Enter choose\n  Esc back')
+    assert rows[-6:] == ['\u203a Press a new key', '  Press another key', '  Remove Ctrl+S', '  Remove Alt+Enter',
+                         '', '  In place of Ctrl+S / Alt+Enter.'], rows
     send(b'\r')
     on_screen('Press the new key  Esc cancels')
-    on_screen('For Queue follow-up message (or send), now Alt+Enter.')
+    on_screen('For Queue follow-up message (or send), now Ctrl+S / Alt+Enter.')
     # A key the editor uses is taken there; another is asked for.
     send(b'\x0b')
     rows = on_screen('Ctrl+K is taken')
@@ -1407,7 +1444,7 @@ def changed_keys(read, until, send, output):
     send(b'\x0f')
     rows = on_screen('Ctrl+O is taken')
     send(b'\x1b')
-    on_screen('Queue follow-up message (or send): Alt+Enter')
+    on_screen('Queue follow-up message (or send): Ctrl+S / Alt+Enter')
     send(b'\r')
     on_screen('Press the new key  Esc cancels')
     # Ctrl+Q quotes a selection by default; given to the follow-up, it is the follow-up's alone.
@@ -1433,7 +1470,7 @@ def changed_keys(read, until, send, output):
     send(b'/hotkeys\r')
     on_screen('Keyboard shortcuts  \u2191\u2193 move')
     send(b'queue follow')
-    on_screen('app.message.followUp, by default Alt+Enter')
+    on_screen('app.message.followUp, by default Ctrl+S / Alt+Enter')
     # Keys typed at once each reach the list or the wait for a key the one before them leaves.
     send(b'\r\x1b[B\r')
     on_screen('Press another key  Esc cancels')
@@ -1443,9 +1480,9 @@ def changed_keys(read, until, send, output):
                for row in rows), rows
     assert json.load(open(keys_file)) == {'app.message.followUp': ['ctrl+q', 'f4']}
     send(b'\r')
-    rows = on_screen('Restore the default: Alt+Enter')
+    rows = on_screen('Restore the default: Ctrl+S / Alt+Enter')
     assert rows[-6:-2] == ['  Press another key', '  Remove Ctrl+Q', '  Remove F4',
-                           '  Restore the default: Alt+Enter'], rows
+                           '  Restore the default: Ctrl+S / Alt+Enter'], rows
     send(b'\x1b[B' * 4 + b'\r')
     rows = on_screen('Keyboard shortcuts  Saved in ')
     assert json.load(open(keys_file)) == {}

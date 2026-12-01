@@ -4,7 +4,7 @@
 use super::completion::{Completion, Completions, Kind, Lookup};
 use super::file_search;
 use super::keymap::{self, Binding};
-use super::keys::Key;
+use super::keys::{Code, Key};
 use super::text::{FROM, JOINED, SPACE, UNTIL};
 use super::{console, selection, spelling, style};
 use std::{
@@ -703,10 +703,11 @@ impl Editor {
         let redoing = key.is(Binding::Redo);
         let tab = key.is(Binding::Tab);
         // At the prompt the follow-up key sends between turns, as Scramjet's; a dialog's text has
-        // no queue, and it is a new line there.
+        // no queue, and one with Enter is a new line there.
         let follow_up = key.is(Binding::FollowUp);
+        let enter = key.press().is_some_and(|press| press.code == Code::Enter);
         let submit = key.is(Binding::Submit) || (follow_up && !self.dialog);
-        let new_line = key.is(Binding::NewLine) || (follow_up && self.dialog);
+        let new_line = key.is(Binding::NewLine) || (follow_up && enter && self.dialog);
         let jump_key = match (key.is(Binding::JumpForward), key.is(Binding::JumpBackward)) {
             (true, _) => Some(true),
             (_, true) => Some(false),

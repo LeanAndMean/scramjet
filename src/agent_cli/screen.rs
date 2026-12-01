@@ -16,7 +16,7 @@ use super::drive::Messages;
 use super::editor::{Draft, Editor, Note, RESIZE_CHECK};
 use super::footer::{self, Footer};
 use super::keymap::{self, Binding};
-use super::keys::{self, Key, Press, RawMode, read_key};
+use super::keys::{self, Key, Press, RawMode, Reporting, read_key};
 use super::record::{self, Event};
 use super::report::ReportView;
 use super::select::{Act, Picker, Routed, Spot, Toggle};
@@ -464,7 +464,7 @@ impl App {
         // Dropped before `raw`, which gives the terminal its mode back.
         let mut screen = Screen::enter();
         let mut source = Source::new(woken);
-        let windows_terminal = keys::windows_terminal();
+        let ctrl_backspace = keys::ctrl_backspace_is_08();
         let mut closed = false;
         loop {
             loop {
@@ -555,6 +555,9 @@ impl App {
             if let Some(due) = self.draft_due() {
                 wait = wait.min(due);
             }
+            if let Some(due) = screen.due() {
+                wait = wait.min(due);
+            }
             if self.copying.is_some() || self.pasting.is_some() {
                 wait = wait.min(FRAME);
             }
@@ -577,7 +580,7 @@ impl App {
                 std::thread::sleep(wait);
                 continue;
             }
-            let key = match read_key(&mut source, Some(wait), windows_terminal) {
+            let key = match read_key(&mut source, Some(wait), ctrl_backspace) {
                 Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                     closed = true;
                     self.exit();
@@ -585,6 +588,11 @@ impl App {
                 }
                 result => result?,
             };
+            if let Key::Reports(reporting) = key {
+                screen.reported(reporting)?;
+                continue;
+            }
+            screen.unanswered()?;
             let flow = self.key(key, source.pending());
             if !matches!(flow, Flow::Go) {
                 // The button's release goes to whatever has the terminal meanwhile.
@@ -1216,11 +1224,27 @@ fn restored(count: usize) -> String {
 
 /// The alternate screen, lines cut at the edge rather than wrapped, and the mouse's buttons,
 /// drags and wheel reported (SGR), until dropped, the title it gave the terminal then cleared, as
-/// Codex and Claude Code clear theirs.
-struct Screen;
+/// Codex and Claude Code clear theirs. On it keys are reported as Scramjet 1 asks: the kitty
+/// protocol's disambiguation (flags 1, no release events) where the terminal answers its
+/// question, else xterm's modifyOtherKeys 2 once the answer is `REPORTING_WAIT` late.
+struct Screen {
+    /// When the terminal was asked which reporting it has, until settled.
+    asked: Option<Instant>,
+}
 
 /// Set while a `Screen` is shown, from before it is entered until after it is left.
 static SHOWN: AtomicBool = AtomicBool::new(false);
+/// The kitty protocol's flags pushed, or modifyOtherKeys set, while the screen is shown.
+static KITTY: AtomicBool = AtomicBool::new(false);
+static MODIFY: AtomicBool = AtomicBool::new(false);
+/// Scramjet 1's wait for the kitty protocol's answer.
+const REPORTING_WAIT: Duration = Duration::from_millis(150);
+/// The questions: the kitty protocol's flags, and modifyOtherKeys' value (XTQMODKEYS).
+const REPORTING_QUESTIONS: &str = "\x1b[?u\x1b[?4m";
+const KITTY_PUSH: &str = "\x1b[>1u";
+const KITTY_POP: &str = "\x1b[<u";
+const MODIFY_ON: &str = "\x1b[>4;2m";
+const MODIFY_OFF: &str = "\x1b[>4;0m";
 const LEAVE: &str = "\x1b[?1002l\x1b[?1006l\x1b[?7h\x1b[?25h\x1b[?1049l\x1b]0;\x07";
 /// OSC 9;4's indeterminate progress and its end, Scramjet's sequences; Windows Terminal, among
 /// others, shows them in the tab and the taskbar.
@@ -1239,15 +1263,72 @@ fn progress_cleared() -> &'static str {
     }
 }
 
+/// What turns off the reporting asked for, before the screen is left: the terminal's own
+/// screen keeps its flags.
+fn reporting_ended() -> String {
+    let mut ended = String::new();
+    if KITTY.swap(false, Ordering::SeqCst) {
+        ended += KITTY_POP;
+    }
+    if MODIFY.swap(false, Ordering::SeqCst) {
+        ended += MODIFY_OFF;
+    }
+    ended
+}
+
 impl Screen {
-    /// Shown, and the terminal asked for its background, which may have changed meanwhile.
+    /// Shown, and the terminal asked for its background, which may have changed meanwhile, and
+    /// which reporting of keys it has.
     fn enter() -> Self {
         SHOWN.store(true, Ordering::SeqCst);
         let _ = to_terminal(&format!(
-            "\x1b[?1049h\x1b[?7l\x1b[?1002h\x1b[?1006h\x1b[2J{}",
+            "\x1b[?1049h\x1b[?7l\x1b[?1002h\x1b[?1006h\x1b[2J{}{REPORTING_QUESTIONS}",
             background::BACKGROUND_QUESTION
         ));
-        Self
+        Self {
+            asked: Some(Instant::now()),
+        }
+    }
+
+    /// The terminal answered that it has `reporting`: the kitty protocol is pushed, also over
+    /// modifyOtherKeys set for a late answer; modifyOtherKeys is set at once without it.
+    fn reported(&mut self, reporting: Reporting) -> io::Result<()> {
+        keymap::reported();
+        match reporting {
+            Reporting::Kitty if !KITTY.swap(true, Ordering::SeqCst) => {
+                self.asked = None;
+                let off = match MODIFY.swap(false, Ordering::SeqCst) {
+                    true => MODIFY_OFF,
+                    false => "",
+                };
+                to_terminal(&format!("{off}{KITTY_PUSH}"))
+            }
+            Reporting::ModifyOtherKeys
+                if !KITTY.load(Ordering::SeqCst) && !MODIFY.swap(true, Ordering::SeqCst) =>
+            {
+                self.asked = None;
+                to_terminal(MODIFY_ON)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// How long until modifyOtherKeys is set without an answer; `None` once settled.
+    fn due(&self) -> Option<Duration> {
+        (self.asked).map(|asked| REPORTING_WAIT.saturating_sub(asked.elapsed()))
+    }
+
+    /// Sets modifyOtherKeys once the wait is over, as Scramjet 1 does for terminals that
+    /// report keys without answering (tmux with `extended-keys`).
+    fn unanswered(&mut self) -> io::Result<()> {
+        if self.due() != Some(Duration::ZERO) {
+            return Ok(());
+        }
+        self.asked = None;
+        match KITTY.load(Ordering::SeqCst) || MODIFY.swap(true, Ordering::SeqCst) {
+            true => Ok(()),
+            false => to_terminal(MODIFY_ON),
+        }
     }
 }
 
@@ -1255,7 +1336,8 @@ impl Drop for Screen {
     fn drop(&mut self) {
         // Not `eprint!`, which panics once the terminal has hung up, and a panic here during
         // another's unwinding aborts the process before the exit has stopped its commands.
-        let _ = to_terminal(&format!("{}{LEAVE}", progress_cleared()));
+        let ended = reporting_ended();
+        let _ = to_terminal(&format!("{ended}{}{LEAVE}", progress_cleared()));
         SHOWN.store(false, Ordering::SeqCst);
     }
 }
@@ -1318,8 +1400,10 @@ fn report_shown(view: &ReportView) -> Transcript {
 /// dropping it: the end of a frame being drawn, bracketed paste off, as `RawMode` turns it off,
 /// and the screen left. Read it holding stderr's lock, so that no frame follows it.
 pub(super) fn leave_on_exit() -> Option<String> {
-    (SHOWN.load(Ordering::SeqCst))
-        .then(|| format!("\x1b[?2026l\x1b[?2004l{}{LEAVE}", progress_cleared()))
+    (SHOWN.load(Ordering::SeqCst)).then(|| {
+        let ended = reporting_ended();
+        format!("\x1b[?2026l\x1b[?2004l{ended}{}{LEAVE}", progress_cleared())
+    })
 }
 
 #[cfg(test)]
@@ -1327,6 +1411,7 @@ mod tests {
     use super::*;
     use crate::agent_cli::keys::Mouse;
     use crate::agent_cli::keys::tests::keys;
+    use crate::agent_cli::settings::Delivery;
 
     fn app() -> (App, mpsc::Receiver<Input>) {
         let (inputs, from) = mpsc::channel();
@@ -1383,6 +1468,32 @@ mod tests {
         assert_eq!(prompts(&from), ["one"]);
         // Its turn takes the other.
         assert_eq!(app.queue().messages.take(), ["two"]);
+    }
+
+    #[test]
+    fn during_a_turn_ctrl_s_and_a_tab_that_completes_nothing_queue_a_follow_up() {
+        let (mut app, _from) = app();
+        app.editor = Editor::new(
+            Vec::new(),
+            Arc::default(),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+            Completions::default(),
+            Vec::new(),
+            false,
+        );
+        app.message(ToScreen::Turn(EffortCycle::default()));
+        typed(&mut app, b"one\x13two\t\t");
+        // A path is completed first; the next Tab queues it.
+        typed(&mut app, b"see Cargo.to\t");
+        assert_eq!(app.draft.text(), "see Cargo.toml");
+        typed(&mut app, b"\t");
+        let follow_ups = app.queue().messages.follow_up(Delivery::All);
+        assert_eq!(follow_ups, ["one", "two", "see Cargo.toml"]);
+        // Between turns Tab sends nothing.
+        app.message(ToScreen::Ended { finished: true });
+        typed(&mut app, b"three\t");
+        assert_eq!(app.draft.text(), "three");
+        assert!(app.queue().messages.is_empty());
     }
 
     #[test]

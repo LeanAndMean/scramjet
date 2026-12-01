@@ -24,6 +24,8 @@ pub(super) enum Key {
     Mouse(Mouse),
     /// One of the terminal's colors, as it answered the screen's question about it.
     Answer(background::Asked, Rgb),
+    /// The terminal answered a question about reporting keys: it can report them.
+    Reports(Reporting),
     Idle,
     Ignored,
 }
@@ -53,6 +55,15 @@ impl Key {
         self.press()
             .is_some_and(|press| keymap::bound(binding, press))
     }
+}
+
+/// A way of reporting keys that the terminal says it has, answering the screen's question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reporting {
+    /// The kitty keyboard protocol, answering `CSI ? u` with `CSI ? flags u`.
+    Kitty,
+    /// xterm's modifyOtherKeys, answering `CSI ? 4 m` with `CSI > 4 ; value m`.
+    ModifyOtherKeys,
 }
 
 /// A key on the keyboard.
@@ -112,27 +123,28 @@ pub(super) trait ByteSource {
     fn byte(&mut self, wait: Option<Duration>) -> io::Result<Option<u8>>;
 }
 
-/// Whether a lone `0x08` is Ctrl+Backspace, which other terminals send for Backspace: in Windows
-/// Terminal, and in Windows' own consoles, which send Backspace as `0x7f` (conhost and Windows
-/// Terminal 1.24's OpenConsole, 2026-11-09) and leave `WT_SESSION` unset when Windows Terminal
-/// takes over a console started elsewhere. Not over ssh, where the terminal is another's.
-pub(super) fn windows_terminal() -> bool {
-    (cfg!(windows) || std::env::var_os("WT_SESSION").is_some_and(|value| !value.is_empty()))
-        && !clipboard::remote()
+/// Whether a lone `0x08` is Ctrl+Backspace: where Backspace sends `0x7f`, the tty's erase
+/// character, as in every terminal measured (TERMINALS.md, 2026-12-01), which send `0x08` for
+/// Ctrl+Backspace; and in Windows' own consoles, which send Backspace as `0x7f` too.
+pub(super) fn ctrl_backspace_is_08() -> bool {
+    match console::Mode::get().and_then(|mode| mode.erase()) {
+        Some(erase) => erase == 0x7f,
+        None => cfg!(windows) && !clipboard::remote(),
+    }
 }
 
-/// The next key; `windows_terminal` reads a lone `0x08` as Ctrl+Backspace (`windows_terminal()`).
+/// The next key; `ctrl_backspace` reads a lone `0x08` as Ctrl+Backspace (`ctrl_backspace_is_08`).
 pub(super) fn read_key(
     source: &mut impl ByteSource,
     wait: Option<Duration>,
-    windows_terminal: bool,
+    ctrl_backspace: bool,
 ) -> io::Result<Key> {
     let Some(byte) = source.byte(wait)? else {
         return Ok(Key::Idle);
     };
     Ok(match byte {
         0x1b => escape(source)?,
-        8 if windows_terminal => Key::Press(Press::new(Code::Backspace, CTRL)),
+        8 if ctrl_backspace => Key::Press(Press::new(Code::Backspace, CTRL)),
         0x20..=0x7e => Key::Text(char::from(byte).to_string()),
         0xc2..=0xf4 => {
             let length = match byte {
@@ -165,8 +177,8 @@ fn control(byte: u8) -> Option<Press> {
         29 => (Code::Char(']'), CTRL),
         // Ctrl+^, which terminals send for Ctrl+6 or Ctrl+Shift+6.
         30 => (Code::Char('^'), CTRL),
-        // Ctrl+_, which terminals also send for Ctrl+-.
-        31 => (Code::Char('-'), CTRL),
+        // Ctrl+_, which terminals also send for Ctrl+- and Ctrl+Shift+- (`Keymap::has`).
+        31 => (Code::Char('_'), CTRL),
         _ => return None,
     };
     Some(Press::new(code, modifiers))
@@ -265,6 +277,13 @@ fn csi(source: &mut impl ByteSource) -> io::Result<Key> {
     if let Some(report) = parameters.strip_prefix('<') {
         return Ok(mouse(report, last).map_or(Key::Ignored, Key::Mouse));
     }
+    match (last, parameters.as_ref()) {
+        (b'u', flags) if flags.starts_with('?') => return Ok(Key::Reports(Reporting::Kitty)),
+        (b'm', value) if value == ">4" || value.starts_with(">4;") => {
+            return Ok(Key::Reports(Reporting::ModifyOtherKeys));
+        }
+        _ => {}
+    }
     // A report in the older X10 form, from a terminal without SGR reports: three bytes follow.
     if (last, parameters.as_ref()) == (b'M', "") {
         for _ in 0..3 {
@@ -350,6 +369,7 @@ fn codepoint(code: Option<&str>, modifiers: u8) -> Key {
         '\x1b' => Code::Escape,
         '\x7f' | '\x08' => Code::Backspace,
         c if c.is_control() => return Key::Ignored,
+        ' ' if modifiers == SHIFT => return Key::Text(" ".to_owned()),
         c if modifiers & !SHIFT == 0 && (modifiers == 0 || c.is_ascii_alphabetic()) => {
             let typed = match modifiers {
                 0 => c,
@@ -568,7 +588,7 @@ pub(super) mod tests {
                 key("shift+delete"),
                 Key::Text("c".into()),
                 Key::Ignored,
-                Key::Ignored,
+                Key::Reports(Reporting::Kitty),
                 Key::Ignored,
             ]
         );
@@ -646,7 +666,7 @@ pub(super) mod tests {
             named(&[
                 "ctrl+y",
                 "alt+y",
-                "ctrl+-",
+                "ctrl+_",
                 "ctrl+^",
                 "ctrl+]",
                 "ctrl+alt+]",
@@ -691,10 +711,9 @@ pub(super) mod tests {
             (b"\x1b", Binding::SelectCancel),
             (b"\x03", Binding::SelectCancel),
             (b"\x16", Binding::PasteImage),
-            // Ctrl+_ as most terminals send it, then Ctrl+-, Ctrl+_ and Ctrl+Shift+- as the
-            // kitty protocol reports them.
+            // Ctrl+_ as most terminals send it, then Ctrl+_ and Ctrl+Shift+- as the kitty
+            // protocol reports them.
             (b"\x1f", Binding::Undo),
-            (b"\x1b[45;5u", Binding::Undo),
             (b"\x1b[95;5u", Binding::Undo),
             (b"\x1b[45;6u", Binding::Undo),
             (b"\x1e", Binding::Redo),
@@ -707,6 +726,11 @@ pub(super) mod tests {
             assert!(key.is(binding), "{bytes:?} {binding:?}");
         }
         assert!(!Key::Text("l".into()).is(Binding::TreeEditLabel));
+        assert!(!keys(b"\x1b[45;5u")[0].is(Binding::Undo));
+        assert!(keys(b"\x13")[0].is(Binding::FollowUp));
+        assert!(keys(b"\t")[0].is(Binding::TreeFilterCycleForward));
+        assert!(keys(b"\x1b[Z")[0].is(Binding::TreeFilterCycleBackward));
+        assert!(keys(b"\x1b[5;3~")[0].is(Binding::SelectPageAbove));
         let [ctrl_backspace] = &read(b"\x08", true)[..] else {
             panic!("one key");
         };

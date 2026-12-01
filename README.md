@@ -46,7 +46,7 @@ With no model yet, type `/login`: sign in to ChatGPT or GitHub Copilot, enter an
 
 ### A session you can steer
 
-While the agent works, Enter sends what you typed as a steer before its next request, Alt+Enter queues it for when the agent would stop (Windows Terminal and xterm keep Alt+Enter: `/hotkeys` gives it another key), and Escape interrupts. Escape twice on an empty prompt (or `/tree`) goes back to any earlier point to continue from there, keeping the branch you left; `/resume` reopens an earlier session. `/context` shows what fills the model's window, `/system-prompt` exactly what was sent, and `/usage` what the sessions cost and what is left of your quota where the provider says. The prompt you were typing survives a closed terminal: resuming the session brings it back, with its undo. [Sessions and keys](docs/guide/sessions.md).
+While the agent works, Enter sends what you typed as a steer before its next request, Ctrl+S queues it for when the agent would stop, and Escape interrupts. Escape twice on an empty prompt (or `/tree`) goes back to any earlier point to continue from there, keeping the branch you left; `/resume` reopens an earlier session. `/context` shows what fills the model's window, `/system-prompt` exactly what was sent, and `/usage` what the sessions cost and what is left of your quota where the provider says. The prompt you were typing survives a closed terminal: resuming the session brings it back, with its undo. [Sessions and keys](docs/guide/sessions.md).
 
 ### Your models
 
