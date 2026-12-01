@@ -41,6 +41,39 @@ pub(super) fn hint(confirm: &str, others: &[(Binding, &str)], cancel: &str) -> S
     keymap::hint(first.into_iter().chain(others).chain([last]))
 }
 
+/// As `hint`, with Left and Right stepping the selected row's value (`Picker::stepping`).
+pub(super) fn step_hint(confirm: &str, others: &[(Binding, &str)], cancel: &str) -> String {
+    let others = (others.iter()).map(|&(binding, what)| keymap::part(&[binding], what));
+    let first = [
+        keymap::part(&[Binding::SelectUp, Binding::SelectDown], "move"),
+        keymap::part(&[Binding::SelectConfirm], confirm),
+        keymap::part(&[Binding::CursorLeft, Binding::CursorRight], "change"),
+    ];
+    let last = keymap::part(&[Binding::SelectCancel], cancel);
+    keymap::hint(first.into_iter().chain(others).chain([last]))
+}
+
+/// The index after `current` among `count` values, or before it with `back`, around the ends,
+/// passing over those not `usable`; with no current value, the first or the last usable.
+pub(super) fn stepped(
+    current: Option<usize>,
+    count: usize,
+    back: bool,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let start = match current {
+        Some(at) => at,
+        None if back => 0,
+        None => count.checked_sub(1)?,
+    };
+    (1..=count)
+        .map(|by| match back {
+            true => (start + count * by - by) % count,
+            false => (start + by) % count,
+        })
+        .find(|&index| usable(index))
+}
+
 fn tree_hint() -> String {
     let filters: Vec<_> = (TREE_FILTERS.iter())
         .filter_map(|&(binding, filter)| filter.map(|_| binding))
@@ -112,6 +145,10 @@ pub(super) enum Act {
     Save,
     /// `/sandbox`'s Ctrl+R.
     Reset,
+    /// Left on a row whose value steps (`Picker::stepping`): the value before.
+    Back,
+    /// Right on such a row: the value after.
+    Forward,
     /// Right or Enter on a closed chain's row (`Picker::folding`), Left or Enter on an open one,
     /// Left on one of its steps: the chain's row.
     Fold,
@@ -349,6 +386,8 @@ pub(super) struct Picker {
     status_at: Option<Instant>,
     /// Set once more rows are read (`reading`).
     reading: Option<Arc<AtomicBool>>,
+    /// The rows whose value Left and Right step (`stepping`).
+    steps: Vec<bool>,
 }
 
 /// How often a list waiting for more rows (`Picker::reading`) looks whether they are read.
@@ -446,6 +485,7 @@ impl Picker {
             status: None,
             status_at: None,
             reading: None,
+            steps: Vec::new(),
         }
     }
 
@@ -490,6 +530,7 @@ impl Picker {
             status: None,
             status_at: None,
             reading: None,
+            steps: Vec::new(),
         }
     }
 
@@ -573,6 +614,13 @@ impl Picker {
     /// Makes each of `keys`' bindings end the list with its action on the selected row.
     pub(super) fn keyed(mut self, keys: Vec<(Binding, Act)>) -> Self {
         self.keys = keys;
+        self
+    }
+
+    /// Makes Left and Right end the list on the rows `steps` marks, with the selected row's value
+    /// to step back (`Act::Back`) or forward (`Act::Forward`), also while a query is typed.
+    pub(super) fn stepping(mut self, steps: Vec<bool>) -> Self {
+        self.steps = steps;
         self
     }
 
@@ -804,6 +852,7 @@ impl Picker {
             status: None,
             status_at: None,
             reading: None,
+            steps: Vec::new(),
         }
     }
 
@@ -870,6 +919,14 @@ impl Picker {
         }
         if let Some(&(_, act)) = self.keys.iter().find(|&&(binding, _)| key.is(binding)) {
             return row.map(|row| self.act(act, row));
+        }
+        if let Some(row) = row.filter(|&row| self.steps.get(row) == Some(&true)) {
+            if key.is(Binding::CursorLeft) {
+                return Some(self.act(Act::Back, row));
+            }
+            if key.is(Binding::CursorRight) {
+                return Some(self.act(Act::Forward, row));
+            }
         }
         let toggles = [
             (Binding::SessionToggleSort, Toggle::Sort),
@@ -2585,6 +2642,46 @@ mod tests {
         assert_eq!(named.key(&key("enter")), None);
         let ended = Some(Picked::Toggle(Toggle::Named, place("", 0, &[])));
         assert_eq!(named.key(&key("ctrl+n")), ended);
+    }
+
+    #[test]
+    fn left_and_right_step_the_rows_that_step_also_with_a_query() {
+        let texts = ["Look  tinted", "Theme  dark", "Banner  card"].map(String::from);
+        let row = |index: usize, width: usize| text::clip(&texts[index], width);
+        let mut list = Picker::search("Settings", 10, haystacks(&texts), 0, None, "None", row)
+            .stepping(vec![true, false, true]);
+        let place = |query: &str, position, shown: &[usize]| Spot {
+            query: query.to_owned(),
+            position,
+            shown: shown.to_vec(),
+        };
+        assert_eq!(
+            list.key(&key("left")),
+            Some(Picked::Act(Act::Back, 0, place("", 0, &[0, 1, 2])))
+        );
+        list.key(&key("down"));
+        assert_eq!(list.key(&key("right")), None, "the theme opens its list");
+        for typed in "card".chars() {
+            list.key(&Key::Text(typed.to_string()));
+        }
+        assert_eq!(
+            list.key(&key("right")),
+            Some(Picked::Act(Act::Forward, 2, place("card", 0, &[2])))
+        );
+        list.key(&key("backspace"));
+        assert_eq!(list.key(&key("enter")), Some(Picked::Row(Some(2))));
+    }
+
+    #[test]
+    fn a_step_goes_round_the_ends_and_passes_over_what_is_not_usable() {
+        assert_eq!(stepped(Some(0), 3, true, |_| true), Some(2));
+        assert_eq!(stepped(Some(2), 3, false, |_| true), Some(0));
+        assert_eq!(stepped(Some(0), 5, false, |index| index % 2 == 0), Some(2));
+        assert_eq!(stepped(Some(4), 5, false, |index| index != 0), Some(1));
+        assert_eq!(stepped(None, 3, false, |_| true), Some(0));
+        assert_eq!(stepped(None, 3, true, |_| true), Some(2));
+        assert_eq!(stepped(Some(0), 2, true, |index| index == 0), Some(0));
+        assert_eq!(stepped(None, 0, true, |_| true), None);
     }
 
     #[test]

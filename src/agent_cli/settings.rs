@@ -2350,17 +2350,15 @@ impl Settings {
         }
     }
 
-    /// Moves `row` to its next value, as Enter in `/settings` does, and saves it. Those that are
-    /// not in the file, and the tools, which have a list of their own, stay.
-    pub(super) fn cycle(&mut self, row: Row) -> io::Result<()> {
-        let next = |mode| match mode {
-            Delivery::All => Delivery::OneAtATime,
-            Delivery::OneAtATime => Delivery::All,
-        };
+    /// Moves `row` to its next value, as Enter and Right in `/settings` do, or with `back` to
+    /// the one before, as Left does, and saves it. Those that are not in the file, and the tools,
+    /// which have a list of their own, stay.
+    pub(super) fn cycle(&mut self, row: Row, back: bool) -> io::Result<()> {
         let delivery = |mode| match mode {
             Delivery::All => "all",
             Delivery::OneAtATime => "one-at-a-time",
         };
+        let deliveries = [Delivery::All, Delivery::OneAtATime];
         match row {
             Row::ThinkingLevel
             | Row::Tools
@@ -2380,15 +2378,15 @@ impl Settings {
             }
             Row::ThinkingBlocks => self.set_hide_thinking_block(!self.hide_thinking_block),
             Row::Look => {
-                self.look = self.look.next();
+                self.look = step(&Design::ALL, self.look, back);
                 self.save("look", json!(self.look.name()))
             }
             Row::Banner => {
-                self.banner = self.banner.next();
+                self.banner = step(&Banner::ALL, self.banner, back);
                 self.save("banner", json!(self.banner.name()))
             }
             Row::Bottom => {
-                self.bottom = self.bottom.next();
+                self.bottom = step(&Bottom::ALL, self.bottom, back);
                 self.save("bottom", json!(self.bottom.name()))
             }
             Row::MarkdownReads => {
@@ -2400,20 +2398,25 @@ impl Settings {
                 self.save_in("markdown", "toolDisplay", json!(name))
             }
             Row::Steering => {
-                self.steering_mode = next(self.steering_mode);
+                self.steering_mode = step(&deliveries, self.steering_mode, back);
                 self.save("steeringMode", json!(delivery(self.steering_mode)))
             }
             Row::FollowUp => {
-                self.follow_up_mode = next(self.follow_up_mode);
+                self.follow_up_mode = step(&deliveries, self.follow_up_mode, back);
                 self.save("followUpMode", json!(delivery(self.follow_up_mode)))
             }
             Row::DoubleEscape => {
-                let (action, name) = match self.double_escape {
-                    DoubleEscape::Tree => (DoubleEscape::Fork, "fork"),
-                    DoubleEscape::Fork => (DoubleEscape::Nothing, "none"),
-                    DoubleEscape::Nothing => (DoubleEscape::Tree, "tree"),
+                let actions = [
+                    DoubleEscape::Tree,
+                    DoubleEscape::Fork,
+                    DoubleEscape::Nothing,
+                ];
+                self.double_escape = step(&actions, self.double_escape, back);
+                let name = match self.double_escape {
+                    DoubleEscape::Tree => "tree",
+                    DoubleEscape::Fork => "fork",
+                    DoubleEscape::Nothing => "none",
                 };
-                self.double_escape = action;
                 self.save("doubleEscapeAction", json!(name))
             }
             Row::CopyOnSelect => {
@@ -2470,9 +2473,16 @@ impl Settings {
                     return Ok(());
                 };
                 let slot = self.layout.slot(row);
-                *slot = (values.iter().copied())
-                    .find(|value| value > slot)
-                    .unwrap_or(values[0]);
+                // A value of the file's own, between those listed, steps to its neighbour.
+                *slot = match back {
+                    false => (values.iter().copied()).find(|value| value > slot),
+                    true => (values.iter().copied()).rfind(|value| value < slot),
+                }
+                .unwrap_or(if back {
+                    values[values.len() - 1]
+                } else {
+                    values[0]
+                });
                 let value = *slot;
                 self.save(key, json!(value))
             }
@@ -2481,25 +2491,27 @@ impl Settings {
                 self.save_in("compaction", "enabled", json!(self.compacting.automatic))
             }
             Row::TreeFilter => {
-                let at = Filter::CYCLE.iter().position(|&f| f == self.tree_filter);
-                let next = (at.unwrap_or(0) + 1) % Filter::CYCLE.len();
-                self.tree_filter = Filter::CYCLE[next];
+                self.tree_filter = step(&Filter::CYCLE, self.tree_filter, back);
                 self.save("treeFilterMode", json!(self.tree_filter.setting()))
             }
             Row::DefaultShell => {
                 let used = UserShell::used(self.default_shell);
-                let at = UserShell::ALL.iter().position(|&shell| shell == used);
-                let next = UserShell::ALL[(at.unwrap_or(0) + 1) % UserShell::ALL.len()];
+                let next = step(&UserShell::ALL, used, back);
                 self.default_shell = Some(next);
                 self.save("defaultShell", json!(next.name()))
             }
             Row::Credentials => {
-                let (hide, name) = match self.hide_credentials {
-                    HideCredentials::Unattended => (HideCredentials::Always, "always"),
-                    HideCredentials::Always => (HideCredentials::Never, "never"),
-                    HideCredentials::Never => (HideCredentials::Unattended, "unattended"),
+                let hides = [
+                    HideCredentials::Unattended,
+                    HideCredentials::Always,
+                    HideCredentials::Never,
+                ];
+                self.hide_credentials = step(&hides, self.hide_credentials, back);
+                let name = match self.hide_credentials {
+                    HideCredentials::Unattended => "unattended",
+                    HideCredentials::Always => "always",
+                    HideCredentials::Never => "never",
                 };
-                self.hide_credentials = hide;
                 self.save("hideCredentials", json!(name))
             }
         }
@@ -3150,6 +3162,13 @@ fn shows_progress(var: impl Fn(&str) -> Option<String>) -> bool {
         .collect();
     let given: [u64; 3] = std::array::from_fn(|at| numbers.get(at).copied().unwrap_or(0));
     !numbers.is_empty() && given >= least
+}
+
+/// The value after `now` in `all`, or before it with `back`, around the ends; one not in `all`
+/// steps from the first.
+fn step<T: Copy + PartialEq>(all: &[T], now: T, back: bool) -> T {
+    let at = all.iter().position(|&value| value == now);
+    all[super::select::stepped(at.or(Some(0)), all.len(), back, |_| true).unwrap_or(0)]
 }
 
 #[cfg(test)]
@@ -4394,7 +4413,7 @@ or false; ignored"
         );
         // `global` starts every project with the model chosen anywhere.
         assert_eq!(later.shown(Row::StartupModel), "last chosen here");
-        later.cycle(Row::StartupModel).unwrap();
+        later.cycle(Row::StartupModel, false).unwrap();
         assert_eq!(later.shown(Row::StartupModel), "last chosen anywhere");
         assert_eq!(later.remembered_models(here), (None, anywhere));
         assert_eq!(read(&path)["startupModel"], "global");
@@ -4405,7 +4424,7 @@ or false; ignored"
         // A file that is not one is replaced by the next choice.
         std::fs::write(&recall, "[").unwrap();
         assert_eq!(later.remembered_models(there).0, None);
-        later.cycle(Row::StartupModel).unwrap();
+        later.cycle(Row::StartupModel, false).unwrap();
         // A model no provider offers has no provider; a `defaultModel` alone is as written.
         later.remember_model(there, None, "gpt-6-terra").unwrap();
         assert_eq!(read(&recall), json!({"/work/there": "gpt-6-terra"}));
@@ -4620,6 +4639,44 @@ or false; ignored"
     }
 
     #[test]
+    fn left_steps_each_row_back_through_its_values_round_the_first() {
+        let scratch = Scratch::new("back");
+        let mut settings = settings_with(&scratch, "{}");
+        for row in groups().into_iter().flat_map(|(_, rows)| rows) {
+            let before = settings.shown(row);
+            settings.cycle(row, false).unwrap();
+            settings.cycle(row, true).unwrap();
+            assert_eq!(settings.shown(row), before, "{row:?}");
+        }
+        let seen = |row: Row, settings: &mut Settings| {
+            let mut values = vec![settings.shown(row)];
+            for _ in 0..3 {
+                settings.cycle(row, true).unwrap();
+                values.push(settings.shown(row));
+            }
+            values
+        };
+        assert_eq!(
+            seen(Row::DoubleEscape, &mut settings),
+            ["opens /tree", "does nothing", "opens /fork", "opens /tree"]
+        );
+        assert_eq!(
+            seen(Row::Look, &mut settings),
+            ["tinted", "cards", "margin", "panels"]
+        );
+        assert_eq!(
+            seen(Row::CompletionRows, &mut settings),
+            ["5", "3", "20", "15"]
+        );
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(scratch.0.join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["look"], "panels");
+        assert_eq!(saved["doubleEscapeAction"], "tree");
+    }
+
+    #[test]
     fn settings_rows_cycle_through_their_values_and_save_each() {
         let scratch = Scratch::new("rows");
         let mut settings = settings_with(&scratch, r#"{"branchSummary": {"reserveTokens": 1}}"#);
@@ -4629,7 +4686,7 @@ or false; ignored"
         let seen = |row: Row, settings: &mut Settings| {
             let mut values = vec![settings.shown(row)];
             for _ in 0..3 {
-                settings.cycle(row).unwrap();
+                settings.cycle(row, false).unwrap();
                 values.push(settings.shown(row));
             }
             values
@@ -4680,14 +4737,14 @@ or false; ignored"
         );
         // Then round to the first again, and on.
         for _ in 0..8 {
-            settings.cycle(Row::Look).unwrap();
+            settings.cycle(Row::Look, false).unwrap();
         }
         assert_eq!(
             seen(Row::Banner, &mut settings),
             ["header", "card", "logo", "plain"]
         );
-        settings.cycle(Row::Banner).unwrap();
-        settings.cycle(Row::Banner).unwrap();
+        settings.cycle(Row::Banner, false).unwrap();
+        settings.cycle(Row::Banner, false).unwrap();
         assert_eq!(
             seen(Row::Bottom, &mut settings),
             ["bar", "pi", "boxed", "composer"]
@@ -4743,8 +4800,8 @@ or false; ignored"
             ["5", "7", "10", "15"]
         );
         // The last value goes round to the first.
-        settings.cycle(Row::CompletionRows).unwrap();
-        settings.cycle(Row::CompletionRows).unwrap();
+        settings.cycle(Row::CompletionRows, false).unwrap();
+        settings.cycle(Row::CompletionRows, false).unwrap();
         assert_eq!(settings.shown(Row::CompletionRows), "3");
         assert_eq!(
             seen(Row::RetainTranscript, &mut settings),
@@ -4773,9 +4830,9 @@ or false; ignored"
                 "labeled only"
             ]
         );
-        settings.cycle(Row::TreeFilter).unwrap();
+        settings.cycle(Row::TreeFilter, false).unwrap();
         assert_eq!(settings.shown(Row::TreeFilter), "everything");
-        settings.cycle(Row::FollowUp).unwrap();
+        settings.cycle(Row::FollowUp, false).unwrap();
         let mut on = vec!["ls".to_owned(), "read".to_owned()];
         on.extend(
             (HARNESS_TOOLS.into_iter())

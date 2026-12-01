@@ -785,7 +785,13 @@ impl Interactive {
                 }
                 Act::Earlier => chosen.shift(&id, -1),
                 Act::Later => chosen.shift(&id, 1),
-                Act::Save | Act::Reset | Act::Rename | Act::Delete | Act::Fold => false,
+                Act::Save
+                | Act::Reset
+                | Act::Rename
+                | Act::Delete
+                | Act::Fold
+                | Act::Back
+                | Act::Forward => false,
             };
             if changed {
                 self.session.scope = chosen.scope();

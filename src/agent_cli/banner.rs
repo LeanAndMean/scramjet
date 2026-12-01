@@ -36,11 +36,6 @@ impl Banner {
     pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|banner| banner.name() == name)
     }
-
-    pub(super) fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|&banner| banner == self);
-        Self::ALL[(at.unwrap_or(0) + 1) % Self::ALL.len()]
-    }
 }
 
 /// What a banner tells of the session starting.
@@ -517,13 +512,11 @@ mod tests {
     }
 
     #[test]
-    fn each_banner_has_a_name_and_the_next_follows_in_turn() {
+    fn each_banner_has_a_name() {
         for banner in Banner::ALL {
             assert_eq!(Banner::named(banner.name()), Some(banner));
         }
         assert_eq!(Banner::named("big"), None);
-        assert_eq!(Banner::Logo.next(), Banner::Plain);
-        assert_eq!(Banner::Plain.next(), Banner::Header);
     }
 
     #[test]

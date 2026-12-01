@@ -294,7 +294,8 @@ impl Link {
         }
     }
 
-    /// As `pick`, or what one of the list's own keys asked for (`Picker::acting`).
+    /// As `pick`, or what one of the list's own keys asked for (`Picker::acting`), or with
+    /// where the list was when the row was chosen (`Picker::placing`).
     pub(in crate::agent_cli) fn pick_or_act(&self, picker: Picker) -> Picked {
         match self.ask(Dialog::Pick(Box::new(picker)), None) {
             Some(Answer::Acted(act, row, place)) => Picked::Act(act, row, place),
@@ -302,6 +303,7 @@ impl Link {
             Some(Answer::Tabbed(place)) => Picked::Tab(place),
             Some(Answer::Read(place)) => Picked::Read(place),
             Some(Answer::Picked(row)) => Picked::Row(row),
+            Some(Answer::Placed(row, place)) => Picked::Placed(row, place),
             _ => Picked::Row(None),
         }
     }

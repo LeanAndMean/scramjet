@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.456.0 — Left and Right in /settings
+
+### Changed
+
+- In `/settings`, Left steps the selected setting's value back and Right forward, wherever Enter steps through values (the thinking level too), also while a search is typed; so do the Tools, Next steps, Publishing and Sandbox lists, where Left and Right step a next step, a publication, what the agent can change or read, and the network through what Enter offers. The hint shows `←→ change`.
+
 ## 2.455.1 — Pasting text, and Apple's Terminal
 
 ### Fixed

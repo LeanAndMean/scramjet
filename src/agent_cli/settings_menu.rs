@@ -2,9 +2,10 @@
 //! once, with the next steps of commands, publication approval and what is installed.
 use super::fuzzy::Haystack;
 use super::interactive::{Interactive, completions};
+use super::keymap::{self, Binding};
 use super::palette::Background;
 use super::screen::{Answer, Dialog, Optional};
-use super::select::Spot;
+use super::select::{Act, Picked, Spot};
 use super::settings::{CLAUDE_ROWS, Row, groups, scramjet_level};
 use super::text::clip;
 use super::theme::{Color, Listed, Mode, TERMINAL_COLORS};
@@ -43,6 +44,10 @@ const STEP_CHOICES: [(&str, Option<(Edge, Scope)>); 5] = [
     ),
     ("Autopilot decides", None),
 ];
+/// What a publication can be set to, in the order `/settings` offers them: ask, publish without
+/// asking, or as its set says.
+const APPROVAL_CHOICES: [Option<Publication>; 3] =
+    [Some(Publication::Ask), Some(Publication::Auto), None];
 const AUTOPILOT_DECIDES: &str = "With autopilot on, the recommended step runs after a 3-second \
     countdown; off, the next steps wait for you to choose.";
 const NEW_THEME: &str = "New theme…";
@@ -58,6 +63,53 @@ fn listed() -> Vec<Option<Row>> {
     (groups().into_iter())
         .flat_map(|(_, rows)| [None].into_iter().chain(rows.into_iter().map(Some)))
         .collect()
+}
+
+/// Whether Left and Right step `row`'s value in `/settings`: those Enter cycles, and the
+/// thinking level when the model has levels; the others open lists or screens of their own.
+fn steps(row: Row, levels: bool) -> bool {
+    match row {
+        Row::ThinkingLevel => levels,
+        Row::Tools
+        | Row::Theme
+        | Row::NextSteps
+        | Row::Publishing
+        | Row::Sandbox
+        | Row::Installed => false,
+        _ => true,
+    }
+}
+
+/// Which of `STEP_CHOICES` `step` has; `None` when a setting for any other command holds it.
+fn step_choice(step: &NextStep) -> Option<usize> {
+    match step.setting {
+        None => Some(STEP_CHOICES.len() - 1),
+        Some(Setting {
+            any_other: true, ..
+        }) => None,
+        Some(Setting { edge, scope, .. }) => {
+            (STEP_CHOICES.iter()).position(|(_, choice)| *choice == Some((edge, scope)))
+        }
+    }
+}
+
+/// The tools' hint: Enter, Left and Right all switch the selected one.
+fn tools_hint() -> String {
+    let keys = |bindings: &[Binding]| keymap::keys(bindings);
+    let switch = match (
+        keys(&[Binding::SelectConfirm]),
+        keys(&[Binding::CursorLeft, Binding::CursorRight]),
+    ) {
+        (Some(enter), Some(arrows)) => Some(format!("{enter} or {arrows} switch on or off")),
+        (enter, arrows) => enter
+            .or(arrows)
+            .map(|keys| format!("{keys} switch on or off")),
+    };
+    keymap::hint([
+        keymap::part(&[Binding::SelectUp, Binding::SelectDown], "move"),
+        switch,
+        keymap::part(&[Binding::SelectCancel], "back"),
+    ])
 }
 
 fn seed() -> u64 {
@@ -312,21 +364,32 @@ impl Interactive {
                 "No matching setting",
                 |index, width| clip(&shown[index], width),
             );
+            let steps = (listed.iter())
+                .map(|row| row.is_some_and(|row| steps(row, levels)))
+                .collect();
             let mut picker = (picker.in_order().by_words().headed(headings))
-                .noting(select::hint("change", &[], "close"), notes)
+                .noting(select::step_hint("change", &[], "close"), notes)
+                .stepping(steps)
+                .placing()
                 .held();
             if let Some((spot, index)) = place.take() {
                 picker = picker.at(spot, None).on_row(index);
             }
-            let Some((index, spot)) = screen.pick_placed(picker) else {
-                break;
+            let (index, spot, back) = match screen.pick_or_act(picker) {
+                Picked::Placed(index, spot) => (index, spot, None),
+                Picked::Act(Act::Back, index, spot) => (index, spot, Some(true)),
+                Picked::Act(Act::Forward, index, spot) => (index, spot, Some(false)),
+                _ => break,
             };
             place = Some((spot, index));
             let Some(row) = listed[index] else {
                 continue;
             };
             match row {
-                Row::ThinkingLevel => self.choose_thinking_level(),
+                Row::ThinkingLevel => match back {
+                    None => self.choose_thinking_level(),
+                    Some(back) => self.step_thinking_level(back),
+                },
                 Row::Tools => self.choose_tools(),
                 Row::Theme => self.choose_theme(),
                 Row::NextSteps => self.choose_next_steps(),
@@ -343,7 +406,7 @@ impl Interactive {
                 }
                 Row::Sandbox => self.sandbox_screen(false),
                 row => {
-                    if let Err(error) = self.session.settings.cycle(row) {
+                    if let Err(error) = self.session.settings.cycle(row, back.unwrap_or(false)) {
                         self.say(&format!("Error: settings not saved: {error}"));
                     }
                     if row.claude_key().is_some() {
@@ -425,6 +488,17 @@ impl Interactive {
         .collect()
     }
 
+    /// The model's level after the session's, or with `back` the one before, set as
+    /// `choose_thinking_level` sets the one chosen.
+    fn step_thinking_level(&mut self, back: bool) {
+        let levels = self.session.agent.effort_levels().to_vec();
+        let current = (self.session.agent.effort())
+            .and_then(|effort| levels.iter().position(|l| l == effort));
+        if let Some(index) = select::stepped(current, levels.len(), back, |_| true) {
+            self.set_thinking_level(&levels[index]);
+        }
+    }
+
     /// The model's levels to choose from; the one chosen is the session's and the
     /// settings' default, as Shift+Tab sets them.
     pub(super) fn choose_thinking_level(&mut self) {
@@ -445,8 +519,11 @@ impl Interactive {
         let Some(index) = screen.pick(picker.noting(back_keys("select"), Vec::new()).held()) else {
             return;
         };
-        let level = &levels[index];
-        if let Err(error) = self.session.agent.set_effort(level.clone()) {
+        self.set_thinking_level(&levels[index]);
+    }
+
+    fn set_thinking_level(&mut self, level: &str) {
+        if let Err(error) = self.session.agent.set_effort(level.to_owned()) {
             return self.say(&format!("Error: {error}"));
         }
         if let Err(error) = self.session.settings.set_default_thinking_level(level) {
@@ -622,8 +699,8 @@ impl Interactive {
         }
     }
 
-    /// The coding tools, then the harness's own, each switched on or off with Enter; the agent
-    /// has them from its next request on.
+    /// The coding tools, then the harness's own, each switched on or off with Enter, Left or
+    /// Right; the agent has them from its next request on.
     fn choose_tools(&mut self) {
         let all: Vec<&str> = CODING_TOOLS.into_iter().chain(HARNESS_TOOLS).collect();
         let mut at = 0;
@@ -655,10 +732,12 @@ impl Interactive {
                 None,
                 |index, width| clip(&rows[index], width),
             );
-            let Some(index) =
-                screen.pick(picker.noting(back_keys("switch on or off"), notes).held())
-            else {
-                return;
+            let picker = (picker.noting(tools_hint(), notes))
+                .stepping(vec![true; rows.len()])
+                .held();
+            let index = match screen.pick_or_act(picker) {
+                Picked::Row(Some(index)) | Picked::Act(Act::Back | Act::Forward, index, _) => index,
+                _ => return,
             };
             at = index;
             let chosen: Vec<String> = (all.iter())
@@ -678,7 +757,7 @@ impl Interactive {
 
     /// Each command's next steps under the command, with what follows each and where that is
     /// set, after a row applying what the command sets suggest when they suggest a change;
-    /// Enter changes one. The routing after the next command uses the files as changed.
+    /// Enter changes one, and Left and Right step it through what Enter offers. The routing after the next command uses the files as changed.
     fn choose_next_steps(&mut self) {
         enum Line {
             Apply,
@@ -732,6 +811,9 @@ impl Interactive {
             let headings = (lines.iter())
                 .map(|line| matches!(line, Line::Heading))
                 .collect();
+            let stepping = (lines.iter())
+                .map(|line| matches!(line, Line::Step(index) if !steps.steps[*index].forced))
+                .collect();
             let visible = (editor::terminal_size().1 / 2).max(select::VISIBLE);
             let picker = select::Picker::select(
                 "Next steps",
@@ -743,10 +825,14 @@ impl Interactive {
             );
             let picker = picker
                 .headed(headings)
-                .noting(back_keys("change"), notes)
+                .noting(select::step_hint("change", &[], "back"), notes)
+                .stepping(stepping)
                 .held();
-            let Some(index) = screen.pick(picker) else {
-                return;
+            let (index, back) = match screen.pick_or_act(picker) {
+                Picked::Row(Some(index)) => (index, None),
+                Picked::Act(Act::Back, index, _) => (index, Some(true)),
+                Picked::Act(Act::Forward, index, _) => (index, Some(false)),
+                _ => return,
             };
             chosen = None;
             match lines[index] {
@@ -754,8 +840,10 @@ impl Interactive {
                 Line::Step(index) => {
                     let step = &steps.steps[index];
                     chosen = Some((step.source.clone(), step.target.clone()));
-                    if !step.forced {
-                        self.choose_next_step(&steps, step);
+                    match back {
+                        _ if step.forced => {}
+                        None => self.choose_next_step(&steps, step),
+                        Some(back) => self.step_next_step(&steps, step, back),
                     }
                 }
                 Line::Heading => {}
@@ -825,21 +913,37 @@ impl Interactive {
         }
     }
 
+    /// What follows `step` after the one set, or with `back` before it, among what
+    /// `choose_next_step` offers, passing over all projects' without a home; saved at once.
+    fn step_next_step(&mut self, steps: &NextSteps, step: &NextStep, back: bool) {
+        let usable = |index: usize| match STEP_CHOICES[index].1 {
+            Some((_, Scope::Global)) => steps.global.is_some(),
+            _ => true,
+        };
+        let current = step_choice(step);
+        if let Some(index) = select::stepped(current, STEP_CHOICES.len(), back, usable) {
+            self.set_next_step(step, STEP_CHOICES[index].1);
+        }
+    }
+
+    fn set_next_step(&mut self, step: &NextStep, chosen: Option<(Edge, Scope)>) {
+        let target = step.target.as_deref();
+        if let Err(error) = self
+            .session
+            .agent
+            .set_next_step(&step.source, target, chosen)
+        {
+            self.say(&format!("Error: next step not saved: {error}"));
+        }
+    }
+
     /// What follows `step`: continue automatically or ask, for this project or all of them, or
     /// autopilot decides; saved at once.
     fn choose_next_step(&mut self, steps: &NextSteps, step: &NextStep) {
         let Some(screen) = &self.screen else {
             return;
         };
-        let current = match step.setting {
-            None => Some(STEP_CHOICES.len() - 1),
-            Some(Setting {
-                any_other: true, ..
-            }) => None,
-            Some(Setting { edge, scope, .. }) => {
-                (STEP_CHOICES.iter()).position(|(_, choice)| *choice == Some((edge, scope)))
-            }
-        };
+        let current = step_choice(step);
         let project = shortened(&steps.project.display().to_string());
         let global = (steps.global.as_ref()).map(|path| shortened(&path.display().to_string()));
         let wildcard =
@@ -905,19 +1009,11 @@ impl Interactive {
         let Some(index) = screen.pick(picker.noting(back_keys("select"), notes).held()) else {
             return;
         };
-        let target = step.target.as_deref();
-        let chosen = STEP_CHOICES[index].1;
-        if let Err(error) = self
-            .session
-            .agent
-            .set_next_step(&step.source, target, chosen)
-        {
-            self.say(&format!("Error: next step not saved: {error}"));
-        }
+        self.set_next_step(step, STEP_CHOICES[index].1);
     }
 
     /// The publications of each command whose policy can approve them, under the command, with
-    /// whether each asks first and who says so; Enter changes one. The next publication uses
+    /// whether each asks first and who says so; Enter changes one, and Left and Right step it. The next publication uses
     /// the file as changed.
     fn choose_approvals(&mut self) {
         let mut at = 0;
@@ -958,16 +1054,32 @@ impl Interactive {
                 None,
                 |index, width| clip(&rows[index], width),
             );
+            let stepping = shown.iter().map(Option::is_some).collect();
             let picker = picker
                 .headed(headings)
-                .noting(back_keys("change"), notes)
+                .noting(select::step_hint("change", &[], "back"), notes)
+                .stepping(stepping)
                 .held();
-            let Some(index) = screen.pick(picker) else {
-                return;
+            let (index, back) = match screen.pick_or_act(picker) {
+                Picked::Row(Some(index)) => (index, None),
+                Picked::Act(Act::Back, index, _) => (index, Some(true)),
+                Picked::Act(Act::Forward, index, _) => (index, Some(false)),
+                _ => return,
             };
             at = index;
-            if let Some(approval) = shown[index].map(|index| &approvals.list[index]) {
-                self.choose_approval(&approvals, approval);
+            let Some(approval) = shown[index].map(|index| &approvals.list[index]) else {
+                continue;
+            };
+            match back {
+                None => self.choose_approval(&approvals, approval),
+                Some(back) => {
+                    let current =
+                        (APPROVAL_CHOICES.iter()).position(|&choice| choice == approval.setting);
+                    let next = select::stepped(current, APPROVAL_CHOICES.len(), back, |_| true);
+                    if let Some(next) = next {
+                        self.set_approval(approval, APPROVAL_CHOICES[next]);
+                    }
+                }
             }
         }
     }
@@ -985,11 +1097,9 @@ impl Interactive {
             ("Publish without asking".to_owned(), Some(Publication::Auto)),
             (format!("As {set} says ({default})"), None),
         ];
-        let current = match approval.setting {
-            Some(Publication::Ask) => 0,
-            Some(Publication::Auto) => 1,
-            None => 2,
-        };
+        let current = (APPROVAL_CHOICES.iter())
+            .position(|&choice| choice == approval.setting)
+            .unwrap_or(2);
         let global = (approvals.global.as_ref()).map(|path| shortened(&path.display().to_string()));
         let saved = |what: &str| match &global {
             Some(global) => format!("{what} Saved for all projects in {global}."),
@@ -1036,7 +1146,10 @@ impl Interactive {
         let Some(index) = screen.pick(picker.noting(back_keys("select"), notes).held()) else {
             return;
         };
-        let chosen = choices[index].1;
+        self.set_approval(approval, choices[index].1);
+    }
+
+    fn set_approval(&mut self, approval: &Approval, chosen: Option<Publication>) {
         if let Err(error) =
             self.session
                 .agent

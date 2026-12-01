@@ -78,11 +78,6 @@ impl Design {
         Self::ALL.into_iter().find(|design| design.name() == name)
     }
 
-    pub(super) fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|&design| design == self);
-        Self::ALL[(at.unwrap_or(0) + 1) % Self::ALL.len()]
-    }
-
     /// What goes before a prompt's rows, `width` columns wide; `None`: the editor's own `>`, in
     /// the accent.
     pub(super) fn prompt(self, width: usize, marked: bool) -> Option<Gutter> {
@@ -958,33 +953,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_look_has_a_name_and_the_next_follows_in_turn() {
+    fn each_look_has_a_name() {
         for design in Design::ALL {
             assert_eq!(Design::named(design.name()), Some(design));
         }
         assert_eq!(Design::named("plain"), None);
-        let mut design = Design::Classic;
-        let seen: Vec<_> = (0..10)
-            .map(|_| {
-                design = design.next();
-                design
-            })
-            .collect();
-        assert_eq!(
-            seen,
-            [
-                Design::Rails,
-                Design::Panels,
-                Design::Margin,
-                Design::Cards,
-                Design::Tinted,
-                Design::Ribbons,
-                Design::Outline,
-                Design::Timeline,
-                Design::Mono,
-                Design::Classic
-            ]
-        );
     }
 
     #[test]

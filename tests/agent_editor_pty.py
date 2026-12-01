@@ -2891,7 +2891,7 @@ def defaults_shown(read, until, send, output):
     # bar's mark in the thinking level's color before the model, under pi's prompt.
     on_screen('\u258c gpt-6-luna \u2022 medium')
     send(b'/settings\r')
-    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 Esc close')
+    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc close')
     assert '  ' + setting('Look', 'tinted') in rows, rows
     assert '  ' + setting('Bottom', 'bar') in rows, rows
     send(b'\x1b')
@@ -2903,7 +2903,7 @@ def settings_menu(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'/settings\r')
-    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 Esc close')
+    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc close')
     assert '\u203a ' + setting('Thinking level', 'medium') in rows, rows
     assert '  ' + setting('Theme', 'scramjet-dark') in rows, rows
     assert '  ' + setting('Look', 'panels') in rows, rows
@@ -2919,6 +2919,12 @@ def settings_menu(read, until, send, output):
     send(b'\r')
     rows = on_screen('\u203a ' + setting('Changelog', 'titles'))
     assert '> version' in rows, rows
+    # Left and Right step it too, the query kept.
+    send(b'\x1b[D')
+    rows = on_screen('\u203a ' + setting('Changelog', 'whole'))
+    assert '> version' in rows, rows
+    send(b'\x1b[C')
+    on_screen('\u203a ' + setting('Changelog', 'titles'))
     send(b'zz')
     on_screen('No matching setting')
     send(b'\x7f' * 9)
@@ -2935,7 +2941,7 @@ def settings_menu(read, until, send, output):
     assert rows[-2:] == ['  Sent with Enter during a turn: how many the model gets',
                          '  before its next request.'], rows
     send(b'\x1b[B' * 13 + b'\r')
-    rows = on_screen('Tools  \u2191\u2193 move \u00b7 Enter switch on or off \u00b7 Esc back')
+    rows = on_screen('Tools  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 switch on or off \u00b7 Esc back')
     assert '\u203a [x] read' in rows and '  [x] grep' in rows and rows[-1] == '  Read file contents', rows
     send(b'\x1b[B\x1b[B\x1b[B\x1b[B\r')
     on_screen('\u203a [ ] grep')
@@ -4216,7 +4222,7 @@ def next_step_settings(read, until, send, output):
     # /mach12:issue-create widens the column): what follows each, and where that is set; first, applying
     # what the set suggests where nothing is set (its suggestion for /flow:done is set already).
     send(b'\r')
-    rows = on_screen('Next steps  \u2191\u2193 move \u00b7 Enter change \u00b7 Esc back')
+    rows = on_screen('Next steps  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
     at = rows.index('  After /flow:step')
     assert rows[at - 2:at + 4] == [
         '\u203a Apply 1 suggested setting',
@@ -4669,7 +4675,7 @@ def publications(read, until, send, output):
     send(b'\x1b[A' * 8)
     on_screen('\u203a ' + setting('Publishing', 'ask me: 1'))
     send(b'\r')
-    rows = on_screen('Publishing  \u2191\u2193 move \u00b7 Enter change \u00b7 Esc back')
+    rows = on_screen('Publishing  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
     at = rows.index('  /pub:post')
     assert rows[at + 1] == '\u203a   create an issue  ask me \u00b7 as pub says', rows
     note = ' '.join(row.strip() for row in rows[at + 2:])

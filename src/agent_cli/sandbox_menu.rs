@@ -268,16 +268,22 @@ impl Interactive {
             if self.project_sets() {
                 keys.push((Binding::SandboxReset, "reset this project"));
             }
-            let hint = select::hint("change", &keys, if subagents { "back" } else { "close" });
+            let hint = select::step_hint("change", &keys, if subagents { "back" } else { "close" });
             let notes = rows.iter().map(|row| row.note.clone()).collect();
+            let stepping = (rows.iter())
+                .map(|row| matches!(row.entry, Entry::Change | Entry::Read | Entry::Network))
+                .collect();
             let picker = (picker.noting(hint, notes))
                 .keyed(vec![
                     (Binding::SandboxSave, Act::Save),
                     (Binding::SandboxReset, Act::Reset),
                 ])
+                .stepping(stepping)
                 .held();
-            let index = match screen.pick_or_act(picker) {
-                Picked::Row(Some(index)) => index,
+            let (index, step) = match screen.pick_or_act(picker) {
+                Picked::Row(Some(index)) => (index, None),
+                Picked::Act(Act::Back, index, _) => (index, Some(true)),
+                Picked::Act(Act::Forward, index, _) => (index, Some(false)),
                 Picked::Act(Act::Save, index, _) => {
                     at = index;
                     self.change_sandbox(SandboxChange::Save);
@@ -294,8 +300,8 @@ impl Interactive {
             let row = &rows[index];
             match &row.entry {
                 Entry::Change if subagents => self.choose_subagent_change(),
-                Entry::Change => self.choose_change(),
-                Entry::Read => self.choose_reach(subagents),
+                Entry::Change => self.choose_change(step),
+                Entry::Read => self.choose_reach(subagents, step),
                 Entry::Network if subagents => {
                     let (mode, network, reach) = self.session.settings.subagent_policy();
                     self.change_sandbox(SandboxChange::Subagents(mode, !network, reach));
@@ -615,13 +621,18 @@ impl Interactive {
         }
     }
 
-    /// The choices of what the main agent can change; the one chosen applies at once.
-    fn choose_change(&mut self) {
+    /// The choices of what the main agent can change, or with `step` the one after the current
+    /// (`Some(true)`: before it); the one chosen applies at once.
+    fn choose_change(&mut self, step: Option<bool>) {
         let current = self.session.agent.sandbox().map(|sandbox| sandbox.mode);
         let at = CHANGES.iter().position(|(mode, _)| *mode == current);
         let names: Vec<&str> = CHANGES.iter().map(|(mode, _)| change_name(*mode)).collect();
         let notes = CHANGES.iter().map(|(_, note)| (*note).to_owned()).collect();
-        if let Some(index) = self.choose("Can change", &names, notes, at)
+        let chosen = match step {
+            Some(back) => select::stepped(at, CHANGES.len(), back, |_| true),
+            None => self.choose("Can change", &names, notes, at),
+        };
+        if let Some(index) = chosen
             && Some(index) != at
         {
             self.change_sandbox(SandboxChange::Mode(CHANGES[index].0));
@@ -637,9 +648,9 @@ impl Interactive {
         self.change_sandbox(SandboxChange::Subagents(mode, network, reach));
     }
 
-    /// The choices of what the agent, or `subagents`, can read; subagents' first is the main
-    /// agent's.
-    fn choose_reach(&mut self, subagents: bool) {
+    /// The choices of what the agent, or `subagents`, can read, or with `step` the one after
+    /// the current (`Some(true)`: before it); subagents' first is the main agent's.
+    fn choose_reach(&mut self, subagents: bool, step: Option<bool>) {
         let (mode, network, own) = self.session.settings.subagent_policy();
         let mut choices: Vec<Option<Reach>> = REACHES.into_iter().map(Some).collect();
         let current = match subagents {
@@ -660,10 +671,11 @@ impl Interactive {
                     .to_owned()
             })
             .collect();
-        let Some(index) = self
-            .choose("Can read", &names, notes, at)
-            .filter(|i| Some(*i) != at)
-        else {
+        let chosen = match step {
+            Some(back) => select::stepped(at, choices.len(), back, |_| true),
+            None => self.choose("Can read", &names, notes, at),
+        };
+        let Some(index) = chosen.filter(|i| Some(*i) != at) else {
             return;
         };
         match (subagents, choices[index]) {

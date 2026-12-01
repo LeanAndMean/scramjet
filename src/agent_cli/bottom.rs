@@ -46,11 +46,6 @@ impl Bottom {
     pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|bottom| bottom.name() == name)
     }
-
-    pub(super) fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|&bottom| bottom == self);
-        Self::ALL[(at.unwrap_or(0) + 1) % Self::ALL.len()]
-    }
 }
 
 /// A piece of the footer's text and its style.
@@ -266,15 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn names_round_trip_and_cycle() {
+    fn names_round_trip() {
         for bottom in Bottom::ALL {
             assert_eq!(Bottom::named(bottom.name()), Some(bottom));
         }
         assert_eq!(Bottom::named("tall"), None);
-        assert_eq!(Bottom::Pi.next(), Bottom::Boxed);
-        assert_eq!(Bottom::Boxed.next(), Bottom::Composer);
-        assert_eq!(Bottom::Composer.next(), Bottom::Bar);
-        assert_eq!(Bottom::Bar.next(), Bottom::Pi);
         assert_eq!(Bottom::default(), Bottom::Pi);
     }
 
