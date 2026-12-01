@@ -188,6 +188,17 @@ Built; moved to [DECISIONS.md](DECISIONS.md#selecting-by-page-settings-headings-
 
 Built; moved to [DECISIONS.md](DECISIONS.md#clear-2026-11-19) on 2026-11-27 for room: `/clear` lands on the launch screen.
 
+### Keys that work in every terminal (third steer of 2026-12-01)
+
+Item 137 is redesigned. 2.458.0 hides, per terminal, the default keys that terminal keeps, which rests on recognizing the terminal from its variables (missed over ssh, in conhost, and when a terminal's settings were changed) and still leaves actions with no key that arrives. Instead:
+
+- Every action has at least one default key that every supported terminal delivers, and hints name it; other keys stay as conveniences.
+- Scramjet asks the terminal for full key reporting (the kitty protocol, falling back to xterm's modifyOtherKeys), as Scramjet 1 does, so modified keys such as Shift+Enter and Ctrl+Shift+P are told apart where the terminal supports it.
+- A per-terminal table stays only where no single key can serve (image paste: Ctrl+V on a Mac, Alt+V in Windows Terminal), and for `/hotkeys`' note of why a key is kept. Keys the user set in `keybindings.json` are never hidden.
+- Yank (`tui.editor.yank`, `tui.editor.yankPop`, Alt+Y) is dropped: undo and redo cover it (user).
+
+Investigate first, change no default key before the user signs off: the user approves the exact key changes at a steer before they are built (user).
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
