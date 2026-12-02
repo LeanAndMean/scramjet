@@ -663,12 +663,37 @@ fn without_servers_the_model_has_no_mcp_tools_and_none_start() {
         !names.contains(&SEARCH) && !names.contains(&CALL),
         "{names:?}"
     );
-    // Nor with servers when the command line leaves their tools out.
+    // Nor with servers when the settings turn both tools off.
     agent.config.mcp_servers = vec![test_server("test", &[])];
-    agent.config.only_tools = Some(vec!["read".to_owned()]);
+    agent.config.harness_off = vec![SEARCH.to_owned(), CALL.to_owned()];
     agent.start_mcp();
     assert!(agent.mcp.is_none());
     assert!(agent.mcp_servers().is_empty());
+}
+
+#[test]
+fn a_tool_list_limits_only_the_built_in_tools() {
+    if crate::agent::tests::missing("python3") {
+        return;
+    }
+    let (endpoint, _server) = serve(Vec::new());
+    let (mut agent, _scratch) = agent(endpoint, "mcp-no-tools");
+    // `-nt` with a server: its tools alone, as Claude Code's `--tools ""`.
+    agent.config.only_tools = Some(Vec::new());
+    agent.config.mcp_servers = vec![test_server("test", &[])];
+    agent.start_mcp();
+    agent.mcp.as_ref().unwrap().settle(&AtomicBool::new(false));
+    let definitions = agent.tool_definitions();
+    let names: Vec<&str> = (definitions.as_array().unwrap().iter())
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names[..2], [SEARCH, CALL]);
+    assert!(
+        names[2..]
+            .iter()
+            .all(|name| name.starts_with("mcp__test__")),
+        "{names:?}"
+    );
 }
 
 #[test]

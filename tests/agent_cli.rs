@@ -10232,3 +10232,79 @@ fn acp_loads_a_saved_session_replaying_its_branch() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn mcp_config_gives_a_runs_servers_and_strict_mcp_config_only_those() {
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("scramjet-cli-mcp-config-{}", std::process::id())),
+    );
+    let config = scratch.0.join("config");
+    std::fs::create_dir_all(config.join("scramjet")).unwrap();
+    provide(&config, "127.0.0.1:9");
+    let server = repository().join("tests/support/mcp_server.py");
+    let entry = serde_json::json!({"command": "python3", "args": [server]});
+    let settings = serde_json::json!({"mcpServers": {"saved": entry}});
+    std::fs::write(config.join("scramjet/settings.json"), settings.to_string()).unwrap();
+    let file = scratch.0.join("task.json");
+    let given = serde_json::json!({"mcpServers": {"task": entry}});
+    std::fs::write(&file, given.to_string()).unwrap();
+    // The tools the run's first line lists, or what it says on stderr when it does not start.
+    let run = |arguments: &[&str]| {
+        let output = program(&binary())
+            .args([
+                "-p",
+                "--no-session",
+                "--retries",
+                "0",
+                "--output-format",
+                "stream-json",
+            ])
+            .args(arguments)
+            .arg("hi")
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_STATE_HOME", scratch.0.join("state"))
+            .env("SCRAMJET_OFFLINE", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        match stdout.lines().next() {
+            Some(line) => {
+                let init: serde_json::Value = serde_json::from_str(line).unwrap();
+                let tools = init["tools"].as_array().unwrap().iter();
+                Ok(tools
+                    .map(|tool| tool.as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>())
+            }
+            None => Err(String::from_utf8(output.stderr).unwrap()),
+        }
+    };
+    let file = file.to_str().unwrap();
+    // `-nt` leaves the MCP tools, as Claude Code's `--tools ""`.
+    let tools = run(&["-nt"]).unwrap();
+    assert_eq!(tools[..2], ["mcp_search", "mcp_call"], "{tools:?}");
+    assert!(
+        tools[2..].iter().all(|tool| tool.starts_with("mcp__")),
+        "{tools:?}"
+    );
+    assert_eq!(
+        run(&["-nt", "--strict-mcp-config"]).unwrap(),
+        Vec::<String>::new()
+    );
+    let tools = run(&[
+        "--tools",
+        "read",
+        "--strict-mcp-config",
+        "--mcp-config",
+        file,
+    ])
+    .unwrap();
+    assert_eq!(tools[..3], ["read", "mcp_search", "mcp_call"], "{tools:?}");
+    let error = run(&["--mcp-config", "missing.json"]).unwrap_err();
+    assert!(error.contains("--mcp-config missing.json: "), "{error}");
+    let error = run(&["--mcp-config", r#"{"servers": {}}"#]).unwrap_err();
+    assert!(
+        error.contains(r#"--mcp-config: needs "mcpServers""#),
+        "{error}"
+    );
+}

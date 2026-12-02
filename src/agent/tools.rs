@@ -163,7 +163,8 @@ pub(super) fn not_found(name: &str, offered: &[impl AsRef<str>]) -> String {
 
 /// The tools the model has, in the order it sees them: the coding tools `coding` lists, then the
 /// harness's own but those `off` lists, those for MCP servers' tools only with `mcp` (servers are
-/// configured); with `only` (`--tools`), those it names alone, as Scramjet's allowlist.
+/// configured); with `only` (`--tools`), those it names alone, as Scramjet's allowlist, but for
+/// the MCP tools, which only `off` and `mcp` decide, as Claude Code's `--tools` leaves them.
 pub(super) fn offered(
     coding: &[String],
     off: &[String],
@@ -176,8 +177,10 @@ pub(super) fn offered(
         .filter(|tool| named(only.unwrap_or(coding), tool))
         .filter(|tool| !cfg!(windows) || found(tool));
     let harness = (HARNESS_TOOLS.into_iter())
-        .filter(|tool| only.map_or(!named(off, tool), |only| named(only, tool)))
-        .filter(|tool| mcp || !super::mcp::TOOLS.contains(tool))
+        .filter(|tool| match super::mcp::TOOLS.contains(tool) {
+            true => mcp && !named(off, tool),
+            false => only.map_or(!named(off, tool), |only| named(only, tool)),
+        })
         .filter(|tool| sandbox || *tool != super::permissions::NAME);
     coding.chain(harness).collect()
 }

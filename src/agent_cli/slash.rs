@@ -411,6 +411,14 @@ tools into its page",
             let settings = (self.session.settings.path()).map_or("the settings".into(), |path| {
                 scramjet::agent::shortened(&path.to_string_lossy())
             });
+            let loaded = &self.session.settings;
+            if loaded.mcp_servers.is_empty() && loaded.run_mcp.1 {
+                return self.say_styled(
+                    style::MUTED,
+                    "No MCP servers: --strict-mcp-config leaves out the settings' mcpServers, and \
+--mcp-config gives none",
+                );
+            }
             return match self.session.settings.mcp_servers.is_empty() {
                 true => self.say_styled(
                     style::MUTED,

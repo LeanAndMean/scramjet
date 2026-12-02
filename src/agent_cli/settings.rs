@@ -10,9 +10,9 @@ use super::sessions::Chains;
 use super::tree::Filter;
 use super::{background, theme};
 use scramjet::agent::{
-    CODING_TOOLS, ClaudeCode, Compacting, DEFAULT_TOOLS, HARNESS_TOOLS, McpServer, McpTransport,
-    Origin, Reach, Retries, SandboxMode, Set, UserShell, offline, sets_in, shortened,
-    write_replacing,
+    CODING_TOOLS, ClaudeCode, Compacting, DEFAULT_TOOLS, HARNESS_TOOLS, MCP_CALL, MCP_SEARCH,
+    McpServer, McpTransport, Origin, Reach, Retries, SandboxMode, Set, UserShell, offline, sets_in,
+    shortened, write_replacing,
 };
 use serde_json::{Map, Value, json};
 
@@ -690,6 +690,9 @@ pub(super) struct Settings {
     pub(super) mcp_servers: Vec<McpServer>,
     /// `disabledMcpServers`: the names of those not started, as Claude Code's (`/mcp disable`).
     pub(super) disabled_mcp_servers: Vec<String>,
+    /// `--mcp-config`'s servers, over those of their names, and whether `--strict-mcp-config`
+    /// leaves out the others: for the run, kept at `/reload`.
+    pub(super) run_mcp: (Vec<McpServer>, bool),
     /// `modelCatalogs`: the URLs of the model catalogs providers come from (`agent::Catalog`).
     pub(super) model_catalogs: Vec<String>,
     /// The project the sandbox's rows are for, and their default (`project`).
@@ -743,6 +746,24 @@ impl Settings {
         settings
     }
 
+    /// The MCP servers `--mcp-config` gives for the run in place of those of their names, and
+    /// with `--strict-mcp-config` (`run_mcp.1`) of all the others.
+    pub(super) fn set_run_mcp(&mut self, run_mcp: (Vec<McpServer>, bool)) {
+        if run_mcp.1 {
+            self.mcp_servers.clear();
+        }
+        self.with_servers(&run_mcp.0);
+        self.run_mcp = run_mcp;
+    }
+
+    /// Puts `servers` in place of the MCP servers of the same names, enabled.
+    pub(super) fn with_servers(&mut self, servers: &[McpServer]) {
+        let given = |name: &String| servers.iter().any(|server| &server.name == name);
+        self.mcp_servers.retain(|server| !given(&server.name));
+        self.disabled_mcp_servers.retain(|name| !given(name));
+        self.mcp_servers.extend(servers.iter().cloned());
+    }
+
     /// `/reload`: the file read again; one that cannot be read leaves the settings as they were,
     /// as Scramjet's reload does.
     pub(super) fn reload(&mut self) {
@@ -753,11 +774,13 @@ impl Settings {
             Ok(object) => {
                 let (recall, clones) = (self.recall.take(), self.clones.take());
                 let (retries_given, project) = (self.retries_given, self.project.take());
+                let run_mcp = std::mem::take(&mut self.run_mcp);
                 *self = Self::defaults(self.path.take());
                 (self.recall, self.clones) = (recall, clones);
                 (self.retries_given, self.project) = (retries_given, project);
                 self.apply(&object);
                 self.apply_project();
+                self.set_run_mcp(run_mcp);
             }
             Err(error) => self.warnings = vec![format!("{error}; kept as they were")],
         }
@@ -828,6 +851,7 @@ impl Settings {
             enabled_models: Vec::new(),
             mcp_servers: Vec::new(),
             disabled_mcp_servers: Vec::new(),
+            run_mcp: (Vec::new(), false),
             model_catalogs: Vec::new(),
             project: None,
             warnings: Vec::new(),
@@ -1975,7 +1999,8 @@ impl Settings {
     }
 
     /// The tools `names` lists that there are, on, and the others off; the harness's own stay
-    /// on when it names none of them, as before they could be turned off.
+    /// on when it names none of them, as before they could be turned off. A list limits only the
+    /// built-in tools, as Claude Code's `--tools`: the MCP tools stay on.
     fn read_tools(&mut self, path: &str, names: &[Value]) {
         let mut tools: Vec<String> = Vec::new();
         for name in names {
@@ -1993,6 +2018,7 @@ impl Settings {
         let harness = |tool: &String| HARNESS_TOOLS.contains(&tool.as_str());
         self.harness_off = match tools.iter().any(harness) {
             true => (HARNESS_TOOLS.iter())
+                .filter(|tool| ![MCP_SEARCH, MCP_CALL].contains(*tool))
                 .filter(|tool| !tools.iter().any(|on| on == *tool))
                 .map(|tool| tool.to_string())
                 .collect(),
@@ -2794,6 +2820,23 @@ fn recalled(path: &Path) -> Map<String, Value> {
     let text = std::fs::read(path).ok();
     text.and_then(|text| serde_json::from_slice(&text).ok())
         .unwrap_or_default()
+}
+
+/// The servers of a `.mcp.json`-shaped object, `{"mcpServers": {NAME: ENTRY, …}}`, as
+/// `--mcp-config` gives them; `what` starts each error.
+pub(super) fn mcp_config(text: &str, what: &str) -> Result<Vec<McpServer>, String> {
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| format!("{what}: not JSON: {error}"))?;
+    let Some(Value::Object(servers)) = value.get("mcpServers") else {
+        return Err(format!(
+            r#"{what}: needs "mcpServers", an object of servers by name, as .mcp.json has"#
+        ));
+    };
+    (servers.iter())
+        .map(|(name, entry)| {
+            mcp_server(name, entry).map_err(|why| format!("{what}: mcpServers: {name}: {why}"))
+        })
+        .collect()
 }
 
 /// An entry of `mcpServers`, as Claude Code's: `command`, with `args` and `env`, or for a server
@@ -3994,10 +4037,16 @@ mod tests {
         assert!(none.warnings.is_empty());
         let harness = settings_with(&scratch, r#"{"tools": ["read", "subagent"]}"#);
         assert_eq!(harness.tools, ["read"]);
+        // A list limits only the built-in tools: the MCP tools stay, as Claude Code's.
         let off: Vec<&str> = (HARNESS_TOOLS.into_iter())
-            .filter(|tool| *tool != "subagent")
+            .filter(|tool| !["subagent", MCP_SEARCH, MCP_CALL].contains(tool))
             .collect();
         assert_eq!(harness.harness_off, off);
+        let mcp_off = settings_with(
+            &scratch,
+            r#"{"tools": {"mcp_search": false, "mcp_call": false}}"#,
+        );
+        assert_eq!(mcp_off.harness_off, [MCP_SEARCH, MCP_CALL]);
 
         let switched = settings_with(
             &scratch,
@@ -4176,6 +4225,48 @@ or false; ignored"
             [format!(
                 "{path}: mcpServers must be an object of servers by name; ignored"
             )]
+        );
+    }
+
+    #[test]
+    fn mcp_config_servers_are_over_the_settings_and_kept_at_reload() {
+        let scratch = Scratch::new("mcp-config");
+        let mut settings = settings_with(
+            &scratch,
+            r#"{"mcpServers": {"a": {"command": "a"}, "b": {"command": "b"}},
+                "disabledMcpServers": ["b"]}"#,
+        );
+        let given = mcp_config(r#"{"mcpServers": {"b": {"command": "given"}}}"#, "--x");
+        settings.set_run_mcp((given.unwrap(), false));
+        let commands = |settings: &Settings| {
+            (settings.mcp_servers.iter())
+                .map(|server| match &server.transport {
+                    McpTransport::Program { command, .. } => command.clone(),
+                    McpTransport::Http { url, .. } => url.clone(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(commands(&settings), ["a", "given"]);
+        assert!(settings.disabled_mcp_servers.is_empty());
+        settings.reload();
+        assert_eq!(commands(&settings), ["a", "given"]);
+        settings.set_run_mcp((settings.run_mcp.0.clone(), true));
+        settings.reload();
+        assert_eq!(commands(&settings), ["given"]);
+        settings.set_run_mcp((Vec::new(), true));
+        assert!(settings.mcp_servers.is_empty());
+
+        assert_eq!(
+            mcp_config("{", "--x").unwrap_err(),
+            "--x: not JSON: EOF while parsing an object at line 1 column 1"
+        );
+        assert_eq!(
+            mcp_config(r#"{"a": {"command": "a"}}"#, "--x").unwrap_err(),
+            r#"--x: needs "mcpServers", an object of servers by name, as .mcp.json has"#
+        );
+        assert_eq!(
+            mcp_config(r#"{"mcpServers": {"a": {}}}"#, "--x").unwrap_err(),
+            "--x: mcpServers: a: command must be the program to run"
         );
     }
 

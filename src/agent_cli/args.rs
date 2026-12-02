@@ -68,9 +68,12 @@ Instructions and tools:
   --plugin-dir DIR         a command set or Claude Code plugin for this run (repeatable)
   --theme PATH             a theme file, or a directory of themes (repeatable)
   --no-themes              no themes but the built-in ones and those --theme names
-  -t, --tools LIST         the only tools the agent has, comma-separated
-  -nt, --no-tools          no tools at all
+  -t, --tools LIST         the only built-in tools the agent has, comma-separated; MCP
+                           servers' tools stay
+  -nt, --no-tools          no built-in tools at all
   -nbt, --no-builtin-tools no coding tools; Scramjet's own stay
+  --mcp-config FILE|JSON   MCP servers for this run, as .mcp.json lists them (repeatable)
+  --strict-mcp-config      only the MCP servers --mcp-config gives
 
 What the agent may do:
   --ask                    ask before each command, and each write or edit outside the
@@ -124,7 +127,7 @@ pub(super) const HELP_ALL: &str =
 [--thinking LEVEL] [--max-output-tokens N] [--retries N] [--cache-retention short|long]
 [--api-key KEY] [-c | -r [ID] | --session FILE|ID | --fork FILE|ID | --no-session] [-n NAME] [--session-dir DIR]
 [--bare] [--ephemeral] [--system-prompt TEXT] [--append-system-prompt TEXT]... [--no-context-files] [--no-directives]
-[--skill PATH]... [--no-skills] [--plugin-dir DIR]... [--theme PATH]... [--no-themes] [-t LIST | -nt | -nbt] [--ask]
+[--skill PATH]... [--no-skills] [--plugin-dir DIR]... [--theme PATH]... [--no-themes] [-t LIST | -nt | -nbt] [--mcp-config FILE|JSON]... [--strict-mcp-config] [--ask]
 [-s MODE] [--offline] [-p [--max-turns N] [--max-budget-usd AMOUNT] [--output-format text|json|stream-json]] [@FILE...] [MESSAGE...]
        scramjet --list-models [SEARCH] | --list-credential-stores | --export FILE [OUTPUT]
        scramjet --version
@@ -242,16 +245,26 @@ but to NO_PROXY's hosts and this machine.
                          directory
   --no-themes            no themes but the built-in ones and those --theme names: none from
                          the theme directories or the settings' themes
-  -t, --tools LIST       the only tools the agent has in this run, comma-separated:
-                         coding tools, in place of the settings' tools, and
-                         Scramjet's own (subagent, get_scramjet_user_input, get_command,
-                         handoff…), left out unless named; without handoff a command
-                         cannot finish, and waits for you after each reply
+  -t, --tools LIST       the only built-in tools the agent has in this run, comma-separated,
+                         as Claude Code's: coding tools, in place of the settings' tools,
+                         and Scramjet's own (subagent, get_scramjet_user_input,
+                         get_command, handoff…), left out unless named; without handoff a
+                         command cannot finish, and waits for you after each reply.
                          Claude Code's names (Bash, Read, Glob…) are taken, and spaces
-                         between names; default is the tools the agent has without it
-  -nt, --no-tools        no tools at all, unless --tools names some
+                         between names; default is the tools the agent has without it.
+                         The MCP servers' tools stay, whatever LIST names: no servers
+                         (--strict-mcp-config alone, /mcp disable) or the settings'
+                         \"tools\": {\"mcp_search\": false, \"mcp_call\": false} leave them out
+  -nt, --no-tools        no built-in tools at all, unless --tools names some
   -nbt, --no-builtin-tools
                          no coding tools, unless --tools names some; Scramjet's own stay
+  --mcp-config FILE|JSON MCP servers for this run only, as Claude Code's: a file, or JSON
+                         inline, holding {\"mcpServers\": {…}} as .mcp.json does, its
+                         entries as the settings' mcpServers takes them (repeatable); with
+                         the settings' servers, over those of the same names; nothing is
+                         saved
+  --strict-mcp-config    only the MCP servers --mcp-config gives: none of the settings'
+                         mcpServers; alone, no MCP servers
   --ask                  ask before each bash command and each write or edit outside the
                          project (answer `a` to stop asking until exit); by default tool
                          calls run without asking. Bash is not sandboxed
@@ -540,6 +553,10 @@ pub(super) struct Options {
     pub(super) no_themes: bool,
     /// `--tools`, `--no-tools` or `--no-builtin-tools`: the only tools of the run.
     pub(super) only_tools: Option<Vec<String>>,
+    /// `--mcp-config`: as typed, inline JSON or a file, read once the session starts.
+    pub(super) mcp_configs: Vec<String>,
+    /// `--strict-mcp-config`.
+    pub(super) strict_mcp_config: bool,
     pub(super) ask: bool,
     /// `--sandbox`: `Some(None)` for `danger-full-access`.
     pub(super) sandbox: Option<Option<SandboxMode>>,
@@ -626,6 +643,8 @@ impl Options {
             themes: Vec::new(),
             no_themes: false,
             only_tools: None,
+            mcp_configs: Vec::new(),
+            strict_mcp_config: false,
             ask: false,
             sandbox: None,
             add_dirs: Vec::new(),
@@ -811,6 +830,8 @@ and stream-json"
                 }
                 Some("-nt" | "--no-tools") => no_tools = true,
                 Some("-nbt" | "--no-builtin-tools") => no_builtin_tools = true,
+                Some("--mcp-config") => options.mcp_configs.push(value()?),
+                Some("--strict-mcp-config") => options.strict_mcp_config = true,
                 Some("--export") => options.export = Some(PathBuf::from(value()?)),
                 // As Scramjet's, a search is the next word unless it is an option or a file.
                 Some("--list-models") => {
@@ -1004,6 +1025,31 @@ mod tests {
         assert_eq!(name(&["hi"]), None);
         let error = parse(&["--name", " "]).err().unwrap();
         assert!(error.starts_with("--name needs a name\n"), "{error}");
+    }
+
+    #[test]
+    fn mcp_config_is_repeatable_and_strict_mcp_config_a_switch() {
+        let parse = |arguments: &[&str]| {
+            let options = Options::parse(arguments.iter().map(OsString::from));
+            let options = options.unwrap().unwrap();
+            (options.mcp_configs, options.strict_mcp_config)
+        };
+        assert_eq!(parse(&[]), (Vec::<String>::new(), false));
+        let given = [
+            "--mcp-config",
+            "a.json",
+            "--strict-mcp-config",
+            "--mcp-config",
+            "{}",
+        ];
+        assert_eq!(parse(&given), (vec!["a.json".into(), "{}".into()], true));
+        let missing = Options::parse(["--mcp-config"].into_iter().map(OsString::from));
+        assert!(
+            missing
+                .err()
+                .unwrap()
+                .starts_with("--mcp-config requires a value")
+        );
     }
 
     #[test]

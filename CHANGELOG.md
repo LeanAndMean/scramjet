@@ -4,6 +4,16 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.462.0 — MCP servers for one run
+
+### Added
+
+- `--mcp-config FILE|JSON` (repeatable) adds MCP servers for one run, from a file shaped as `.mcp.json` or the JSON itself, over the settings' of the same names; `--strict-mcp-config` uses only those, so `-nt --strict-mcp-config --mcp-config task.json` gives that server's tools alone. As Claude Code's; `scramjet acp` takes both.
+
+### Changed
+
+- `--tools`, `--no-tools` and the settings' `tools` list limit only the built-in tools, as Claude Code's `--tools`: the MCP servers' tools stay. A list such as `--tools Read,Glob` now offers the settings' MCP servers too; `/mcp disable`, `--strict-mcp-config` alone or `"tools": {"mcp_search": false, "mcp_call": false}` leave them out.
+
 ## 2.461.0 — The header banner's trail
 
 ### Changed

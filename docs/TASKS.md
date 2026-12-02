@@ -18,14 +18,6 @@ Last steer: b46cd86
 
 ## Current focus
 
-**138, MCP servers for one run** (`LeanAndMean/scramjet#18`, the user's; agreed at the steer of 2026-12-01), as Claude Code's:
-
-  - `--mcp-config FILE|JSON`, repeatable: a file path or inline JSON in `.mcp.json` shape (`{"mcpServers": {…}}`, entries as the settings' `mcpServers` read them), added to the settings' servers for this run only; nothing is saved. A server named in both: the flag's wins.
-  - `--strict-mcp-config`: only the servers `--mcp-config` names; the settings' `mcpServers` are ignored. Alone, it means no MCP servers.
-  - `--tools` and the settings' `tools` list limit only the built-in tools (Claude Code's `--tools`): the loaded servers' tools stay reachable, offered directly as `mcp__SERVER__TOOL` where they fit and through `mcp_search`/`mcp_call`, whatever the list names. So `-nt --strict-mcp-config --mcp-config task.json` gives exactly that server's tools. MCP is turned off by `--strict-mcp-config` with no `--mcp-config`, `/mcp disable`, or the object form `{"mcp_search": false, "mcp_call": false}`. This changes behavior: a list such as `--tools Read,Glob` exposes the settings' servers from now on. `--help-all`, the guides (configuration's MCP section, settings' `tools` row) and the CHANGELOG say so.
-  - ACP sessions keep their own `mcpServers` (the client's) beside these.
-  - Verified with local scripted MCP servers (as `src/agent/mcp/tests.rs`), and once by hand with `-p`; no live provider check is needed beyond the usual one or two requests if the tool list sent changes.
-
 **137, the keys we name are keys that work** (second steer of 2026-12-01; redesigned at the third, signed off at the fourth, [design](DESIGN.md#keys-that-work-in-every-terminal-third-steer-of-2026-12-01)): never tell a user to press a key that does not work on their system. Items 1–11 of the signed-off design are built (2.460.0; [TERMINALS.md](TERMINALS.md#key-reporting) says how each terminal was tried). Left:
 
   - Tried by the user on 2026-12-01 with the 2.461.0 `.exe` (hash checked against the build): in Windows Terminal natively, Shift+Enter makes a new line and `/hotkeys` names it. In inbox conhost (`conhost.exe scramjet.exe` from Win+R), Ctrl+V and Alt+V reach Scramjet (its "No image on the clipboard" message), so conhost keeps neither; Shift+Enter sends the prompt, Ctrl+Enter makes a new line (`\n`, as Ctrl+J); `/hotkeys` lists Shift+Enter / Ctrl+J, as the design has it (its note says why). Of Ctrl+Shift+V, Shift+Insert and a right click, only a right click pastes text there. For develop: record these in `docs/TERMINALS.md` (Windows Terminal's "built, not run" and conhost's "unchecked"), and fix the paste advice, which in conhost says "most terminals paste with Ctrl+Shift+V" (`paste_key`, `src/agent_cli/clipboard.rs`): name a right click there (a native Windows console without `WT_SESSION`), a fix within 137.
@@ -35,7 +27,7 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-138 (Current focus). Then 137's conhost paste advice (Current focus). Beyond those, none the loop can move alone: 137's Mac part and the lists below need the user, a Mac or others.
+137's conhost paste advice and its record in `docs/TERMINALS.md` (Current focus). Beyond that, none the loop can move alone: 137's Mac part and the lists below need the user, a Mac or others.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
 

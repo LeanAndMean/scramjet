@@ -81,7 +81,8 @@ mod writable;
 use args::{Options, OutputFormat, Start};
 use scramjet::agent::{
     self, Agent, AgentConfig, AgentError, AgentUi, Attached, CODING_TOOLS, Found, HARNESS_TOOLS,
-    ModelOption, Next, Providers, Sandbox, Session, SessionChoice, SkillOptions, SystemPrompt,
+    McpServer, ModelOption, Next, Providers, Sandbox, Session, SessionChoice, SkillOptions,
+    SystemPrompt,
 };
 use settings::Settings;
 use std::{
@@ -202,6 +203,7 @@ pub fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), String> 
     let mut settings = Settings::load_cloning();
     settings.in_project(&root);
     settings.retries_given = options.retries;
+    settings.set_run_mcp(run_mcp(&options)?);
     scramjet::agent::set_shell(
         settings.shell_path.clone(),
         settings.shell_command_prefix.clone(),
@@ -703,6 +705,30 @@ puts them on it";
         Ok(()) => said.to_owned(),
         Err(error) => format!("{said}. They cannot run: {error}"),
     })
+}
+
+/// The MCP servers `--mcp-config` gives, inline JSON or the files it names (from the current
+/// directory), a later one over an earlier one of its name, and whether `--strict-mcp-config`.
+fn run_mcp(options: &Options) -> Result<(Vec<McpServer>, bool), String> {
+    let mut servers: Vec<McpServer> = Vec::new();
+    for config in &options.mcp_configs {
+        let (text, what) = match config.trim_start().starts_with('{') {
+            true => (config.clone(), "--mcp-config".to_owned()),
+            false => {
+                let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+                let path = given_path(config, &cwd);
+                let what = format!("--mcp-config {config}");
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|error| format!("{what}: {}: {error}", path.display()))?;
+                (text, what)
+            }
+        };
+        for server in settings::mcp_config(&text, &what)? {
+            servers.retain(|known| known.name != server.name);
+            servers.push(server);
+        }
+    }
+    Ok((servers, options.strict_mcp_config))
 }
 
 /// A path the command line gives, as Scramjet resolves `--skill`'s: `~` is the home directory,
