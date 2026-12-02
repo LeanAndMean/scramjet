@@ -60,8 +60,8 @@ pub(super) struct Opening {
     pub(super) agents: usize,
 }
 
-const NAME: &str = "scramjet";
-const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+pub(super) const NAME: &str = "scramjet";
+pub(super) const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 /// Scramjet's logo (`assets/scramjet-logo.png`) in quarter cells: its strokes are as tall as wide,
 /// so each takes one quarter's row and two quarters' columns, its bevels a quarter cut from a
@@ -107,7 +107,7 @@ pub(super) fn rows(
     let marks = Marks(marked);
     let mut rows = match banner {
         Banner::Plain => vec![name_line()],
-        Banner::Header => vec![trailed(width, marks)],
+        Banner::Header => vec![name_line(), trail(marks)],
         Banner::Card => card(opening, width, full, marks),
         Banner::Logo => logo(opening, width, marks),
     };
@@ -175,18 +175,13 @@ fn name_line() -> String {
     format!("{name} {}", paint(style::BANNER_VERSION, VERSION))
 }
 
-/// The header's name row: its trail, an arrow and the name, or the name alone where all of it
-/// does not fit; a copy takes the name only.
-fn trailed(width: usize, marks: Marks) -> String {
-    let name = name_line();
-    if style::TRAIL + 2 + columns(&name) > width {
-        return name;
-    }
+/// The header's trail under its name and version, an arrow past them; a copy leaves it out.
+fn trail(marks: Marks) -> String {
     let trail: String = (style::trail().iter())
         .map(|cell| format!("{cell}━"))
         .collect();
     let arrow = paint(style::BANNER_ARROW, "▶");
-    format!("{trail}{RESET}{arrow} {}{name}", marks.from())
+    format!("{}{trail}{RESET}{arrow}", marks.rule())
 }
 
 /// A key and what it does, as Scramjet's hints show them; `None` without a key.
@@ -530,18 +525,22 @@ mod tests {
         assert!(
             logo[0].starts_with(RULE) && plain(&logo[1]).contains(&format!("   {FROM}{VERSION}"))
         );
-        // The header's copy starts at its name, past the trail.
+        // The header's copy leaves out the trail under its name.
         let header = rows(Banner::Header, &sample(), 70, false, true);
-        assert!(plain(&header[0]).starts_with(&format!("{}▶ {FROM}scramjet", "━".repeat(16))));
+        assert!(
+            header[1].starts_with(RULE) && !header[0].contains(FROM),
+            "{header:?}"
+        );
     }
 
     #[test]
-    fn the_headers_trail_gives_way_to_the_name_where_both_do_not_fit() {
-        let row = |width| shown(Banner::Header, &sample(), width, false).remove(0);
+    fn the_headers_trail_underlines_its_name_and_version() {
+        let rows = shown(Banner::Header, &sample(), 20, false);
         let name = format!("scramjet {VERSION}");
-        let fits = style::TRAIL + 2 + name.chars().count();
-        assert_eq!(row(fits), format!("{}▶ {name}", "━".repeat(16)));
-        assert_eq!(row(fits - 1), name);
+        assert_eq!(
+            rows[..2],
+            [name.clone(), format!("{}▶", "━".repeat(columns(&name)))]
+        );
     }
 
     #[test]
@@ -566,13 +565,13 @@ mod tests {
     #[test]
     fn the_header_shows_the_main_keys_then_what_was_loaded_and_every_key_expanded() {
         let rows = shown(Banner::Header, &sample(), 100, false);
-        assert_eq!(rows[0], format!("{}▶ scramjet {VERSION}", "━".repeat(16)));
+        assert_eq!(rows[0], format!("scramjet {VERSION}"));
         assert_eq!(
-            rows[1],
+            rows[2],
             "Esc interrupt · Ctrl+C/D clear/exit · / commands · ! bash · Ctrl+O more"
         );
         assert_eq!(
-            rows[2..],
+            rows[3..],
             [
                 "",
                 "[Context]",
@@ -588,14 +587,14 @@ mod tests {
         // Narrow, the keys take more rows.
         let rows = shown(Banner::Header, &sample(), 40, false);
         assert_eq!(
-            rows[1..3],
+            rows[2..4],
             [
                 "Esc interrupt · Ctrl+C/D clear/exit",
                 "/ commands · ! bash · Ctrl+O more"
             ]
         );
         let rows = shown(Banner::Header, &sample(), 100, true);
-        assert_eq!(rows[1], "Esc to interrupt");
+        assert_eq!(rows[2], "Esc to interrupt");
         assert!(
             rows.contains(&"/hotkeys for every key".to_owned()),
             "{rows:#?}"
@@ -612,7 +611,7 @@ mod tests {
         opening.providers = vec![("company".into(), "/packages/company".into())];
         let rows = shown(Banner::Header, &opening, 100, false);
         assert_eq!(
-            rows[6..],
+            rows[7..],
             [
                 "[Command sets]",
                 "  mach12",
@@ -642,7 +641,7 @@ mod tests {
         opening.claude_commands = vec![("/fix".into(), path.into())];
         let rows = shown(Banner::Header, &opening, 100, false);
         assert_eq!(
-            rows[6..11],
+            rows[7..12],
             ["[Command sets]", "  mach12", "", "[Commands]", "  /fix"]
         );
         let rows = shown(Banner::Card, &opening, 100, true);

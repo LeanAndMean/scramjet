@@ -5024,8 +5024,9 @@ def prompt_keys(read, until, send, output):
     # Ctrl+Home shows the conversation's start, Ctrl+End its end again.
     send(b'\x1b[1;5H')
     # Shortened, beside the hand-off.
-    rows = on_screen('\u219346')
-    assert rows[0] == '\u2501' * 16 + '\u25b6 scramjet v' + VERSION and ' \u203a go' in rows, rows
+    rows = on_screen('\u219347')
+    name = 'scramjet v' + VERSION
+    assert rows[:2] == [name, '\u2501' * len(name) + '\u25b6'] and ' \u203a go' in rows, rows
     send(b'\x1b[1;5F')
     rows = on_screen('Row 40 of the reply.')
     assert 'Row 1 of the reply.' not in '\n'.join(rows), rows
@@ -5235,7 +5236,7 @@ def fullscreen_mouse(read, until, send, output):
     # A press on the track puts the thumb's middle there, as far as it goes: at the top, the start.
     send(b'\x1b[<0;60;1M\x1b[<0;60;1m')
     rows = on_screen('more lines below')
-    assert '\u25b6 scramjet v' in rows[0], rows
+    assert rows[0].startswith('scramjet v') and rows[1].endswith('\u2501\u25b6'), rows
     below = int(re.search(r'(\d+) more lines below', '\n'.join(rows)).group(1))
     assert thumb == track * track // (track + below), (thumb, track, below)
     assert bar() == '\u2588' * thumb + '\u2502' * (track - thumb) + at_end[track:], bar()

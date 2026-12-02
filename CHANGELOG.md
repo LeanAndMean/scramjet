@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.463.0 — The header banner's trail under its name
+
+### Changed
+
+- The `header` banner's contrail moved under the name and version, as wide as they are with `▶` just past them, so the name is back at the top left; it now fades in from the background itself.
+
 ## 2.462.1 — Pasting in the Windows console
 
 ### Fixed

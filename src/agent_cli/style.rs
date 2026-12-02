@@ -353,8 +353,8 @@ impl Band {
     }
 }
 
-/// The cells of the header banner's trail.
-pub(super) const TRAIL: usize = 16;
+/// The cells of the header banner's trail, which underlines its name and version.
+pub(super) const TRAIL: usize = super::banner::NAME.len() + 1 + super::banner::VERSION.len();
 
 /// The escape sequences that start each of the trail's cells in the theme in use.
 pub(super) fn trail() -> &'static [String] {
@@ -364,9 +364,9 @@ pub(super) fn trail() -> &'static [String] {
     &table[SPECS.len() + 1 + BANDS.len()..]
 }
 
-/// The trail's colors: from the background a third of the way to the headings' color, through
-/// it, to the accent, blended in OKLab; from the headings' color without an exact background;
-/// all in the headings' color where the theme's are not exact, such as the terminal's palette.
+/// The trail's colors: from the background through the headings' color to the accent, blended
+/// in OKLab; from the headings' color without an exact background; all in the headings' color
+/// where the theme's are not exact, such as the terminal's palette.
 fn trail_table(theme: &Theme, mode: Mode) -> Vec<String> {
     let exact = |color| match color {
         Color::Rgb(r, g, b) => Some((r, g, b)),
@@ -380,9 +380,7 @@ fn trail_table(theme: &Theme, mode: Mode) -> Vec<String> {
     let (Some(through), Some(to)) = (exact(heading), exact(theme.color(Token::Accent))) else {
         return vec![foreground(heading); TRAIL];
     };
-    let from = exact(theme.background()).map_or(through, |background| {
-        super::palette::mix(background, through, 1.0 / 3.0)
-    });
+    let from = exact(theme.background()).unwrap_or(through);
     (0..TRAIL)
         .map(|cell| {
             let along = 2.0 * cell as f64 / (TRAIL - 1) as f64;
@@ -516,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn the_trail_runs_from_near_the_background_through_the_headings_color_to_the_accent() {
+    fn the_trail_runs_from_the_background_through_the_headings_color_to_the_accent() {
         let trail = |name| {
             let theme = Theme::built_in(name).unwrap();
             let table = table(&theme, Mode::TrueColor);
@@ -525,23 +523,11 @@ mod tests {
         };
         let (theme, cells) = trail("scramjet-dark");
         assert_eq!(cells.len(), TRAIL);
-        // scramjet-dark: a third of the way from #0c0c0c to #ff9e5a, then to #38e1ff.
+        // scramjet-dark: from #0c0c0c to #ff9e5a, then to #38e1ff.
         let exact = |color: Color| format!("\x1b[{}m", color.foreground(Mode::TrueColor).unwrap());
+        assert_eq!(cells[0], exact(theme.background()));
         assert_eq!(cells[TRAIL - 1], exact(theme.color(Token::Accent)));
-        assert_ne!(cells[0], exact(theme.color(Token::MdHeading)));
         assert!(cells.windows(2).all(|pair| pair[0] != pair[1]), "{cells:?}");
-        let Color::Rgb(r, g, b) = theme.background() else {
-            panic!()
-        };
-        let first = cells[0]
-            .trim_start_matches("\x1b[38;2;")
-            .trim_end_matches('m');
-        let first: Vec<u8> = first
-            .split(';')
-            .map(|value| value.parse().unwrap())
-            .collect();
-        let rgb = |values: &[u8]| (values[0], values[1], values[2]);
-        assert!(super::super::palette::distance(rgb(&first), (r, g, b)) > 0.1);
         // The terminal's palette: the headings' color in every cell.
         let (_, cells) = trail(TERMINAL_COLORS);
         assert!(

@@ -203,7 +203,7 @@ Investigate first, change no default key before the user signs off: the user app
 
 The user's principle for what the interface shows: be as transparent as possible about what the harness is doing, without overwhelming the user. What is shown, and when, follows what is useful to the user then, and a state that is nearly always the same shows only as its exception (a mark when auto-compaction is off, none while it is on). The footer is the example: the project's directory tells several Scramjets running side by side apart at a glance (the first message would not, and is long); the context's fill changes how the user drafts and acts, above all near the limit; the model and effort change with the work, so they always show; tokens per second is the one exception, short and useful for diagnosing and comparing providers. Taking any of them away harms the experience. The launch banner's lists of the context files (`CLAUDE.md`, `AGENTS.md`), command sets and skills by name build an understanding of what the harness loaded: a design does not trade that function for form (counts in place of names, cards that pass for the harness's own blocks). New interface is judged against this.
 
-The launch banner (same steer): `header` stays the default with all it shows, and gains a trail into its name ([THEMES.md](THEMES.md)).
+The launch banner (same steer): `header` stays the default with all it shows, and gains a trail under its name (since 2026-12-02; [THEMES.md](THEMES.md)).
 
 ## Essential responsibilities and invariants
 
