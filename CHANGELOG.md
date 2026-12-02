@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.462.1 — Pasting in the Windows console
+
+### Fixed
+
+- In the Windows console (conhost), where neither Ctrl+Shift+V nor Shift+Insert pastes, a failed image or clipboard paste now says the console pastes with a right click, not "most terminals paste with Ctrl+Shift+V".
+
 ## 2.462.0 — MCP servers for one run
 
 ### Added

@@ -186,13 +186,18 @@ fn unreadable(why: String, named: &AtomicBool) -> String {
         return why;
     }
     let var = |name: &str| env::var(name).unwrap_or_default();
-    format!("{why}; {}", paste_key(var, remote()))
+    format!("{why}; {}", paste_key(var, remote(), cfg!(windows)))
 }
 
 /// Which key pastes through the terminal itself, as the terminal the variables (`var`) name binds
-/// it by default, else as most do; a `remote` session's terminal may be a Mac's.
-fn paste_key(var: impl Fn(&str) -> String, remote: bool) -> &'static str {
-    if var("LC_TERMINAL") == "iTerm2" || var("TERM_PROGRAM") == "iTerm.app" {
+/// it by default, else as most do; a `remote` session's terminal may be a Mac's. A native
+/// (`windows`) program no other terminal names runs in the Windows console, where neither Ctrl+V
+/// nor Ctrl+Shift+V nor Shift+Insert pastes, but a right click does (the user, 2026-12-01).
+fn paste_key(var: impl Fn(&str) -> String, remote: bool, windows: bool) -> &'static str {
+    let unnamed = ["WT_SESSION", "TERM_PROGRAM", "TERM", "ConEmuPID"];
+    if windows && !remote && unnamed.iter().all(|name| var(name).is_empty()) {
+        "the Windows console pastes with a right click"
+    } else if var("LC_TERMINAL") == "iTerm2" || var("TERM_PROGRAM") == "iTerm.app" {
         "iTerm2 pastes with Command+V"
     } else if var("TERM_PROGRAM") == "Apple_Terminal" {
         "Apple's Terminal pastes with Command+V"
@@ -229,7 +234,7 @@ fn no_image() -> String {
     let var = |name: &str| env::var(name).unwrap_or_default();
     format!(
         "No image on the clipboard; for text, {}",
-        paste_key(var, false)
+        paste_key(var, false, cfg!(windows))
     )
 }
 
@@ -565,18 +570,29 @@ mod tests {
 
     #[test]
     fn the_first_unreadable_paste_names_the_terminals_own_paste_key() {
-        let key = |variables: &[(&str, &str)], remote: bool| {
+        let at = |variables: &[(&str, &str)], remote: bool, windows: bool| {
             let var = |name: &str| {
                 let value = variables.iter().find(|(set, _)| *set == name);
                 value.map_or_else(String::new, |(_, value)| (*value).to_owned())
             };
-            paste_key(var, remote)
+            paste_key(var, remote, windows)
         };
+        let key = |variables: &[(&str, &str)], remote: bool| at(variables, remote, false);
         let windows = [("WT_SESSION", "0b1c"), ("TERM_PROGRAM", "tmux")];
         assert_eq!(
             key(&windows, false),
             "Windows Terminal pastes with Ctrl+Shift+V"
         );
+        let native = |variables: &[(&str, &str)]| at(variables, false, true);
+        let console = "the Windows console pastes with a right click";
+        assert_eq!(native(&[("USERNAME", "someone")]), console);
+        assert_eq!(
+            native(&[("WT_SESSION", "0b1c")]),
+            "Windows Terminal pastes with Ctrl+Shift+V"
+        );
+        assert_ne!(native(&[("TERM_PROGRAM", "WezTerm")]), console);
+        assert_ne!(native(&[("ConEmuPID", "4242")]), console);
+        assert_ne!(native(&[("TERM", "xterm-256color")]), console);
         assert_eq!(
             key(&[("LC_TERMINAL", "iTerm2")], true),
             "iTerm2 pastes with Command+V"
