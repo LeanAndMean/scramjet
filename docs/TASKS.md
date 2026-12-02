@@ -26,17 +26,16 @@ Last steer: b46cd86
   - ACP sessions keep their own `mcpServers` (the client's) beside these.
   - Verified with local scripted MCP servers (as `src/agent/mcp/tests.rs`), and once by hand with `-p`; no live provider check is needed beyond the usual one or two requests if the tool list sent changes.
 
-**137, the keys we name are keys that work** (second steer of 2026-12-01; redesigned at the third, signed off at the fourth, [design](DESIGN.md#keys-that-work-in-every-terminal-third-steer-of-2026-12-01)): never tell a user to press a key that does not work on their system. Items 1–11 of the signed-off design are built (2.460.0; [TERMINALS.md](TERMINALS.md#key-reporting) says how each terminal was tried). Left, none of it the loop's to do alone:
+**137, the keys we name are keys that work** (second steer of 2026-12-01; redesigned at the third, signed off at the fourth, [design](DESIGN.md#keys-that-work-in-every-terminal-third-steer-of-2026-12-01)): never tell a user to press a key that does not work on their system. Items 1–11 of the signed-off design are built (2.460.0; [TERMINALS.md](TERMINALS.md#key-reporting) says how each terminal was tried). Left:
 
-  - The native `.exe` in Windows Terminal is built, not run: its kitty answer and `CSI > 1 u` are untried there (WSL's are tried). A window of its own with a logging relay, as for WSL, needs a native relay; or the user tries Shift+Enter in it.
-  - Conhost's own shortcuts (Ctrl+V) need keys pressed in it: the user tries, or approves desktop automation.
+  - Tried by the user on 2026-12-01 with the 2.461.0 `.exe` (hash checked against the build): in Windows Terminal natively, Shift+Enter makes a new line and `/hotkeys` names it. In inbox conhost (`conhost.exe scramjet.exe` from Win+R), Ctrl+V and Alt+V reach Scramjet (its "No image on the clipboard" message), so conhost keeps neither; Shift+Enter sends the prompt, Ctrl+Enter makes a new line (`\n`, as Ctrl+J); `/hotkeys` lists Shift+Enter / Ctrl+J, as the design has it (its note says why). Of Ctrl+Shift+V, Shift+Insert and a right click, only a right click pastes text there. For develop: record these in `docs/TERMINALS.md` (Windows Terminal's "built, not run" and conhost's "unchecked"), and fix the paste advice, which in conhost says "most terminals paste with Ctrl+Shift+V" (`paste_key`, `src/agent_cli/clipboard.rs`): name a right click there (a native Windows console without `WT_SESSION`), a fix within 137.
   - On a Mac (#2's checklist, when the user next asks to post there): Apple's Terminal's and iTerm2's answers to the kitty query and XTQMODKEYS, Shift+Enter, Option+Enter and Option+PgUp, Apple's Terminal's Shift+Up/Down and macOS's Ctrl+arrows, which `keepers_in` still names.
 
 New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work. Releases after the stable one are normal releases, for a version the user asks for (51).
 
 ## Next candidates
 
-138 (Current focus). Beyond it, none the loop can move alone: 137's remaining parts and the lists below need the user, a Mac or others.
+138 (Current focus). Then 137's conhost paste advice (Current focus). Beyond those, none the loop can move alone: 137's Mac part and the lists below need the user, a Mac or others.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
 
