@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.466.0 — A set's publication defaults for any tool
+
+### Changed
+
+- A set's `autonomy-defaults.yaml` may suggest a publication setting for any of its own top-level commands, whatever their `allowed-tools` say; the warning "ignored publication default for undeclared tool" is gone. `allowed-tools` is Claude Code's list of tools that run without asking, and limits nothing here.
+
 ## 2.465.0 — Publishing by your choice, for any set
 
 ### Changed

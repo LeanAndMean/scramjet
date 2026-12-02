@@ -6,7 +6,6 @@
 use super::Problem;
 use super::autonomy::{self, Publication, Publications, Suggestion};
 use super::claude_plugins;
-use super::subagent::ours;
 use super::yaml;
 use std::{
     fs,
@@ -410,9 +409,6 @@ pub struct Command {
     /// `delegate-only: true`): neither listed for the model nor run as a next step, and left out
     /// of the `/` list, though typed in full it runs.
     pub helper: bool,
-    /// The tools its `allowed-tools` names, `None` without a non-empty list. As in Scramjet,
-    /// they are advisory, but for the publication defaults its set may give it.
-    pub(super) allowed_tools: Option<Vec<String>>,
     body: String,
     /// What may follow it, from the frontmatter's `next:` block.
     pub(super) next: Option<Policy>,
@@ -536,9 +532,9 @@ impl Commands {
 
     /// The suggested edges and publication defaults of `set`'s `autonomy-defaults.yaml`, as
     /// Scramjet keeps them: edges for any command, a set before it suggesting one first, and
-    /// publication defaults only for the set's own top-level commands and the tools their
-    /// `allowed-tools` name. A project's sets may approve their own publications, as in
-    /// Scramjet.
+    /// publication defaults only for the set's own top-level commands, whatever their
+    /// `allowed-tools` (Scramjet keeps them to the tools named). A project's sets may approve
+    /// their own publications, as in Scramjet.
     fn add_defaults(&mut self, set: &Set) {
         let path = set.directory.join("autonomy-defaults.yaml");
         let text = match fs::read_to_string(&path) {
@@ -573,10 +569,10 @@ impl Commands {
             }
         }
         for (name, tools) in defaults {
-            let command = self
+            let owned = self
                 .get(&name)
-                .filter(|command| !command.helper && command.path.starts_with(&set.directory));
-            let Some(command) = command else {
+                .is_some_and(|command| !command.helper && command.path.starts_with(&set.directory));
+            if !owned {
                 self.warnings.push(Problem::in_file(
                     format!(
                         "{shown}: ignored publication defaults for non-owned top-level command \
@@ -585,22 +581,9 @@ impl Commands {
                     &path,
                 ));
                 continue;
-            };
-            let declared = |tool: &str| {
-                (command.allowed_tools.iter().flatten()).any(|allowed| allowed == tool)
-            };
-            let (kept, undeclared): (Vec<_>, Vec<_>) =
-                tools.into_iter().partition(|(tool, _)| declared(tool));
-            for (tool, _) in undeclared {
-                self.warnings.push(Problem::in_file(
-                    format!(
-                        "{shown}: ignored publication default for undeclared tool {name} → {tool}"
-                    ),
-                    &path,
-                ));
             }
-            if !kept.is_empty() {
-                self.publications.push((name, kept));
+            if !tools.is_empty() {
+                self.publications.push((name, tools));
             }
         }
     }
@@ -856,7 +839,6 @@ fn parse(
             false
         }
     };
-    let allowed_tools = allowed_tools(&frontmatter["allowed-tools"], file, notices);
     Ok(Command {
         name,
         path: PathBuf::from(file),
@@ -864,45 +846,9 @@ fn parse(
         described: described.is_some(),
         argument_hint: field("argument-hint").map(|hint| hint.trim().to_owned()),
         helper: hidden || delegate_only,
-        allowed_tools,
         body,
         next,
     })
-}
-
-/// The tools an `allowed-tools` value names, as Scramjet's `parseAllowedTools` reads a list or
-/// a comma-separated string, Claude Code's names read as ours; a list's entries that are not
-/// strings are noted and ignored.
-fn allowed_tools(raw: &Yaml, file: &str, notices: &mut Vec<String>) -> Option<Vec<String>> {
-    let tools: Vec<String> = match raw {
-        Yaml::Array(items) => {
-            let others: Vec<_> = items
-                .iter()
-                .filter(|item| item.as_str().is_none())
-                .collect();
-            if !others.is_empty() {
-                let entries = match others.len() {
-                    1 => "entry",
-                    _ => "entries",
-                };
-                let ignored = serde_json::Value::from_iter(others.iter().map(|item| json(item)));
-                notices.push(format!(
-                    "{file}: \"allowed-tools\" contains {} non-string {entries} (ignored: {ignored})",
-                    others.len()
-                ));
-            }
-            (items.iter().filter_map(Yaml::as_str))
-                .map(|tool| ours(tool.trim()).to_owned())
-                .filter(|tool| !tool.is_empty())
-                .collect()
-        }
-        Yaml::String(text) => (text.split(','))
-            .map(|tool| ours(tool.trim()).to_owned())
-            .filter(|tool| !tool.is_empty())
-            .collect(),
-        _ => Vec::new(),
-    };
-    (!tools.is_empty()).then_some(tools)
 }
 
 /// A YAML value as JavaScript's `JSON.stringify` writes it.
@@ -1688,7 +1634,7 @@ or agents directory, nor a models.json",
     }
 
     #[test]
-    fn a_sets_publication_defaults_hold_for_its_own_commands_and_their_declared_tools() {
+    fn a_sets_publication_defaults_hold_for_its_own_commands_whatever_their_allowed_tools() {
         let scratch = Scratch::new("publication-defaults");
         let global = scratch.0.join("global");
         scratch.file(
@@ -1715,11 +1661,8 @@ other:x:\n    create_pr: auto-approve\n  rs:gone:\n    create_pr: auto-approve\n
             default("rs:post", "add_issue_comment"),
             Some(Publication::Ask)
         );
-        for (command, tool) in [
-            ("rs:post", "create_pr"),
-            ("rs:helper", "create_pr"),
-            ("other:x", "create_pr"),
-        ] {
+        assert_eq!(default("rs:post", "create_pr"), Some(Publication::Auto));
+        for (command, tool) in [("rs:helper", "create_pr"), ("other:x", "create_pr")] {
             assert_eq!(default(command, tool), None, "{command} {tool}");
         }
         let file = |set: &str| global.join(set).join("autonomy-defaults.yaml");
@@ -1739,9 +1682,6 @@ other:x:\n    create_pr: auto-approve\n  rs:gone:\n    create_pr: auto-approve\n
                 .map(|warning| warning.text.clone())
                 .collect::<Vec<_>>(),
             [
-                format!(
-                    "{rs}: ignored publication default for undeclared tool rs:post → create_pr"
-                ),
                 format!(
                     "{rs}: ignored publication defaults for non-owned top-level command \"rs:helper\""
                 ),
@@ -1873,46 +1813,6 @@ x\n</scramjet-command-instructions>";
             "rs:x.md: malformed frontmatter — mapping values are not allowed in this context \
 at byte 14 line 1 column 15"
         );
-    }
-
-    #[test]
-    fn allowed_tools_are_a_list_or_a_comma_separated_string() {
-        let tools = |value: &str| {
-            let mut notices = Vec::new();
-            let content = format!("---\nallowed-tools: {value}\n---\nBody");
-            let command = parse("rs", "rs:x.md", &content, &mut notices).unwrap();
-            (command.allowed_tools, notices)
-        };
-        let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
-        assert_eq!(
-            tools("\n  - bash\n  - ' read '"),
-            (names(&["bash", "read"]), vec![])
-        );
-        assert_eq!(tools("bash, ,grep"), (names(&["bash", "grep"]), vec![]));
-        assert_eq!(
-            tools("[Bash, Read, Glob, MultiEdit, create_pr]").0,
-            names(&["bash", "read", "find", "edit", "create_pr"])
-        );
-        assert_eq!(
-            tools("[bash, 3, {a: 1}]"),
-            (
-                names(&["bash"]),
-                vec![
-                    "rs:x.md: \"allowed-tools\" contains 2 non-string entries (ignored: \
-[3,{\"a\":1}])"
-                        .to_owned()
-                ]
-            )
-        );
-        assert_eq!(
-            tools("[7]").1,
-            ["rs:x.md: \"allowed-tools\" contains 1 non-string entry \
-(ignored: [7])"]
-        );
-        // An empty list or another value restricts nothing.
-        for value in ["[]", "' , '", "true", ""] {
-            assert_eq!(tools(value).0, None, "{value}");
-        }
     }
 
     fn policy(next: &str) -> Result<Option<Policy>, String> {

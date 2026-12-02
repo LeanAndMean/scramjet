@@ -55,7 +55,7 @@ A running command can get another's instructions with the `get_command` tool: th
 
 ## Publications
 
-The tools that post to GitHub (`create_issue`, `create_pr`, `add_issue_comment`, `add_pr_comment`, through `gh`) show you the exact text before posting: Approve publication posts it, Cancel does not. You decide which commands post without asking, whatever their `allowed-tools` say: in `/settings` → Publishing, each set has a row per tool for all its commands, and each command its own rows, which go before the set's. Each choice is for this project (its `.scramjet/autonomy.yaml`) or all projects (your `~/.config/scramjet/autonomy.yaml`), the project's first; without one, what the set's `autonomy-defaults.yaml` suggests for a command that lists the tool in its `allowed-tools`, else ask. Posts without asking go only to the project's own repository (its `origin`); any other asks. Helpers (`user-invocable: false`) always ask.
+The tools that post to GitHub (`create_issue`, `create_pr`, `add_issue_comment`, `add_pr_comment`, through `gh`) show you the exact text before posting: Approve publication posts it, Cancel does not. You decide which commands post without asking, whatever their `allowed-tools` say: in `/settings` → Publishing, each set has a row per tool for all its commands, and each command its own rows, which go before the set's. Each choice is for this project (its `.scramjet/autonomy.yaml`) or all projects (your `~/.config/scramjet/autonomy.yaml`), the project's first; without one, what the set's `autonomy-defaults.yaml` suggests for the command, else ask. Posts without asking go only to the project's own repository (its `origin`); any other asks. Helpers (`user-invocable: false`) always ask.
 
 ```yaml
 publications:
