@@ -2224,18 +2224,9 @@ impl Settings {
         })
     }
 
-    /// `/mcp enable` and `disable`'s choice: the MCP servers not started; none leaves
-    /// `disabledMcpServers` out.
-    pub(super) fn set_disabled_mcp_servers(&mut self, names: Vec<String>) -> io::Result<()> {
-        self.disabled_mcp_servers = names.clone();
-        self.update(|object| match names.is_empty() {
-            true => drop(object.remove("disabledMcpServers")),
-            false => drop(object.insert("disabledMcpServers".into(), json!(names))),
-        })
-    }
-
-    /// Disables the MCP servers `names`, or enables them, leaving the file's other names as
-    /// they are: those of servers an ACP client gives in their place are not in memory.
+    /// `/mcp enable` and `disable`: disables the MCP servers `names`, or enables them, leaving
+    /// the file's other names as they are: those of servers `--mcp-config` or an ACP client
+    /// gives in their place are not in memory. None left drops `disabledMcpServers`.
     pub(super) fn set_mcp_servers_disabled(
         &mut self,
         names: &[String],
@@ -4450,13 +4441,31 @@ or false; ignored"
         settings.reload();
         assert_eq!(settings.disabled_mcp_servers, ["a"]);
         let saved = || -> Value { serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap() };
-        let names = vec!["a".to_owned(), "b".to_owned()];
-        settings.set_disabled_mcp_servers(names).unwrap();
+        settings
+            .set_mcp_servers_disabled(&["b".to_owned()], true)
+            .unwrap();
         assert_eq!(
             saved(),
             json!({"theme": "x", "disabledMcpServers": ["a", "b"]})
         );
-        settings.set_disabled_mcp_servers(Vec::new()).unwrap();
+        // A server --mcp-config gives in place of a disabled one stays disabled in the file.
+        settings.with_servers(&[McpServer {
+            name: "a".into(),
+            transport: McpTransport::Http {
+                url: "http://127.0.0.1:9/".into(),
+                headers: Vec::new(),
+            },
+        }]);
+        assert!(settings.disabled_mcp_servers == ["b"]);
+        settings
+            .set_mcp_servers_disabled(&["c".to_owned()], true)
+            .unwrap();
+        assert_eq!(
+            saved(),
+            json!({"theme": "x", "disabledMcpServers": ["a", "b", "c"]})
+        );
+        let all = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        settings.set_mcp_servers_disabled(&all, false).unwrap();
         assert_eq!(saved(), json!({"theme": "x"}));
     }
 

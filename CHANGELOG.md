@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.463.1 — Keypad keys, and /mcp keeping what is disabled
+
+### Fixed
+
+- In terminals with the kitty keyboard protocol (Windows Terminal, kitty, Ghostty, foot), the numpad's Enter sends again and its arrows, Home, End, PageUp/PageDown, Insert and Delete move as the main ones do, rather than typing a stray character.
+- `/mcp enable` and `/mcp disable` in a run with `--mcp-config` no longer drop from `disabledMcpServers` a settings server that the flag replaces for the run, which had made it start again in later runs.
+
 ## 2.463.0 — The header banner's trail under its name
 
 ### Changed

@@ -357,10 +357,16 @@ fn tilde(number: &str) -> Option<Code> {
 /// The key of a character's code with `modifiers`, as the kitty protocol and modifyOtherKeys
 /// report it; a printable character without Ctrl or Alt is text.
 fn codepoint(code: Option<&str>, modifiers: u8) -> Key {
-    let Some(c) = code
-        .and_then(|code| code.parse().ok())
-        .and_then(char::from_u32)
-    else {
+    let Some(number) = code.and_then(|code| code.parse::<u32>().ok()) else {
+        return Key::Ignored;
+    };
+    let number = match keypad(number) {
+        Some(Ok(code)) => return Key::Press(Press::new(code, modifiers)),
+        Some(Err(c)) => c as u32,
+        None if (57344..=57454).contains(&number) => return Key::Ignored,
+        None => number,
+    };
+    let Some(c) = char::from_u32(number) else {
         return Key::Ignored;
     };
     let code = match c {
@@ -380,6 +386,33 @@ fn codepoint(code: Option<&str>, modifiers: u8) -> Key {
         c => return Key::Press(printable(c, modifiers)),
     };
     Key::Press(Press::new(code, modifiers))
+}
+
+/// The kitty protocol's code for a keypad key, which it reports apart from the main keys: the
+/// key it stands for (`Ok`), or the character it types (`Err`).
+fn keypad(number: u32) -> Option<Result<Code, char>> {
+    Some(match number {
+        57399..=57408 => Err(char::from_digit(number - 57399, 10)?),
+        57409 => Err('.'),
+        57410 => Err('/'),
+        57411 => Err('*'),
+        57412 => Err('-'),
+        57413 => Err('+'),
+        57414 => Ok(Code::Enter),
+        57415 => Err('='),
+        57416 => Err(','),
+        57417 => Ok(Code::Left),
+        57418 => Ok(Code::Right),
+        57419 => Ok(Code::Up),
+        57420 => Ok(Code::Down),
+        57421 => Ok(Code::PageUp),
+        57422 => Ok(Code::PageDown),
+        57423 => Ok(Code::Home),
+        57424 => Ok(Code::End),
+        57425 => Ok(Code::Insert),
+        57426 => Ok(Code::Delete),
+        _ => return None,
+    })
 }
 
 fn mouse(report: &str, last: u8) -> Option<Mouse> {
@@ -520,6 +553,24 @@ pub(super) mod tests {
         );
         // Cut short, an answer types nothing of itself.
         assert_eq!(keys(b"\x1b]11;rgb:0c"), [Key::Ignored]);
+    }
+
+    #[test]
+    fn the_kitty_keypad_is_its_keys() {
+        assert_eq!(
+            keys(
+                b"\x1b[57414u\x1b[57414;5u\x1b[57399u\x1b[57412u\x1b[57417u\x1b[57426u\x1b[57427u"
+            ),
+            [
+                key("enter"),
+                key("ctrl+enter"),
+                Key::Text("0".into()),
+                Key::Text("-".into()),
+                key("left"),
+                key("delete"),
+                Key::Ignored,
+            ]
+        );
     }
 
     #[test]

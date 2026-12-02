@@ -527,11 +527,7 @@ tools into its page",
             true => disabled.retain(|listed| !changed.contains(listed)),
             false => disabled.extend(changed.iter().cloned()),
         }
-        if let Err(error) = self
-            .session
-            .settings
-            .set_disabled_mcp_servers(disabled.clone())
-        {
+        if let Err(error) = (self.session.settings).set_mcp_servers_disabled(&changed, !enable) {
             self.say(&format!("Error: settings not saved: {error}"));
         }
         self.session.agent.set_mcp_disabled(disabled);
