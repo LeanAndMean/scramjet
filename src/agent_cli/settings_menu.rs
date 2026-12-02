@@ -12,9 +12,9 @@ use super::theme::{Color, Listed, Mode, TERMINAL_COLORS};
 use super::theme_editor::ThemeEditor;
 use super::{background, editor, installed, palette, select, style};
 use scramjet::agent::{
-    Approval, Approvals, CODING_TOOLS, Choice, ClaudeCodeFound, Edge, HARNESS_TOOLS, Installed,
-    NextStep, NextSteps, Problem, Publication, Scope, Setting, config_directory, shortened,
-    write_replacing,
+    Approval, Approvals, CODING_TOOLS, Choice, Chosen, ClaudeCodeFound, Edge, HARNESS_TOOLS,
+    Installed, NextStep, NextSteps, Problem, Publication, Scope, Setting, config_directory,
+    shortened, write_replacing,
 };
 use std::{
     path::{Path, PathBuf},
@@ -44,10 +44,27 @@ const STEP_CHOICES: [(&str, Option<(Edge, Scope)>); 5] = [
     ),
     ("Autopilot decides", None),
 ];
-/// What a publication can be set to, in the order `/settings` offers them: ask, publish without
-/// asking, or as its set says.
-const APPROVAL_CHOICES: [Option<Publication>; 3] =
-    [Some(Publication::Ask), Some(Publication::Auto), None];
+/// What a publication can be set to, in the order `/settings` offers them; the last, what is
+/// more general decides.
+const APPROVAL_CHOICES: [(&str, Option<(Publication, Scope)>); 5] = [
+    (
+        "Ask me, in this project",
+        Some((Publication::Ask, Scope::Project)),
+    ),
+    (
+        "Ask me, in all projects",
+        Some((Publication::Ask, Scope::Global)),
+    ),
+    (
+        "Publish without asking, in this project",
+        Some((Publication::Auto, Scope::Project)),
+    ),
+    (
+        "Publish without asking, in all projects",
+        Some((Publication::Auto, Scope::Global)),
+    ),
+    ("", None),
+];
 const AUTOPILOT_DECIDES: &str = "With autopilot on, the recommended step runs after a 3-second \
     countdown; off, the next steps wait for you to choose.";
 const NEW_THEME: &str = "New theme…";
@@ -316,7 +333,7 @@ impl Interactive {
             let shown = self.setting_rows();
             let levels = !self.session.agent.effort_levels().is_empty();
             let problems = self.session.agent.next_steps().problems;
-            let publishing = self.session.agent.approvals().problem;
+            let publishing = self.session.agent.approvals().problems;
             let command_line_tools = self.session.agent.command_line_tools();
             let notes = (listed.iter())
                 .map(|row| match row {
@@ -334,8 +351,8 @@ impl Interactive {
                     Some(row @ Row::NextSteps) if !problems.is_empty() => {
                         format!("{} {}", row.description(), not_used(&problems))
                     }
-                    Some(row @ Row::Publishing) if let Some(problem) = &publishing => {
-                        format!("{} {}", row.description(), every_one_asks(problem))
+                    Some(row @ Row::Publishing) if !publishing.is_empty() => {
+                        format!("{} {}", row.description(), every_one_asks(&publishing))
                     }
                     Some(row) => row.description(),
                 })
@@ -393,7 +410,7 @@ impl Interactive {
                 Row::Tools => self.choose_tools(),
                 Row::Theme => self.choose_theme(),
                 Row::NextSteps => self.choose_next_steps(),
-                Row::Publishing => self.choose_approvals(),
+                Row::Publishing => self.choose_approvals(None),
                 Row::Installed => self.show_installed(),
                 Row::Autopilot => {
                     if let Err(error) = self
@@ -1012,10 +1029,16 @@ impl Interactive {
         self.set_next_step(step, STEP_CHOICES[index].1);
     }
 
-    /// The publications of each command whose policy can approve them, under the command, with
-    /// whether each asks first and who says so; Enter changes one, and Left and Right step it. The next publication uses
-    /// the file as changed.
-    fn choose_approvals(&mut self) {
+    /// The publications of every set: under its name, each tool for all its commands, then a
+    /// row for each command, which Enter opens (`command`: that command's tools only). Enter
+    /// changes a tool's, and Left and Right step it. The next publication uses the files as
+    /// changed.
+    fn choose_approvals(&mut self, command: Option<&str>) {
+        enum Line {
+            Heading,
+            Tool(usize),
+            Command(String),
+        }
         let mut at = 0;
         loop {
             let Some(screen) = &self.screen else {
@@ -1025,36 +1048,82 @@ impl Interactive {
             if approvals.list.is_empty() {
                 return;
             }
-            let width = (approvals.list.iter())
-                .map(|approval| publishes(approval.tool).0.width())
+            let names = (approvals.commands()).filter_map(|approval| approval.command.as_ref());
+            let width = (scramjet::agent::PUBLICATION_TOOLS.iter())
+                .map(|tool| publishes(tool).0.width())
+                .chain(names.map(|name| name.width() + 1))
                 .max()
                 .unwrap_or(0);
-            // A heading before each command's publications: `None` in `shown`.
             let mut rows = Vec::new();
-            let mut shown = Vec::new();
+            let mut lines = Vec::new();
             let mut notes = Vec::new();
+            let heading = |rows: &mut Vec<String>, lines: &mut Vec<Line>, text: String| {
+                rows.push(text);
+                lines.push(Line::Heading);
+            };
+            let mut named = None;
             for (index, approval) in approvals.list.iter().enumerate() {
-                if index == 0 || approvals.list[index - 1].command != approval.command {
-                    rows.push(format!("/{}", approval.command));
-                    shown.push(None);
-                    notes.push(String::new());
+                match (command, &approval.command) {
+                    (Some(wanted), Some(name)) if wanted == name => {
+                        if named.is_none() {
+                            heading(&mut rows, &mut lines, format!("/{name}"));
+                            named = Some(());
+                        }
+                    }
+                    (Some(_), _) => continue,
+                    (None, None) => {
+                        if approval.tool == scramjet::agent::PUBLICATION_TOOLS[0] {
+                            heading(&mut rows, &mut lines, approval.set.clone());
+                        }
+                    }
+                    (None, Some(name)) => {
+                        if approval.tool == scramjet::agent::PUBLICATION_TOOLS[0] {
+                            let own: Vec<_> = (approvals.list.iter())
+                                .filter(|other| other.command.as_ref() == Some(name))
+                                .collect();
+                            let shown = format!("/{name}");
+                            rows.push(format!("  {shown:width$}  {}", command_summary(&own)));
+                            lines.push(Line::Command(name.clone()));
+                        }
+                        continue;
+                    }
                 }
-                let value = approval_value(approval, approvals.problem.is_some());
+                let value = approval_value(approval, &approvals);
                 rows.push(format!("  {:width$}  {value}", publishes(approval.tool).0));
-                shown.push(Some(index));
-                notes.push(approval_note(approval, &approvals));
+                lines.push(Line::Tool(index));
             }
-            let headings = shown.iter().map(Option::is_none).collect();
+            for line in &lines {
+                match line {
+                    Line::Heading => notes.push(String::new()),
+                    Line::Tool(index) => {
+                        notes.push(approval_note(&approvals.list[*index], &approvals));
+                    }
+                    Line::Command(name) => notes.push(format!(
+                        "Enter shows /{name}'s own settings, which go before those for all its set's \
+                         commands."
+                    )),
+                }
+            }
+            let headings = lines
+                .iter()
+                .map(|line| matches!(line, Line::Heading))
+                .collect();
+            let stepping = (lines.iter())
+                .map(|line| matches!(line, Line::Tool(_)))
+                .collect();
             let visible = (editor::terminal_size().1 / 2).max(select::VISIBLE);
+            let title = match command {
+                Some(name) => format!("Publishing: /{name}"),
+                None => "Publishing".to_owned(),
+            };
             let picker = select::Picker::select(
-                "Publishing",
+                &title,
                 visible,
                 rows.len(),
-                at,
+                at.min(rows.len() - 1),
                 None,
                 |index, width| clip(&rows[index], width),
             );
-            let stepping = shown.iter().map(Option::is_some).collect();
             let picker = picker
                 .headed(headings)
                 .noting(select::step_hint("change", &[], "back"), notes)
@@ -1067,93 +1136,125 @@ impl Interactive {
                 _ => return,
             };
             at = index;
-            let Some(approval) = shown[index].map(|index| &approvals.list[index]) else {
-                continue;
-            };
-            match back {
-                None => self.choose_approval(&approvals, approval),
-                Some(back) => {
-                    let current =
-                        (APPROVAL_CHOICES.iter()).position(|&choice| choice == approval.setting);
-                    let next = select::stepped(current, APPROVAL_CHOICES.len(), back, |_| true);
-                    if let Some(next) = next {
-                        self.set_approval(approval, APPROVAL_CHOICES[next]);
+            match (&lines[index], back) {
+                (Line::Heading, _) | (Line::Command(_), Some(_)) => {}
+                (Line::Command(name), None) => self.choose_approvals(Some(name)),
+                (Line::Tool(index), None) => {
+                    self.choose_approval(&approvals, &approvals.list[*index])
+                }
+                (Line::Tool(index), Some(back)) => {
+                    let approval = &approvals.list[*index];
+                    let usable = |index: usize| match APPROVAL_CHOICES[index].1 {
+                        Some((_, Scope::Global)) => approvals.global.is_some(),
+                        _ => true,
+                    };
+                    let current = approval_choice(approval);
+                    if let Some(next) =
+                        select::stepped(current, APPROVAL_CHOICES.len(), back, usable)
+                    {
+                        self.set_approval(approval, APPROVAL_CHOICES[next].1);
                     }
                 }
             }
         }
     }
 
-    /// Whether `approval`'s publications ask first, publish without asking, or go as its set
-    /// says; saved at once, for all projects.
+    /// Whether `approval`'s publications ask first or publish without asking, for this project
+    /// or all projects, or go by what is more general; saved at once.
     fn choose_approval(&mut self, approvals: &Approvals, approval: &Approval) {
         let Some(screen) = &self.screen else {
             return;
         };
-        let set = set_of(&approval.command);
-        let default = asks(approval.default.unwrap_or(Publication::Ask));
-        let choices = [
-            ("Ask me".to_owned(), Some(Publication::Ask)),
-            ("Publish without asking".to_owned(), Some(Publication::Auto)),
-            (format!("As {set} says ({default})"), None),
-        ];
-        let current = (APPROVAL_CHOICES.iter())
-            .position(|&choice| choice == approval.setting)
-            .unwrap_or(2);
-        let global = (approvals.global.as_ref()).map(|path| shortened(&path.display().to_string()));
-        let saved = |what: &str| match &global {
-            Some(global) => format!("{what} Saved for all projects in {global}."),
-            None => "Not available: HOME is not set.".to_owned(),
+        let set = &approval.set;
+        let last = match &approval.command {
+            Some(_) => format!(
+                "As for all {set} commands ({})",
+                asks(fallback(approval, approvals))
+            ),
+            None => format!("As each {set} command says"),
         };
-        let notes = (choices.iter())
+        let current = approval_choice(approval);
+        let project = shortened(&approvals.project.display().to_string());
+        let global = (approvals.global.as_ref()).map(|path| shortened(&path.display().to_string()));
+        let held = match (&approval.command, whole_set(approval, approvals)) {
+            (Some(_), Some(row)) if row.in_project => {
+                format!(" Here, this project's setting for all {set} commands still holds.")
+            }
+            _ => String::new(),
+        };
+        let notes = (APPROVAL_CHOICES.iter())
             .map(|(_, choice)| match choice {
-                Some(Publication::Ask) => {
-                    saved("It shows you what it will publish and waits for your approval.")
+                Some((publication, Scope::Project)) => {
+                    format!(
+                        "{} Saved for this project in {project}.",
+                        publication_meaning(*publication)
+                    )
                 }
-                Some(Publication::Auto) => saved(
-                    "Published without showing it to you first, in the project's own repository \
-                     only.",
-                ),
-                None => {
-                    let says = match approval.default {
-                        None => format!("{set} says nothing about it, so it asks."),
-                        Some(Publication::Ask) => {
-                            format!("{set} has it ask, in its autonomy-defaults.yaml.")
+                Some((_, Scope::Global)) if global.is_none() => {
+                    "Not available: HOME is not set.".to_owned()
+                }
+                Some((publication, Scope::Global)) => {
+                    let instead = match approval.in_project {
+                        true => {
+                            ", and taken out of this project's file, whose setting would hold here"
                         }
-                        Some(Publication::Auto) => format!(
-                            "{set} has it publish without asking, in its autonomy-defaults.yaml."
+                        false => "",
+                    };
+                    let global = global.as_deref().unwrap_or_default();
+                    format!(
+                        "{} Saved for all projects in {global}{instead}.{held}",
+                        publication_meaning(*publication)
+                    )
+                }
+                None => {
+                    let by = match &approval.command {
+                        Some(_) => format!(
+                            "It goes by your setting for all {set} commands, else what {set} says, \
+                             else asks."
+                        ),
+                        None => format!(
+                            "Each command goes by its own setting, else what {set} says, else asks."
                         ),
                     };
-                    match (&global, approval.setting) {
-                        (Some(global), Some(_)) => {
-                            format!("{says} Takes your setting out of {global}.")
+                    let out = match (approval.in_project, approval.in_global) {
+                        (true, true) => {
+                            " Takes its settings out of this project's file and the file for all \
+                             projects."
                         }
-                        _ => says,
-                    }
+                        (true, false) => " Takes its setting out of this project's file.",
+                        (false, true) => " Takes its setting out of the file for all projects.",
+                        (false, false) => "",
+                    };
+                    by + out
                 }
             })
             .collect();
         let (_, does) = publishes(approval.tool);
-        let title = format!("When /{} {does}", approval.command);
+        let title = match &approval.command {
+            Some(name) => format!("When /{name} {does}"),
+            None => format!("When a {set} command {does}"),
+        };
+        let label = |index: usize| match APPROVAL_CHOICES[index] {
+            (_, None) => last.as_str(),
+            (label, _) => label,
+        };
         let picker = select::Picker::select(
             &title,
             select::VISIBLE,
-            choices.len(),
+            APPROVAL_CHOICES.len(),
+            current.unwrap_or(0),
             current,
-            Some(current),
-            |index, width| clip(&choices[index].0, width),
+            |index, width| clip(label(index), width),
         );
         let Some(index) = screen.pick(picker.noting(back_keys("select"), notes).held()) else {
             return;
         };
-        self.set_approval(approval, choices[index].1);
+        self.set_approval(approval, APPROVAL_CHOICES[index].1);
     }
 
-    fn set_approval(&mut self, approval: &Approval, chosen: Option<Publication>) {
+    fn set_approval(&mut self, approval: &Approval, chosen: Option<(Publication, Scope)>) {
         if let Err(error) =
-            self.session
-                .agent
-                .set_approval(&approval.command, approval.tool, chosen)
+            (self.session.agent).set_approval(&approval.key(), approval.tool, chosen)
         {
             self.say(&format!("Error: publishing not saved: {error}"));
         }
@@ -1470,11 +1571,6 @@ fn publishes(tool: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// The command set a command is from, which its name begins with.
-fn set_of(command: &str) -> &str {
-    command.split_once(':').map_or(command, |(set, _)| set)
-}
-
 fn asks(publication: Publication) -> &'static str {
     match publication {
         Publication::Ask => "ask me",
@@ -1482,30 +1578,105 @@ fn asks(publication: Publication) -> &'static str {
     }
 }
 
-/// Whether a command's publications with a tool ask first, and who says so.
-fn approval_value(approval: &Approval, problem: bool) -> String {
-    if problem {
-        return "ask me · the file has an error".into();
+/// Which of `APPROVAL_CHOICES` `approval` has: the last without a setting of its own, none
+/// when its own is hidden by one for all the set's commands in this project.
+fn approval_choice(approval: &Approval) -> Option<usize> {
+    if !approval.in_project && !approval.in_global {
+        return Some(APPROVAL_CHOICES.len() - 1);
     }
-    let from = match (approval.setting, approval.default) {
-        (Some(_), _) => "your setting".to_owned(),
-        (None, Some(_)) => format!("as {} says", set_of(&approval.command)),
-        (None, None) => "by default".to_owned(),
-    };
-    format!("{} · {from}", asks(approval.applies()))
+    match approval.setting {
+        Some(Chosen {
+            publication,
+            scope,
+            whole_set,
+        }) if !whole_set || approval.command.is_none() => {
+            (APPROVAL_CHOICES.iter()).position(|(_, choice)| *choice == Some((publication, scope)))
+        }
+        _ => None,
+    }
 }
 
-/// The note under a command's publications with a tool: what happens, and who says so.
+/// The row for all the commands of `approval`'s set, with its tool.
+fn whole_set<'a>(approval: &Approval, approvals: &'a Approvals) -> Option<&'a Approval> {
+    (approvals.list.iter())
+        .find(|row| row.command.is_none() && row.set == approval.set && row.tool == approval.tool)
+}
+
+/// What applies to a command's publications without its own setting: the user's for all its
+/// set's commands, else its set's default, else ask.
+fn fallback(approval: &Approval, approvals: &Approvals) -> Publication {
+    let set = whole_set(approval, approvals).and_then(|row| row.setting);
+    (set.map(|chosen| chosen.publication))
+        .or(approval.default)
+        .unwrap_or(Publication::Ask)
+}
+
+/// What a choice means, in a sentence.
+fn publication_meaning(publication: Publication) -> &'static str {
+    match publication {
+        Publication::Ask => "It shows you what it will publish and waits for your approval.",
+        Publication::Auto => {
+            "Published without showing it to you first, in the project's own repository only."
+        }
+    }
+}
+
+fn scope_words(scope: Scope) -> &'static str {
+    match scope {
+        Scope::Project => "this project",
+        Scope::Global => "all projects",
+    }
+}
+
+/// Whether publications with a tool ask first, and who says so.
+fn approval_value(approval: &Approval, approvals: &Approvals) -> String {
+    if !approvals.problems.is_empty() {
+        return "ask me · a file has an error".into();
+    }
+    let set = &approval.set;
+    match (approval.setting, &approval.command) {
+        (Some(chosen), Some(_)) if chosen.whole_set => format!(
+            "{} · all {set} commands, {}",
+            asks(chosen.publication),
+            scope_words(chosen.scope)
+        ),
+        (Some(chosen), _) => format!(
+            "{} · {}",
+            asks(chosen.publication),
+            scope_words(chosen.scope)
+        ),
+        (None, Some(_)) => match approval.default {
+            Some(publication) => format!("{} · as {set} says", asks(publication)),
+            None => "ask me · by default".to_owned(),
+        },
+        (None, None) => {
+            let suggested = (approvals.commands())
+                .any(|row| row.set == *set && row.tool == approval.tool && row.default.is_some());
+            match suggested {
+                true => format!("as {set} says for each"),
+                false => "ask me · by default".to_owned(),
+            }
+        }
+    }
+}
+
+/// The note under publications with a tool: what happens, and who says so.
 fn approval_note(approval: &Approval, approvals: &Approvals) -> String {
     let (_, does) = publishes(approval.tool);
-    let when = format!(
-        "When /{} {does} in the project's own repository",
-        approval.command
-    );
-    if let Some(problem) = &approvals.problem {
+    let set = &approval.set;
+    let when = match &approval.command {
+        Some(name) => format!("When /{name} {does} in the project's own repository"),
+        None => format!("When a {set} command {does} in the project's own repository"),
+    };
+    if !approvals.problems.is_empty() {
         return format!(
             "{when}, it waits for your approval. {}",
-            every_one_asks(problem)
+            every_one_asks(&approvals.problems)
+        );
+    }
+    if approval.setting.is_none() && approval.command.is_none() {
+        return format!(
+            "{when}, it goes by the command's own setting, else what {set} says, else asks."
         );
     }
     let what = match approval.applies() {
@@ -1517,41 +1688,60 @@ fn approval_note(approval: &Approval, approvals: &Approvals) -> String {
              checked."
         ),
     };
-    let set = set_of(&approval.command);
+    let project = shortened(&approvals.project.display().to_string());
     let global = (approvals.global.as_ref()).map(|path| shortened(&path.display().to_string()));
-    let from = match (approval.setting, approval.default) {
-        (Some(_), _) => format!(" Your setting, in {}.", global.unwrap_or_default()),
-        (None, Some(_)) => format!(" As {set} says, in its autonomy-defaults.yaml."),
-        (None, None) => format!(" {set} says nothing about it, so it asks."),
+    let file = |scope| match scope {
+        Scope::Project => project.clone(),
+        Scope::Global => global.clone().unwrap_or_default(),
+    };
+    let from = match approval.setting {
+        Some(chosen) if chosen.whole_set && approval.command.is_some() => format!(
+            " Your setting for all {set} commands, for {}, in {}.",
+            scope_words(chosen.scope),
+            file(chosen.scope)
+        ),
+        Some(chosen) => format!(
+            " Your setting for {}, in {}.",
+            scope_words(chosen.scope),
+            file(chosen.scope)
+        ),
+        None if approval.default.is_some() => {
+            format!(" As {set} says, in its autonomy-defaults.yaml.")
+        }
+        None => format!(" {set} says nothing about it, so it asks."),
     };
     what + &from
 }
 
-/// Why the file with the publication settings is not used.
-fn every_one_asks(problem: &str) -> String {
-    format!("Not used now, as {problem}; until that is fixed, every publication asks.")
+/// Why a file with the publication settings is not used.
+fn every_one_asks(problems: &[String]) -> String {
+    format!(
+        "Not used now, as {}; until that is fixed, every publication asks.",
+        problems.join("; ")
+    )
 }
 
-/// The value of `/settings`' row for publishing: how many ask first and how many do not.
+/// How many of `approvals` publish without asking, or that all ask.
+fn command_summary(approvals: &[&Approval]) -> String {
+    let auto = (approvals.iter())
+        .filter(|approval| approval.applies() == Publication::Auto)
+        .count();
+    match auto {
+        0 => "ask me for all".to_owned(),
+        auto => format!("publish without asking: {auto}"),
+    }
+}
+
+/// The value of `/settings`' row for publishing: how many of the commands' publications go
+/// without asking.
 fn approvals_summary(approvals: &Approvals) -> String {
-    if approvals.problem.is_some() {
-        return "ask me: the file has an error".into();
+    if !approvals.problems.is_empty() {
+        return "ask me: a file has an error".into();
     }
     if approvals.list.is_empty() {
-        return "no command publishes".into();
+        return "no command loaded".into();
     }
-    let count = |publication| {
-        (approvals.list.iter())
-            .filter(|approval| approval.applies() == publication)
-            .count()
-    };
-    [Publication::Ask, Publication::Auto]
-        .into_iter()
-        .map(|publication| (asks(publication), count(publication)))
-        .filter(|(_, count)| *count > 0)
-        .map(|(words, count)| format!("{words}: {count}"))
-        .collect::<Vec<_>>()
-        .join(" · ")
+    command_summary(&approvals.commands().collect::<Vec<_>>())
 }
 
 /// The value of `/settings`' row for the next steps: how many go which way.

@@ -4706,27 +4706,55 @@ def publications(read, until, send, output):
     send(b'\r')
     rows = on_screen('Filed.')
     assert ' Create issue publication verified:\n https://github.com/o/r/issues/5' in '\n'.join(rows), rows
-    # /settings: each publishing command's tools under it, whether each asks and who says so.
+    # /settings: each set's tools for all its commands, then a row for each command, whatever its
+    # allowed-tools say, with whether each asks and who says so.
     send(b'/settings\r')
     on_screen('Settings  \u2191\u2193 move')
     send(b'\x1b[A' * 8)
-    on_screen('\u203a ' + setting('Publishing', 'ask me: 1'))
+    on_screen('\u203a ' + setting('Publishing', 'ask me for all'))
     send(b'\r')
-    rows = on_screen('Publishing  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
-    at = rows.index('  /pub:post')
-    assert rows[at + 1] == '\u203a   create an issue  ask me \u00b7 as pub says', rows
-    note = ' '.join(row.strip() for row in rows[at + 2:])
-    assert 'When /pub:post creates an issue in the project\'s own repository, it shows you what it will ' \
-        'publish and waits for your approval. As pub says, in its autonomy-defaults.yaml.' in note, rows
-    send(b'\r')
-    rows = on_screen('When /pub:post creates an issue  \u2191\u2193 move')
-    assert '\u203a As pub says (ask me) \u2713' in rows, rows
-    send(b'\x1b[A')
-    rows = on_screen('\u203a Publish without asking')
+    on_screen('Publishing  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
+    tool = lambda label, value: '  ' + label.ljust(len('comment on a pull request')) + '  ' + value
+    command_row = '\u203a ' + tool('/pub:post', 'ask me for all')
+    end = time.monotonic() + 10
+    while command_row not in shown():
+        assert time.monotonic() < end, '\n'.join(shown())
+        send(b'\x1b[B')
+        read(.1)
+    rows = shown()
+    at = rows.index(command_row)
+    assert rows[at - 5].strip() == 'pub', rows
+    assert rows[at - 4] == '  ' + tool('create an issue', 'as pub says for each'), rows
+    assert rows[at - 3] == '  ' + tool('create a pull request', 'ask me \u00b7 by default'), rows
+    # The set's row: what each command goes by without a setting of the user's.
+    send(b'\x1b[A' * 4)
+    rows = on_screen('\u203a ' + tool('create an issue', 'as pub says for each'))
     note = ' '.join(row.strip() for row in rows)
-    assert "in the project's own repository only. Saved for all projects in" in note, rows
+    assert "When a pub command creates an issue in the project's own repository, it goes by the command's " \
+        'own setting, else what pub says, else asks.' in note, rows
     send(b'\r')
-    on_screen('\u203a   create an issue  publish without asking \u00b7 your setting')
+    rows = on_screen('When a pub command creates an issue  \u2191\u2193 move')
+    assert '\u203a As each pub command says \u2713' in rows, rows
+    send(b'\x1b[A' * 2)
+    rows = on_screen('\u203a Publish without asking, in this project')
+    note = ' '.join(row.strip() for row in rows)
+    assert "in the project's own repository only. Saved for this project in" in note, rows
+    send(b'\r')
+    # Clipped to the screen's 60 columns; the note says it whole.
+    rows = on_screen('\u203a ' + tool('create an issue', 'publish without asking \u00b7 th\u2026'))
+    note = ' '.join(row.strip() for row in rows)
+    assert 'Your setting for this project, in %s' % project in note, rows
+    # The command's own rows: what the set's row says holds, until it has its own.
+    send(b'\x1b[B' * 4)
+    on_screen('\u203a ' + tool('/pub:post', 'publish without asking: 1'))
+    send(b'\r')
+    rows = on_screen('Publishing: /pub:post  \u2191\u2193 move')
+    assert '\u203a ' + tool('create an issue', 'publish without asking \u00b7 al\u2026') in rows, rows
+    note = ' '.join(row.strip() for row in rows)
+    assert 'Your setting for all pub commands, for this project, in' in note, rows
+    assert '  ' + tool('comment on a pull request', 'ask me \u00b7 by default') in rows, rows
+    send(b'\x1b')
+    on_screen('\u203a ' + tool('/pub:post', 'publish without asking: 1'))
     send(b'\x1b')
     on_screen('\u203a ' + setting('Publishing', 'publish without asking: 1'))
     send(b'\x1b')
@@ -4798,8 +4826,11 @@ assert outputs[:2] == [verified, verified], outputs
 assert outputs[3] == 'Add issue comment publication cancelled. No remote write was performed.', outputs
 posts = [data for args, data in map(json.loads, open(forge_log)) if data is not None]
 assert posts == ['{"body":"It **breaks** on tabs.","title":"Fix the parser"}'] * 2, posts
-assert open(os.path.join(publishing, 'scramjet', 'autonomy.yaml')).read() == \
-    'publications:\n  pub:post:\n    create_issue: auto-approve\n'
+# Saved for this project, for all of pub's commands; nothing for all projects.
+project_publishing = os.path.join(project, '.scramjet', 'autonomy.yaml')
+assert open(project_publishing).read() == 'publications:\n  "pub:*":\n    create_issue: auto-approve\n'
+assert not os.path.exists(os.path.join(publishing, 'scramjet', 'autonomy.yaml'))
+os.remove(project_publishing)
 # In piped input the choice is a numbered line, and an empty one cancels: it may only separate prompts.
 for piped, outcome in [(b'file it\n\nthanks\n', 'cancelled'), (b'file it\n1\n', 'verified')]:
     logged = len(open(forge_log).readlines())

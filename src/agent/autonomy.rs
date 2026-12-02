@@ -1,7 +1,8 @@
 //! Scramjet's `autonomy.yaml`, as its `autonomy-settings.ts` reads it: `edges` say whether a
 //! completed command's recommended next command runs at once (`chain`) or waits for the user
-//! (`pause`), from the project's `.scramjet/autonomy.yaml`, then the global one; the global file's
-//! `publications` say whether a command's publication with a tool asks the user first. A command
+//! (`pause`), from the project's `.scramjet/autonomy.yaml`, then the global one; their
+//! `publications` say whether a command's publication with a tool asks the user first, for the
+//! command or all its set's commands (`<set>:*`). A command
 //! set's `autonomy-defaults.yaml` gives its own commands' publication defaults, and edges it
 //! suggests, which hold once the user applies them. `/settings` shows the edges of each
 //! command's next steps (`NextSteps`) and its publications (`Approvals`), and changes them.
@@ -104,7 +105,7 @@ impl Edges {
                 edges.diagnostics.push(Problem::in_file(text, path));
                 continue;
             }
-            match read(path, scope == "project") {
+            match read(path) {
                 Ok(None) => {}
                 Ok(Some(file)) => {
                     let unknown = unknown_commands(&file, commands);
@@ -140,7 +141,7 @@ impl Edges {
     #[cfg(test)]
     pub fn parse(text: &str) -> Self {
         Self {
-            layers: vec![parse(text, true).unwrap().edges],
+            layers: vec![parse(text).unwrap().edges],
             diagnostics: Vec::new(),
         }
     }
@@ -214,7 +215,7 @@ impl NextSteps {
                 problems.push(crate::os::left_out(Path::new(&shown_path(path)), owner));
                 return None;
             }
-            read(path, in_project).unwrap_or_else(|message| {
+            read(path).unwrap_or_else(|message| {
                 problems.push(format!("{}: {message}", shown_path(path)));
                 None
             })
@@ -300,14 +301,40 @@ impl NextSteps {
     }
 }
 
-/// A command's publications with one tool, as `/settings` shows them.
+/// The key of a publication setting for every top-level command of `set`.
+pub(super) fn whole_set(set: &str) -> String {
+    format!("{set}:*")
+}
+
+/// The command set a command is from, which its name begins with.
+pub(super) fn set_of(command: &str) -> &str {
+    command.split_once(':').map_or(command, |(set, _)| set)
+}
+
+/// The user's publication setting that applies, and where it is from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chosen {
+    pub publication: Publication,
+    pub scope: Scope,
+    /// It is the user's setting for all the set's commands (`<set>:*`).
+    pub whole_set: bool,
+}
+
+/// The publications with one tool of one command, or of all a set's commands, as `/settings`
+/// shows them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Approval {
-    pub command: String,
+    pub set: String,
+    /// `None`: all the set's top-level commands.
+    pub command: Option<String>,
     pub tool: &'static str,
-    /// The user's own setting, in the global file.
-    pub setting: Option<Publication>,
-    /// What the command's set says; with neither, the publication asks.
+    /// The user's setting that applies.
+    pub setting: Option<Chosen>,
+    /// The project's file has a setting of its own for it.
+    pub in_project: bool,
+    /// The global file has a setting of its own for it.
+    pub in_global: bool,
+    /// What the command's set says; with no setting of the user's either, the publication asks.
     pub default: Option<Publication>,
 }
 
@@ -315,70 +342,211 @@ impl Approval {
     /// What applies to a publication in the project's own repository, as the publication tools
     /// decide it: the user's setting, else the set's, else ask.
     pub fn applies(&self) -> Publication {
-        (self.setting.or(self.default)).unwrap_or(Publication::Ask)
+        (self.setting.map(|chosen| chosen.publication))
+            .or(self.default)
+            .unwrap_or(Publication::Ask)
+    }
+
+    /// The key its own setting has in the files.
+    pub fn key(&self) -> String {
+        self.command.clone().unwrap_or_else(|| whole_set(&self.set))
     }
 }
 
-/// The publications of the commands whose policy can approve them: those run by the user (not
-/// helpers), with each publication tool their `allowed-tools` name.
+/// The publications of every loaded set's top-level commands (not helpers), whatever their
+/// `allowed-tools` say: for each set, each tool for all its commands, then each command's.
 #[derive(Debug)]
 pub struct Approvals {
     pub list: Vec<Approval>,
-    /// The file the user's settings are in, for all projects.
+    /// The project's file.
+    pub project: PathBuf,
+    /// The file for all projects.
     pub global: Option<PathBuf>,
-    /// Why it cannot be used, shortened; then every publication asks.
-    pub problem: Option<String>,
+    /// Why a file cannot be used, shortened; then every publication asks.
+    pub problems: Vec<String>,
+}
+
+/// The publication settings of the project's file and the global one, as they are used: a
+/// project file another user owns is left out, as the edges leave it out.
+struct Files {
+    project: Publications,
+    global: Publications,
+    problems: Vec<String>,
+}
+
+impl Files {
+    fn read(global: Option<&Path>, root: &Path) -> Self {
+        let project = crate::os::join(root, PROJECT_FILE);
+        let mut problems = Vec::new();
+        let mut load = |path: Option<&Path>, in_project: bool| {
+            let path = path?;
+            if in_project && let Some(owner) = crate::os::stranger(path) {
+                problems.push(crate::os::left_out(Path::new(&shown_path(path)), owner));
+                return None;
+            }
+            read(path).unwrap_or_else(|message| {
+                problems.push(format!("{}: {message}", shown_path(path)));
+                None
+            })
+        };
+        let project = load(Some(&project), true).unwrap_or_default();
+        let global = load(global, false).unwrap_or_default();
+        Self {
+            project: project.publications,
+            global: global.publications,
+            problems,
+        }
+    }
+
+    /// The user's setting for `command`'s publications with `tool`: the project's before the
+    /// global one, in each the command's own before its set's.
+    fn resolve(&self, command: &str, tool: &str) -> Option<Chosen> {
+        let set = whole_set(set_of(command));
+        [
+            (&self.project, Scope::Project),
+            (&self.global, Scope::Global),
+        ]
+        .into_iter()
+        .find_map(|(file, scope)| {
+            let own = lookup(file, command, tool).map(|publication| (publication, false));
+            let set = || lookup(file, &set, tool).map(|publication| (publication, true));
+            let (publication, whole_set) = own.or_else(set)?;
+            Some(Chosen {
+                publication,
+                scope,
+                whole_set,
+            })
+        })
+    }
+}
+
+/// The user's setting for `command`'s publications with `tool` in the project's own repository,
+/// read afresh from the project's file under `root` and the `global` one; an error when either
+/// cannot be used.
+pub(super) fn publication_setting(
+    global: Option<&Path>,
+    root: &Path,
+    command: &str,
+    tool: &str,
+) -> Result<Option<Publication>, String> {
+    let files = Files::read(global, root);
+    if !files.problems.is_empty() {
+        return Err(files.problems.join("; "));
+    }
+    Ok(files
+        .resolve(command, tool)
+        .map(|chosen| chosen.publication))
 }
 
 impl Approvals {
     /// Read afresh, as the publication tools read the settings at each call.
-    pub(super) fn load(global: Option<&Path>, commands: &Commands) -> Self {
-        let (file, problem) = match global.map(|path| (path, read(path, false))) {
-            None | Some((_, Ok(None))) => (File::default(), None),
-            Some((_, Ok(Some(file)))) => (file, None),
-            Some((path, Err(message))) => (
-                File::default(),
-                Some(format!("{}: {message}", shown_path(path))),
-            ),
-        };
+    pub(super) fn load(global: Option<&Path>, root: &Path, commands: &Commands) -> Self {
+        let files = Files::read(global, root);
+        let usable = files.problems.is_empty();
         let mut list = Vec::new();
-        for command in commands.list().iter().filter(|command| !command.helper) {
-            let declared = |tool: &str| {
-                (command.allowed_tools.iter().flatten()).any(|allowed| allowed == tool)
-            };
-            for tool in PUBLICATION_TOOLS.into_iter().filter(|tool| declared(tool)) {
+        let top: Vec<_> = (commands.list().iter())
+            .filter(|command| !command.helper)
+            .collect();
+        let mut sets: Vec<&str> = Vec::new();
+        for command in &top {
+            if !sets.contains(&set_of(&command.name)) {
+                sets.push(set_of(&command.name));
+            }
+        }
+        for set in sets {
+            let key = whole_set(set);
+            for tool in PUBLICATION_TOOLS {
+                let setting = (usable.then(|| {
+                    [
+                        (&files.project, Scope::Project),
+                        (&files.global, Scope::Global),
+                    ]
+                    .into_iter()
+                    .find_map(|(file, scope)| {
+                        Some(Chosen {
+                            publication: lookup(file, &key, tool)?,
+                            scope,
+                            whole_set: true,
+                        })
+                    })
+                }))
+                .flatten();
                 list.push(Approval {
-                    command: command.name.clone(),
+                    set: set.to_owned(),
+                    command: None,
                     tool,
-                    setting: lookup(&file.publications, &command.name, tool),
-                    default: commands.publication_default(&command.name, tool),
+                    setting,
+                    in_project: lookup(&files.project, &key, tool).is_some(),
+                    in_global: lookup(&files.global, &key, tool).is_some(),
+                    default: None,
                 });
+            }
+            for command in top.iter().filter(|command| set_of(&command.name) == set) {
+                for tool in PUBLICATION_TOOLS {
+                    let name = &command.name;
+                    list.push(Approval {
+                        set: set.to_owned(),
+                        command: Some(name.clone()),
+                        tool,
+                        setting: (usable.then(|| files.resolve(name, tool))).flatten(),
+                        in_project: lookup(&files.project, name, tool).is_some(),
+                        in_global: lookup(&files.global, name, tool).is_some(),
+                        default: commands.publication_default(name, tool),
+                    });
+                }
             }
         }
         Self {
             list,
+            project: crate::os::join(root, PROJECT_FILE),
             global: global.map(Path::to_path_buf),
-            problem,
+            problems: files.problems,
         }
+    }
+
+    /// The commands' rows, without the sets'.
+    pub fn commands(&self) -> impl Iterator<Item = &Approval> {
+        self.list
+            .iter()
+            .filter(|approval| approval.command.is_some())
     }
 }
 
-/// Sets whether `command`'s publications with `tool` ask first, in the global file; with no
-/// choice, the user's setting goes and the command's set decides.
+/// Sets whether the publications with `tool` of the command or set (`<set>:*`) `key` names ask
+/// first: in the file of the chosen scope, and for all projects without the project's own
+/// setting, which would hide it here; with no choice, neither file keeps a setting for it.
 pub(super) fn choose_publication(
     global: Option<&Path>,
-    command: &str,
+    root: &Path,
+    key: &str,
     tool: &str,
-    choice: Option<Publication>,
+    choice: Option<(Publication, Scope)>,
 ) -> Result<(), String> {
-    let global = global.ok_or("no file for all projects: HOME is not set")?;
-    update(global, false, |file| {
-        if lookup(&file.publications, command, tool) == choice {
-            return false;
+    let project = crate::os::join(root, PROJECT_FILE);
+    let global = || global.ok_or("no file for all projects: HOME is not set");
+    let change = |path: &Path, publication: Option<Publication>| {
+        update(path, |file| {
+            if lookup(&file.publications, key, tool) == publication {
+                return false;
+            }
+            set(&mut file.publications, key, tool, publication);
+            true
+        })
+    };
+    match choice {
+        Some((publication, Scope::Project)) => change(&project, Some(publication)),
+        Some((publication, Scope::Global)) => {
+            change(global()?, Some(publication))?;
+            change(&project, None)
         }
-        set(&mut file.publications, command, tool, choice);
-        true
-    })
+        None => {
+            change(&project, None)?;
+            match global() {
+                Ok(path) => change(path, None),
+                Err(_) => Ok(()),
+            }
+        }
+    }
 }
 
 /// The setting `file` has for `source` → `target` itself.
@@ -401,15 +569,15 @@ pub(super) fn choose(
     let target = target.unwrap_or("*");
     let global = || global.ok_or("no file for all projects: HOME is not set");
     match choice {
-        Some((edge, Scope::Project)) => change(&project, true, source, target, Some(edge)),
+        Some((edge, Scope::Project)) => change(&project, source, target, Some(edge)),
         Some((edge, Scope::Global)) => {
-            change(global()?, false, source, target, Some(edge))?;
-            change(&project, true, source, target, None)
+            change(global()?, source, target, Some(edge))?;
+            change(&project, source, target, None)
         }
         None => {
-            change(&project, true, source, target, None)?;
+            change(&project, source, target, None)?;
             match global() {
-                Ok(path) => change(path, false, source, target, None),
+                Ok(path) => change(path, source, target, None),
                 Err(_) => Ok(()),
             }
         }
@@ -424,15 +592,15 @@ pub(super) fn apply(
     steps: &[&NextStep],
     scope: Scope,
 ) -> Result<usize, String> {
-    let (path, in_project) = match scope {
-        Scope::Project => (crate::os::join(root, PROJECT_FILE), true),
+    let path = match scope {
+        Scope::Project => crate::os::join(root, PROJECT_FILE),
         Scope::Global => {
             let global = global.ok_or("no file for all projects: HOME is not set")?;
-            (global.to_path_buf(), false)
+            global.to_path_buf()
         }
     };
     let mut applied = 0;
-    update(&path, in_project, |file| {
+    update(&path, |file| {
         for step in steps {
             let target = step.target.as_deref().unwrap_or("*");
             if let Some(suggestion) = step.suggestion()
@@ -448,14 +616,8 @@ pub(super) fn apply(
 }
 
 /// Sets `source` → `target` to `edge` in the file at `path`, or takes it out.
-fn change(
-    path: &Path,
-    in_project: bool,
-    source: &str,
-    target: &str,
-    edge: Option<Edge>,
-) -> Result<(), String> {
-    update(path, in_project, |file| {
+fn change(path: &Path, source: &str, target: &str, edge: Option<Edge>) -> Result<(), String> {
+    update(path, |file| {
         if exact(file, source, target) == edge {
             return false;
         }
@@ -485,14 +647,10 @@ fn set<T>(entries: &mut Vec<(String, Vec<(String, T)>)>, name: &str, key: &str, 
 
 /// Changes the file at `path` as `change` does, when it says it changed it. A file that would
 /// not change is not written, and one left with no settings is removed, as Scramjet removes it.
-fn update(
-    path: &Path,
-    in_project: bool,
-    change: impl FnOnce(&mut File) -> bool,
-) -> Result<(), String> {
+fn update(path: &Path, change: impl FnOnce(&mut File) -> bool) -> Result<(), String> {
     let shown = shown_path(path);
     lock::locked(path, || {
-        let mut file = read(path, in_project)?.unwrap_or_default();
+        let mut file = read(path)?.unwrap_or_default();
         if !change(&mut file) {
             return Ok(());
         }
@@ -551,19 +709,6 @@ fn yaml_scalar(name: &str) -> String {
 
 fn shown_path(path: &Path) -> String {
     shortened(&path.display().to_string())
-}
-
-/// The user's setting in the `global` file for `command`'s publications with `tool`, read
-/// afresh; an error when the file cannot be used.
-pub(super) fn publication_override(
-    global: Option<&Path>,
-    command: &str,
-    tool: &str,
-) -> Result<Option<Publication>, String> {
-    let Some(file) = global.map(|path| read(path, false)).transpose()?.flatten() else {
-        return Ok(None);
-    };
-    Ok(lookup(&file.publications, command, tool))
 }
 
 /// The setting for `command` and `tool` among `publications`.
@@ -627,9 +772,9 @@ pub(super) fn defaults(
 }
 
 /// The file at `path`, `None` when there is none, or why it cannot be used.
-fn read(path: &Path, project: bool) -> Result<Option<File>, String> {
+fn read(path: &Path) -> Result<Option<File>, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text, project).map(Some),
+        Ok(text) => parse(&text).map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("autonomy.yaml: failed to load config: {error}")),
     }
@@ -639,7 +784,11 @@ fn read(path: &Path, project: bool) -> Result<Option<File>, String> {
 fn unknown_commands(file: &File, commands: &Commands) -> Vec<String> {
     let mut warnings = unknown_in_edges(&file.edges, commands);
     for (command, _) in &file.publications {
-        if commands.get(command).is_none() {
+        let known = match command.strip_suffix(":*") {
+            Some(set) => (commands.list().iter()).any(|known| set_of(&known.name) == set),
+            None => commands.get(command).is_some(),
+        };
+        if !known {
             warnings.push(format!("unknown publication command \"{command}\""));
         }
     }
@@ -668,7 +817,7 @@ fn load(text: &str) -> Result<Yaml, String> {
 }
 
 /// A file's settings, with Scramjet's errors for what it rejects.
-fn parse(text: &str, project: bool) -> Result<File, String> {
+fn parse(text: &str) -> Result<File, String> {
     let document = load(text)?;
     let root = match &document {
         Yaml::Null => return Ok(File::default()),
@@ -676,12 +825,6 @@ fn parse(text: &str, project: bool) -> Result<File, String> {
         _ => return Err("autonomy.yaml: root must be a map".into()),
     };
     let key = |yaml: &Yaml| yaml_key(yaml);
-    if project && root.keys().any(|k| key(k) == "publications") {
-        return Err(
-            "autonomy.yaml: publications are global-only; use the global autonomy configuration"
-                .into(),
-        );
-    }
     if let Some(unknown) = root
         .keys()
         .map(key)
@@ -1016,7 +1159,7 @@ publications:\n  rs:loop:\n    create_pr: auto-approve\n"
             text(&project).as_deref(),
             Some("edges:\n  rs:loop:\n    \"*\": chain\n")
         );
-        let read_back = parse(&text(&global).unwrap(), false).unwrap();
+        let read_back = parse(&text(&global).unwrap()).unwrap();
         assert_eq!(
             read_back.edges,
             [(
@@ -1153,7 +1296,7 @@ publications:\n  rs:loop:\n    create_pr: auto-approve\n"
     }
 
     #[test]
-    fn approvals_list_each_publishing_commands_tools_with_who_says_what() {
+    fn approvals_list_every_sets_tools_then_each_commands_with_who_says_what() {
         let scratch = ScratchDir::new(std::env::temp_dir().join(format!(
             "scramjet-autonomy-approvals-{}",
             std::process::id()
@@ -1182,103 +1325,141 @@ publications:\n  rs:loop:\n    create_pr: auto-approve\n"
             &root.join("none"),
         ));
         let global = root.join("autonomy.yaml");
-        let approval = |tool, setting, default| Approval {
-            command: "rs:post".into(),
-            tool,
-            setting,
-            default,
-        };
-        // Without the user's file the set decides, in the tools' order; a helper
-        // and one that names no publication tool have none.
-        let approvals = Approvals::load(Some(&global), &commands);
-        assert_eq!(
-            (approvals.list.as_slice(), approvals.problem),
-            (
-                [
-                    approval("create_issue", None, Some(Publication::Ask)),
-                    approval("add_pr_comment", None, Some(Publication::Auto)),
-                ]
-                .as_slice(),
-                None
-            )
-        );
-        assert_eq!(
-            approvals
-                .list
-                .iter()
+        let load = || Approvals::load(Some(&global), root, &commands);
+        let applies = |approvals: &Approvals, key: &str| -> Vec<Publication> {
+            (approvals.list.iter())
+                .filter(|approval| approval.key() == key)
                 .map(Approval::applies)
-                .collect::<Vec<_>>(),
-            [Publication::Ask, Publication::Auto]
-        );
-        // The user's setting comes first; with neither, it asks.
+                .collect()
+        };
+        use Publication::{Ask, Auto};
+        // The set's row for each tool, then each top-level command's, whatever its
+        // allowed-tools say; a helper has none. Without the user's files the set decides.
+        let approvals = load();
+        let keys: Vec<_> = (approvals.list.iter())
+            .map(|approval| (approval.key(), approval.tool))
+            .collect();
+        let rows = |key: &str| PUBLICATION_TOOLS.map(|tool| (key.to_owned(), tool));
         assert_eq!(
-            approval("create_pr", None, None).applies(),
-            Publication::Ask
+            keys,
+            [rows("rs:*"), rows("rs:plain"), rows("rs:post")].concat()
         );
+        assert!(approvals.problems.is_empty());
+        assert_eq!(applies(&approvals, "rs:post"), [Ask, Ask, Ask, Auto]);
+        assert_eq!(applies(&approvals, "rs:plain"), [Ask; 4]);
+        assert_eq!(approvals.commands().count(), 8);
+        // The project's file goes before the global one, and in each a command's own setting
+        // before the one for all its set's commands.
         std::fs::write(
             &global,
-            "publications:\n  rs:post:\n    create_issue: auto-approve\n    add_pr_comment: always-ask\n",
+            "publications:\n  rs:*:\n    create_issue: auto-approve\n    add_pr_comment: always-ask\n\
+\x20 rs:post:\n    create_pr: auto-approve\n",
         )
         .unwrap();
-        let approvals = Approvals::load(Some(&global), &commands);
+        file(
+            ".scramjet/autonomy.yaml",
+            "publications:\n  rs:*:\n    create_pr: always-ask\n  rs:plain:\n    add_issue_comment: auto-approve\n",
+        );
+        let approvals = load();
+        assert_eq!(applies(&approvals, "rs:post"), [Auto, Ask, Ask, Ask]);
+        assert_eq!(applies(&approvals, "rs:plain"), [Auto, Ask, Auto, Ask]);
+        let row = |key: &str, tool: &str| {
+            (approvals.list.iter())
+                .find(|approval| approval.key() == key && approval.tool == tool)
+                .unwrap()
+                .clone()
+        };
+        let post = row("rs:post", "create_pr");
         assert_eq!(
-            approvals
-                .list
-                .iter()
-                .map(Approval::applies)
-                .collect::<Vec<_>>(),
-            [Publication::Auto, Publication::Ask]
+            (post.setting, post.in_project, post.in_global),
+            (
+                Some(Chosen {
+                    publication: Ask,
+                    scope: Scope::Project,
+                    whole_set: true
+                }),
+                false,
+                true
+            )
+        );
+        assert_eq!(row("rs:*", "create_pr").default, None);
+        assert_eq!(row("rs:post", "add_pr_comment").default, Some(Auto));
+        assert_eq!(
+            publication_setting(Some(&global), root, "rs:post", "create_issue"),
+            Ok(Some(Auto))
+        );
+        assert_eq!(
+            publication_setting(Some(&global), root, "rs:post", "add_issue_comment"),
+            Ok(None)
         );
         // A file that cannot be used says why; the publication tools then ask.
         std::fs::write(&global, "publications: [\n").unwrap();
-        let approvals = Approvals::load(Some(&global), &commands);
+        let approvals = load();
         assert!(
             approvals
                 .list
                 .iter()
                 .all(|approval| approval.setting.is_none())
         );
-        let problem = approvals.problem.unwrap();
+        let problem = &approvals.problems[0];
         assert!(
             problem.starts_with(&format!("{}: autonomy.yaml:", crate::os::tilde(&global))),
             "{problem}"
         );
+        assert!(publication_setting(Some(&global), root, "rs:plain", "create_pr").is_err());
     }
 
     #[test]
-    fn choosing_a_publication_setting_writes_the_global_file_the_tools_read() {
+    fn choosing_a_publication_setting_writes_the_file_of_its_scope() {
         let scratch = ScratchDir::new(
             std::env::temp_dir().join(format!("scramjet-autonomy-approve-{}", std::process::id())),
         );
-        let global = scratch.0.join("config/scramjet/autonomy.yaml");
+        let root = &scratch.0;
+        let global = root.join("config/scramjet/autonomy.yaml");
+        let project = root.join(".scramjet/autonomy.yaml");
         let choose =
-            |tool, choice| choose_publication(Some(&global), "rs:post", tool, choice).unwrap();
-        let text = || std::fs::read_to_string(&global).ok();
-        choose("create_issue", Some(Publication::Auto));
+            |key, tool, choice| choose_publication(Some(&global), root, key, tool, choice).unwrap();
+        let text = |path: &Path| std::fs::read_to_string(path).ok();
+        use Publication::{Ask, Auto};
+        choose("rs:post", "create_issue", Some((Auto, Scope::Global)));
         assert_eq!(
-            text().as_deref(),
+            text(&global).as_deref(),
             Some("publications:\n  rs:post:\n    create_issue: auto-approve\n")
         );
+        // For this project: in its file, which the global one leaves alone.
+        choose("rs:*", "add_issue_comment", Some((Auto, Scope::Project)));
+        choose("rs:post", "create_issue", Some((Ask, Scope::Project)));
         assert_eq!(
-            publication_override(Some(&global), "rs:post", "create_issue"),
-            Ok(Some(Publication::Auto))
+            text(&project).as_deref(),
+            Some(
+                "publications:\n  \"rs:*\":\n    add_issue_comment: auto-approve\n  rs:post:\n    \
+create_issue: always-ask\n"
+            )
         );
-        // The set decides again: the setting goes, and so does the emptied file.
-        choose("create_issue", None);
-        assert_eq!(text(), None);
+        assert!(text(&global).is_some());
+        // For all projects, the project's own setting goes, which would hide it here.
+        choose("rs:post", "create_issue", Some((Auto, Scope::Global)));
+        assert_eq!(
+            text(&project).as_deref(),
+            Some("publications:\n  \"rs:*\":\n    add_issue_comment: auto-approve\n")
+        );
+        // What is more general decides again: the settings go, and so do the emptied files.
+        choose("rs:post", "create_issue", None);
+        choose("rs:*", "add_issue_comment", None);
+        assert_eq!((text(&global), text(&project)), (None, None));
         std::fs::write(
             &global,
             "# mine\nedges:\n  rs:post:\n    rs:post: chain\npublications:\n  rs:post:\n    create_pr: always-ask\n",
         )
         .unwrap();
         // A change that changes nothing leaves the file as it is, comments and all.
-        choose("create_pr", Some(Publication::Ask));
-        choose("add_pr_comment", None);
-        assert!(text().unwrap().starts_with("# mine\n"));
-        choose("create_pr", Some(Publication::Auto));
-        choose("add_pr_comment", Some(Publication::Ask));
+        choose("rs:post", "create_pr", Some((Ask, Scope::Global)));
+        choose("rs:post", "add_pr_comment", None);
+        assert!(text(&global).unwrap().starts_with("# mine\n"));
+        choose("rs:post", "create_pr", Some((Auto, Scope::Global)));
+        choose("rs:post", "add_pr_comment", Some((Ask, Scope::Global)));
         assert_eq!(
-            text().as_deref(),
+            text(&global).as_deref(),
             Some(
                 "edges:\n  rs:post:\n    rs:post: chain\npublications:\n  rs:post:\n    \
 create_pr: auto-approve\n    add_pr_comment: always-ask\n"
@@ -1286,11 +1467,13 @@ create_pr: auto-approve\n    add_pr_comment: always-ask\n"
         );
         // A file that cannot be read is not overwritten.
         std::fs::write(&global, "publications: [\n").unwrap();
-        let error = choose_publication(Some(&global), "rs:post", "create_pr", None).unwrap_err();
+        let error =
+            choose_publication(Some(&global), root, "rs:post", "create_pr", None).unwrap_err();
         assert!(error.starts_with(&crate::os::tilde(&global)), "{error}");
-        assert_eq!(text().as_deref(), Some("publications: [\n"));
+        assert_eq!(text(&global).as_deref(), Some("publications: [\n"));
+        let all = Some((Ask, Scope::Global));
         assert_eq!(
-            choose_publication(None, "rs:post", "create_pr", Some(Publication::Ask)).unwrap_err(),
+            choose_publication(None, root, "rs:post", "create_pr", all).unwrap_err(),
             "no file for all projects: HOME is not set"
         );
     }
@@ -1323,7 +1506,7 @@ create_pr: auto-approve\n    add_pr_comment: always-ask\n"
             "{text}"
         );
         assert!(text.contains("\n    create_pr: always-ask\n"), "{text}");
-        assert_eq!(parse(&text, false), Ok(file));
+        assert_eq!(parse(&text), Ok(file));
     }
 
     #[test]
@@ -1354,82 +1537,35 @@ publications:\n  rs:old:\n    create_pr: auto-approve\n",
 
     #[test]
     fn files_scramjet_rejects_are_rejected_with_its_errors() {
-        for (text, project, error) in [
-            ("- edges", false, "autonomy.yaml: root must be a map"),
-            (
-                "other: 1",
-                false,
-                "autonomy.yaml: unknown top-level key other",
-            ),
-            (
-                "publications: {}",
-                true,
-                "autonomy.yaml: publications are global-only; use the global autonomy configuration",
-            ),
-            (
-                "edges: [a]",
-                false,
-                "autonomy.yaml: edges must be a command map",
-            ),
+        for (text, error) in [
+            ("- edges", "autonomy.yaml: root must be a map"),
+            ("other: 1", "autonomy.yaml: unknown top-level key other"),
+            ("edges: [a]", "autonomy.yaml: edges must be a command map"),
             (
                 "edges:\n  a: chain",
-                false,
                 "autonomy.yaml: edge settings for a must be a target map",
             ),
             (
                 "publications: [a]",
-                false,
                 "autonomy.yaml: publications must be a command map",
             ),
             (
                 "publications:\n  a: auto-approve",
-                false,
                 "autonomy.yaml: publication settings for a must be a tool map",
             ),
             (
                 "publications:\n  a:\n    merge_pr: auto-approve",
-                false,
                 "autonomy.yaml: unknown publication tool merge_pr for a",
             ),
             (
                 "publications:\n  a:\n    create_pr: require-approval",
-                false,
                 "autonomy.yaml: invalid publication setting require-approval for a → create_pr",
             ),
         ] {
-            assert_eq!(parse(text, project).unwrap_err(), error, "{text}");
+            assert_eq!(parse(text).unwrap_err(), error, "{text}");
         }
-        assert_eq!(parse("", true), Ok(File::default()));
-        assert_eq!(parse("edges:", true), Ok(File::default()));
-    }
-
-    #[test]
-    fn publication_settings_are_read_from_the_global_file_afresh() {
-        let scratch = ScratchDir::new(
-            std::env::temp_dir().join(format!("scramjet-autonomy-publish-{}", std::process::id())),
-        );
-        let global = scratch.0.join("autonomy.yaml");
-        let setting = |tool: &str| publication_override(Some(&global), "rs:loop", tool);
-        assert_eq!(setting("create_pr"), Ok(None));
-        std::fs::write(
-            &global,
-            "publications:\n  rs:loop:\n    create_pr: auto-approve\n    add_pr_comment: always-ask\n",
-        )
-        .unwrap();
-        assert_eq!(setting("create_pr"), Ok(Some(Publication::Auto)));
-        assert_eq!(setting("add_pr_comment"), Ok(Some(Publication::Ask)));
-        assert_eq!(setting("create_issue"), Ok(None));
-        assert_eq!(
-            publication_override(Some(&global), "rs:steer", "create_pr"),
-            Ok(None)
-        );
-        std::fs::write(&global, "publications:\n  rs:loop:\n    create_pr: yes\n").unwrap();
-        assert!(
-            setting("create_pr")
-                .unwrap_err()
-                .contains("invalid publication setting yes")
-        );
-        assert_eq!(publication_override(None, "rs:loop", "create_pr"), Ok(None));
+        assert_eq!(parse(""), Ok(File::default()));
+        assert_eq!(parse("edges:"), Ok(File::default()));
     }
 
     #[test]
@@ -1501,7 +1637,7 @@ publications:\n  rs:old:\n    create_pr: auto-approve\n",
             let resolve = |source, target| edges.resolve(source, target);
             assert_eq!(resolve("ship:review", "ship:commit"), Some(Edge::Chain));
             assert_eq!(resolve("ship:commit", "ship:review"), Some(Edge::Pause));
-            let setting = |tool| publication_override(Some(&global), "ship:commit", tool);
+            let setting = |tool| publication_setting(Some(&global), &root, "ship:commit", tool);
             assert_eq!(setting("create_pr"), Ok(Some(Publication::Ask)));
             assert_eq!(setting("add_pr_comment"), Ok(Some(Publication::Auto)));
         }

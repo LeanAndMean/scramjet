@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.465.0 — Publishing by your choice, for any set
+
+### Changed
+
+- You decide which commands post issues, pull requests and comments without asking, whatever their `allowed-tools` say: `/settings` → Publishing lists every loaded set, with a row per tool for all its commands and each command's own rows, which go before the set's. Each choice is for this project (its `.scramjet/autonomy.yaml`) or all projects; a set's setting is `"<set>:*"` under `publications`. Posts without asking still go only to the project's own repository.
+
 ## 2.464.0 — Ctrl+- and Ctrl+/ undo again
 
 ### Changed

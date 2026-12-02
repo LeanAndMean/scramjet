@@ -516,9 +516,10 @@ impl Row {
                  Kept in the autonomy.yaml files, which Scramjet 1 reads too."
             }
             Self::Publishing => {
-                "Whether the issues, pull requests and comments a command publishes on GitHub wait \
-                 for your approval, in the project's own repository; elsewhere they always do. \
-                 Kept in the autonomy.yaml for all projects, which Scramjet 1 reads too."
+                "Whether the issues, pull requests and comments each set's commands publish on \
+                 GitHub wait for your approval, in the project's own repository; elsewhere they \
+                 always do. For all a set's commands or one, in this project or all projects, \
+                 kept in the autonomy.yaml files."
             }
             Self::Installed => {
                 "What this session loaded: command sets, commands, agents, skills, system prompt, \

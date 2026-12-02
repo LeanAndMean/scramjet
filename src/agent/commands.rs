@@ -411,7 +411,7 @@ pub struct Command {
     /// of the `/` list, though typed in full it runs.
     pub helper: bool,
     /// The tools its `allowed-tools` names, `None` without a non-empty list. As in Scramjet,
-    /// they are advisory, but for the publications the running command's allow.
+    /// they are advisory, but for the publication defaults its set may give it.
     pub(super) allowed_tools: Option<Vec<String>>,
     body: String,
     /// What may follow it, from the frontmatter's `next:` block.
@@ -538,7 +538,7 @@ impl Commands {
     /// Scramjet keeps them: edges for any command, a set before it suggesting one first, and
     /// publication defaults only for the set's own top-level commands and the tools their
     /// `allowed-tools` name. A project's sets may approve their own publications, as in
-    /// Scramjet, though a project's `autonomy.yaml` cannot set any.
+    /// Scramjet.
     fn add_defaults(&mut self, set: &Set) {
         let path = set.directory.join("autonomy-defaults.yaml");
         let text = match fs::read_to_string(&path) {

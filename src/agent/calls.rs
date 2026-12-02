@@ -529,6 +529,7 @@ impl Agent {
             let policy = publish::Policy {
                 commands: &self.commands,
                 active: self.lifecycle.active(),
+                root: &self.config.root,
                 autonomy: self.autonomy.as_deref(),
             };
             let mut forge = forge::System {

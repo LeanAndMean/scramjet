@@ -1,7 +1,7 @@
 //! Scramjet's publication tools (`forge-publication.ts`): `create_issue`, `create_pr`,
 //! `add_issue_comment` and `add_pr_comment` write to the project's GitHub repository, or one a
-//! URL names. The user approves the exact payload first, unless the running command declares the
-//! tool and its policy approves it for the project's own repository. A publication is reported
+//! URL names. The user approves the exact payload first, unless the user's setting (or the set's
+//! default) for the running command approves it for the project's own repository. A publication is reported
 //! done only once read back, and one that may have happened is reported so, never retried.
 
 use super::{
@@ -97,31 +97,32 @@ pub(super) fn summary(name: &str, arguments: &Value) -> String {
     }
 }
 
-/// What a session's publications go by: its commands with their defaults, the one running and
-/// Scramjet's global `autonomy.yaml`.
+/// What a session's publications go by: its commands with their defaults, the one running, the
+/// project's root and Scramjet's global `autonomy.yaml`.
 pub(super) struct Policy<'a> {
     pub commands: &'a Commands,
     pub active: Option<&'a str>,
+    pub root: &'a Path,
     pub autonomy: Option<&'a Path>,
 }
 
 impl Policy<'_> {
-    /// Whether a publication with `tool` to the project's repository runs without asking, as
-    /// Scramjet's `resolvePublicationPolicy` decides: only for a top-level command that declares
-    /// the tool, by the user's setting for it, else its set's default. A file that cannot be
-    /// read asks.
+    /// Whether a publication with `tool` to the project's repository runs without asking: only
+    /// for a top-level command, whatever its `allowed-tools` say, by the user's setting for it or
+    /// its set (the project's file first), else its set's default. A file that cannot be used
+    /// asks.
     fn approves(&self, tool: &str) -> bool {
         let Some(command) = self.active.and_then(|name| self.commands.get(name)) else {
             return false;
         };
-        let declared = (command.allowed_tools.iter().flatten()).any(|allowed| allowed == tool);
-        if command.helper || !declared {
+        if command.helper {
             return false;
         }
-        let setting = match autonomy::publication_override(self.autonomy, &command.name, tool) {
-            Ok(setting) => setting,
-            Err(_) => return false,
-        };
+        let setting =
+            match autonomy::publication_setting(self.autonomy, self.root, &command.name, tool) {
+                Ok(setting) => setting,
+                Err(_) => return false,
+            };
         let setting = setting.or_else(|| self.commands.publication_default(&command.name, tool));
         setting == Some(Publication::Auto)
     }
@@ -496,6 +497,7 @@ mod tests {
         Policy {
             commands,
             active,
+            root: autonomy.parent().unwrap_or(autonomy),
             autonomy: Some(autonomy),
         }
     }
@@ -573,7 +575,7 @@ publish a new issue\n\n## Title\n\n```\nFix it\n```\n\n## Body\n\n```\nIt **brea
     }
 
     #[test]
-    fn a_command_that_declares_the_tool_publishes_by_its_policy_without_asking() {
+    fn a_top_level_command_publishes_by_the_users_setting_without_asking() {
         let scratch = ScratchDir::new(
             std::env::temp_dir().join(format!("scramjet-publish-policy-{}", std::process::id())),
         );
@@ -597,7 +599,7 @@ publish a new issue\n\n## Title\n\n```\nFix it\n```\n\n## Body\n\n```\nIt **brea
             assert!(!output.failed, "{}", output.text);
             (asked, script.posts().len())
         };
-        // Without a setting, or a command that declares the tool, the user is asked.
+        // Without a setting, or a running command, the user is asked.
         assert_eq!(asked(Some("rs:post"), issue()), (true, 0));
         std::fs::write(
             &autonomy,
@@ -606,12 +608,29 @@ publish a new issue\n\n## Title\n\n```\nFix it\n```\n\n## Body\n\n```\nIt **brea
         .unwrap();
         assert_eq!(asked(Some("rs:post"), issue()), (false, 1));
         assert_eq!(asked(None, issue()), (true, 0));
+        // Whatever its allowed-tools say, by its own setting or its set's, the project's first.
         std::fs::write(
             &autonomy,
             "publications:\n  rs:plain:\n    create_issue: auto-approve\n",
         )
         .unwrap();
+        assert_eq!(asked(Some("rs:plain"), issue()), (false, 1));
+        std::fs::write(
+            &autonomy,
+            "publications:\n  rs:*:\n    create_issue: auto-approve\n",
+        )
+        .unwrap();
+        assert_eq!(asked(Some("rs:plain"), issue()), (false, 1));
+        let project = scratch.0.join(".scramjet/autonomy.yaml");
+        std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+        std::fs::write(
+            &project,
+            "publications:\n  rs:plain:\n    create_issue: always-ask\n",
+        )
+        .unwrap();
         assert_eq!(asked(Some("rs:plain"), issue()), (true, 0));
+        assert_eq!(asked(Some("rs:post"), issue()), (false, 1));
+        std::fs::remove_file(&project).unwrap();
         // Another repository is always asked about, named by its URL.
         std::fs::write(
             &autonomy,

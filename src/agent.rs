@@ -64,7 +64,7 @@ mod yaml;
 
 pub use attached::Attached;
 pub use autonomy::{
-    Approval, Approvals, Edge, NextStep, NextSteps, Publication, Scope, Setting, Suggestion,
+    Approval, Approvals, Chosen, Edge, NextStep, NextSteps, Publication, Scope, Setting, Suggestion,
 };
 pub use catalog::{Catalog, Offered, check_url as check_catalog_url};
 pub use claude_commands::{ClaudeCommand, ClaudeCommands};
@@ -2113,21 +2113,23 @@ impl Agent {
         }
     }
 
-    /// The publications of the commands whose policy can approve them, with what the user and
-    /// the commands' sets say of each, as `/settings` shows them.
+    /// The publications of every set's top-level commands, with what the user and the sets say
+    /// of each, as `/settings` shows them.
     pub fn approvals(&self) -> Approvals {
-        Approvals::load(self.autonomy.as_deref(), &self.commands)
+        Approvals::load(self.autonomy.as_deref(), &self.config.root, &self.commands)
     }
 
-    /// Sets whether `command`'s publications with `tool` in the project's repository ask first,
-    /// for all projects; with no choice, its set decides. Used from the next publication on.
+    /// Sets whether the publications with `tool` of the command or set (`<set>:*`) `key` names
+    /// ask first in the project's repository, for this project or all projects; with no choice,
+    /// what is more general decides. Used from the next publication on.
     pub fn set_approval(
         &self,
-        command: &str,
+        key: &str,
         tool: &str,
-        choice: Option<Publication>,
+        choice: Option<(Publication, Scope)>,
     ) -> Result<(), String> {
-        autonomy::choose_publication(self.autonomy.as_deref(), command, tool, choice)
+        let (global, root) = (self.autonomy.as_deref(), &self.config.root);
+        autonomy::choose_publication(global, root, key, tool, choice)
     }
 
     /// `/autopilot on` or `off`, saved in the session.
