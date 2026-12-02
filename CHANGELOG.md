@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.463.2 — Ctrl+Shift+- undoes in xterm again
+
+### Fixed
+
+- In xterm, Ctrl+Shift+- undoes and Ctrl+Shift+6 redoes again: since 2.460.0 turned on its modifyOtherKeys, it reported them as `_` and `^` with Shift still held, which matched no key.
+
 ## 2.463.1 — Keypad keys, and /mcp keeping what is disabled
 
 ### Fixed

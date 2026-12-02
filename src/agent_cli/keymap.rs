@@ -180,8 +180,8 @@ const fn define(
 use Binding as B;
 use Section as S;
 
-/// Terminals send Ctrl+Shift+- as Ctrl+_ unless they report keys; none measured delivers Ctrl+-
-/// (xterm types `-`, Windows Terminal and VTE zoom), which a keybindings file may still name.
+/// Terminals send Ctrl+Shift+- as Ctrl+_ unless they report keys; without reporting none measured
+/// delivers Ctrl+- (xterm types `-`, Windows Terminal and VTE zoom), which a keybindings file may name.
 /// Ctrl+Z undoes, as in Windows' editors, so suspending has no default key.
 const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-"];
 

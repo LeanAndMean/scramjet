@@ -308,8 +308,18 @@ fn csi(source: &mut impl ByteSource) -> io::Result<Key> {
         (b'F', _) => Code::End,
         (b'Z', _) => return Ok(Key::Press(Press::new(Code::Tab, modifiers | SHIFT))),
         (b'~', "200") => return paste(source),
-        // xterm's modifyOtherKeys: `CSI 27 ; modifiers ; code ~`.
-        (b'~', "27") => return Ok(codepoint(third, modifiers)),
+        // xterm's modifyOtherKeys: `CSI 27 ; modifiers ; code ~`. Its code is the character Shift
+        // typed, `_` for Ctrl+Shift+-, so Shift is in it but for a letter, sent in upper case.
+        (b'~', "27") => {
+            let typed = third
+                .and_then(|code| code.parse().ok())
+                .and_then(char::from_u32);
+            let modifiers = match typed {
+                Some(c) if c.is_ascii_graphic() && !c.is_ascii_alphabetic() => modifiers & !SHIFT,
+                _ => modifiers,
+            };
+            return Ok(codepoint(third, modifiers));
+        }
         (b'u', _) => return Ok(codepoint(Some(first), modifiers)),
         // rxvt's: `^` with Ctrl, `$` with Shift, `@` with both.
         (b'~' | b'^' | b'$' | b'@', number) => {
@@ -708,6 +718,11 @@ pub(super) mod tests {
             keys(b"\x1b[112;6u\x1b[27;6;112~\x1b[27;6;80~"),
             named(&["ctrl+shift+p"; 3])
         );
+        // Measured in xterm 390: Ctrl+Shift+1 and Ctrl+Shift+] send `!` and `}` with Ctrl+Shift.
+        assert_eq!(
+            keys(b"\x1b[27;6;33~\x1b[27;6;125~\x1b[27;4;95~\x1b[27;6;32~"),
+            named(&["ctrl+!", "ctrl+}", "alt+_", "ctrl+shift+space"])
+        );
     }
 
     #[test]
@@ -767,8 +782,11 @@ pub(super) mod tests {
             (b"\x1f", Binding::Undo),
             (b"\x1b[95;5u", Binding::Undo),
             (b"\x1b[45;6u", Binding::Undo),
+            // Ctrl+Shift+- and Ctrl+Shift+6 as xterm's modifyOtherKeys reports them.
+            (b"\x1b[27;6;95~", Binding::Undo),
             (b"\x1e", Binding::Redo),
             (b"\x1b[54;5u", Binding::Redo),
+            (b"\x1b[27;6;94~", Binding::Redo),
         ];
         for (bytes, binding) in cases {
             let [key] = &keys(bytes)[..] else {
