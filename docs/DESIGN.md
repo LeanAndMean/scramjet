@@ -205,6 +205,14 @@ The user's principle for what the interface shows: be as transparent as possible
 
 The launch banner (same steer): `header` stays the default with all it shows, and gains a trail under its name (since 2026-12-02; [THEMES.md](THEMES.md)).
 
+### Publishing by the user's choice, for any set (second steer of 2026-12-02)
+
+The user found no way to let Darkstar's commands create issues and comments without asking: `/settings` → Publishing listed a command only when its `allowed-tools` names the publication tool, as Scramjet 1 does, and Darkstar's name none. A set's designer cannot anticipate every use: the user decides what a command may do, and `allowed-tools` never limits which tools a command gets (`/settings` → Tools does). Agreed (item 139):
+
+1. The user's publication setting applies to any top-level command, whether or not its `allowed-tools` names the tool; a set's `autonomy-defaults.yaml` may still suggest one.
+2. `/settings` → Publishing lists every loaded set, with a row per publication tool (issues, pull requests, issue comments, pull request comments) covering all its commands (ask first, publish without asking, or as the set suggests), and each command's own setting within it, overriding the set's.
+3. Each choice is for this project (the project's `.scramjet/autonomy.yaml`) or all projects, as Next steps' are. Publications without asking still go only to the project's own repository.
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
