@@ -784,6 +784,11 @@ pub(super) mod tests {
             (b"\x1b[45;6u", Binding::Undo),
             // Ctrl+Shift+- and Ctrl+Shift+6 as xterm's modifyOtherKeys reports them.
             (b"\x1b[27;6;95~", Binding::Undo),
+            // Ctrl+- and Ctrl+/ as xterm's modifyOtherKeys and the kitty protocol report them.
+            (b"\x1b[27;5;45~", Binding::Undo),
+            (b"\x1b[45;5u", Binding::Undo),
+            (b"\x1b[27;5;47~", Binding::Undo),
+            (b"\x1b[47;5u", Binding::Undo),
             (b"\x1e", Binding::Redo),
             (b"\x1b[54;5u", Binding::Redo),
             (b"\x1b[27;6;94~", Binding::Redo),
@@ -795,7 +800,6 @@ pub(super) mod tests {
             assert!(key.is(binding), "{bytes:?} {binding:?}");
         }
         assert!(!Key::Text("l".into()).is(Binding::TreeEditLabel));
-        assert!(!keys(b"\x1b[45;5u")[0].is(Binding::Undo));
         assert!(keys(b"\x13")[0].is(Binding::FollowUp));
         assert!(keys(b"\t")[0].is(Binding::TreeFilterCycleForward));
         assert!(keys(b"\x1b[Z")[0].is(Binding::TreeFilterCycleBackward));

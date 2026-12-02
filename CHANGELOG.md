@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.464.0 — Ctrl+- and Ctrl+/ undo again
+
+### Changed
+
+- Ctrl+- and Ctrl+/ undo in the prompt again, where the terminal reports them as themselves (xterm, kitty): since 2.460.0 turned key reporting on, Ctrl+/ no longer arrived as Ctrl+_, and Ctrl+- had no meaning. Ctrl+Z stays the key the hints name; `/hotkeys` notes that Windows Terminal and GNOME Terminal keep Ctrl+- for zooming.
+
 ## 2.463.2 — Ctrl+Shift+- undoes in xterm again
 
 ### Fixed

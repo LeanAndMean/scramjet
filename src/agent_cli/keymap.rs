@@ -180,10 +180,10 @@ const fn define(
 use Binding as B;
 use Section as S;
 
-/// Terminals send Ctrl+Shift+- as Ctrl+_ unless they report keys; without reporting none measured
-/// delivers Ctrl+- (xterm types `-`, Windows Terminal and VTE zoom), which a keybindings file may name.
+/// Terminals send Ctrl+Shift+- and Ctrl+/ as Ctrl+_ unless they report keys; Ctrl+- arrives only
+/// where they do (xterm types `-` otherwise; Windows Terminal and VTE zoom with it either way).
 /// Ctrl+Z undoes, as in Windows' editors, so suspending has no default key.
-const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-"];
+const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-", "ctrl+-", "ctrl+/"];
 
 /// Every action, in `Binding`'s order. The ids and the default keys are Scramjet's
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
@@ -321,13 +321,14 @@ fn keepers_in(var: impl Fn(&str) -> String, mac: bool) -> Vec<Keeper> {
     let program = var("TERM_PROGRAM");
     let mut keepers = Vec::new();
     if !var("WT_SESSION").is_empty() {
-        // From the settings it writes for new users: image paste is Alt+V there.
-        keepers.push(Keeper::new("Windows Terminal", &["ctrl+v"]));
+        // From the settings it writes for new users (image paste is Alt+V there), and its
+        // defaults' zoom out.
+        keepers.push(Keeper::new("Windows Terminal", &["ctrl+v", "ctrl+-"]));
     } else if program == "Apple_Terminal" {
         let keys = ["shift+up", "shift+down"];
         keepers.push(Keeper::new("Apple's Terminal", &keys));
     } else if matches!(program.as_str(), "" | "tmux") && !var("VTE_VERSION").is_empty() {
-        let keys = ["ctrl+shift+left", "ctrl+shift+right"];
+        let keys = ["ctrl+shift+left", "ctrl+shift+right", "ctrl+-"];
         keepers.push(Keeper::new("This terminal (VTE)", &keys));
     }
     if mac {
@@ -1219,10 +1220,24 @@ mod tests {
             kept_by(keymap.of(B::NewLine).iter().copied(), &[], false),
             [(NOT_REPORTED, vec!["Shift+Enter".to_owned()])]
         );
-        // Ctrl+_ and Ctrl+Z serve everywhere; Ctrl+Shift+- arrives as Ctrl+_ without reporting.
+        // Ctrl+_ and Ctrl+Z serve everywhere; Ctrl+Shift+- and Ctrl+/ arrive as Ctrl+_ without
+        // reporting, and Ctrl+- not at all.
         assert_eq!(
             kept_by(keymap.of(B::Undo).iter().copied(), &[], false),
-            [(NOT_REPORTED, vec!["Ctrl+Shift+-".to_owned()])]
+            [(
+                NOT_REPORTED,
+                ["Ctrl+Shift+-", "Ctrl+-", "Ctrl+/"]
+                    .map(str::to_owned)
+                    .to_vec()
+            )]
+        );
+        assert_eq!(
+            kept_by(keymap.of(B::Undo).iter().copied(), &windows, true),
+            [("Windows Terminal", vec!["Ctrl+-".to_owned()])]
+        );
+        assert_eq!(
+            hinted(&[B::Undo], &windows, true).as_deref(),
+            Some("Ctrl+Z")
         );
         let vte = keepers(&[("VTE_VERSION", "7600")], false);
         let words = [B::SelectWordLeft, B::SelectWordRight];
@@ -1260,8 +1275,9 @@ mod tests {
         let underscore = Press::new(Code::Char('_'), CTRL);
         assert!(keymap.has(B::Undo, underscore));
         assert!(keymap.has(B::Undo, Press::new(Code::Char('-'), CTRL)));
-        assert!(!Keymap::defaults().has(B::Undo, Press::new(Code::Char('-'), CTRL)));
         assert!(Keymap::defaults().has(B::Undo, underscore));
+        let (keymap, _) = Keymap::read(r#"{"tui.editor.undo": "ctrl+z"}"#);
+        assert!(!keymap.has(B::Undo, underscore));
     }
 
     #[test]
