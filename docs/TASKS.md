@@ -18,6 +18,8 @@ Last steer: b46cd86
 
 ## Current focus
 
+**Release v2.463.0** (the user's ask, steer of 2026-12-02; item 51): first `/darkstar:review` of the changes since `v2.457.0` (2.458.0–2.463.0: the keys that reach each terminal, no yank, the header's trail, `--mcp-config`/`--strict-mcp-config`, the console's right-click paste), fixing what it finds (a fix bumps the version, and the release is that version); then `/darkstar:develop` releases it as [MAINTAINING.md](MAINTAINING.md#releases-items-42-51) says. At the steer `main` (`a3c17a7e`) was pushed to `public`, the full local checks passed, the private-terms check found only the three known old commits, the workflow's pins were updated on 2026-12-01 (`b2bc4c70`), and rehearsal run 46789143655 (`-f windows-tests=true`) had passed its Windows jobs, Linux and macOS still running: rehearse again if review changes `main`. Once published, comment on `LeanAndMean/scramjet#18` with the version (fixed by 2.462.0) and close it.
+
 **137, the keys we name are keys that work** (second steer of 2026-12-01; redesigned at the third, signed off at the fourth, [design](DESIGN.md#keys-that-work-in-every-terminal-third-steer-of-2026-12-01)): never tell a user to press a key that does not work on their system. Items 1–11 of the signed-off design are built (2.460.0; [TERMINALS.md](TERMINALS.md#key-reporting) says how each terminal was tried, the user's Windows Terminal and conhost presses included). Left:
 
   - On a Mac (#2's checklist, when the user next asks to post there): Apple's Terminal's and iTerm2's answers to the kitty query and XTQMODKEYS, Shift+Enter, Option+Enter and Option+PgUp, Apple's Terminal's Shift+Up/Down and macOS's Ctrl+arrows, which `keepers_in` still names.
@@ -37,7 +39,7 @@ Declined at the same steer: ChatGPT's browser sign-in over ACP (#16, closed): th
 Ask at a steer, not mid-loop (2026-11-14), for what needs the user: Tailscale, device codes for ChatGPT's and Copilot's live sign-ins, `/login` with the private package on Windows.
 
 - **83 and 86, the looks and bottoms** ([THEMES.md](THEMES.md)): the user's pick from the gallery ([MAINTAINING.md](MAINTAINING.md#tests-screens-and-counts) says how to make it), which looks and bottoms stay, are renamed or dropped. The looks are built (2.270.0–2.287.0; `tinted` the default), and the bottoms `boxed`, `composer` and `bar` (2.283.0–2.286.0; `bar` the default since 2.290.0, `pi` the earlier bottom, unchanged); another bottom only if the gallery shows a gap the three leave. Then Flightdeck builds the looks kept (95: its page draws `tinted` only).
-- **51, later releases:** a version the user asks for ([MAINTAINING.md](MAINTAINING.md#releases-items-42-51)).
+- **51, later releases:** a version the user asks for (v2.463.0 asked on 2026-12-02: Current focus) ([MAINTAINING.md](MAINTAINING.md#releases-items-42-51)).
 - **62:** the user tries the proxy's branch with another agent (walkthrough given at the third steer of 2026-11-17); what they report, and what the pull request's reviewers ask, becomes fixes on the branch.
 - **38 and 61, sign-ins by device code:** a live sign-in over ACP to the end once the user enters a code (`authenticate chatgpt` from a small client with scratch `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; the user declined on 2026-11-13, so ask at a steer), and Copilot's device sign-in over ACP likewise; then a sign-in through a real provider from Flightdeck's page.
 - **61, Tailscale:** an `https://` peer behind Tailscale Serve, and a phone reaching Flightdeck, once the user has Tailscale.
