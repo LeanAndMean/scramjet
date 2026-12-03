@@ -1560,20 +1560,7 @@ impl Settings {
         if (self.local_packages.iter()).any(|known| same_directory(known, &directory)) {
             return Err(format!("{} is already installed", shown(&directory)));
         }
-        let sets: Vec<Set> = (held.iter())
-            .map(|set| Set::at(set, Origin::Installed))
-            .collect::<Result<_, _>>()?;
-        for (number, set) in sets.iter().enumerate() {
-            if let Some(other) = sets[..number].iter().find(|other| other.name == set.name) {
-                return Err(format!(
-                    "{} holds two command sets named {}: {} and {}",
-                    directory.display(),
-                    set.name,
-                    other.directory.display(),
-                    set.directory.display()
-                ));
-            }
-        }
+        let sets = package_sets(&directory, &held)?;
         let path = self
             .path
             .clone()
@@ -3147,7 +3134,26 @@ pub(super) fn scramjet_1_extension(package: &Path) -> Option<&'static str> {
 }
 
 /// Whether `a` and `b` are the same directory, also through links.
-fn same_directory(a: &Path, b: &Path) -> bool {
+/// The sets `held` in the package `directory`, refused when two share a name.
+pub(super) fn package_sets(directory: &Path, held: &[PathBuf]) -> Result<Vec<Set>, String> {
+    let sets: Vec<Set> = (held.iter())
+        .map(|set| Set::at(set, Origin::Installed))
+        .collect::<Result<_, _>>()?;
+    for (number, set) in sets.iter().enumerate() {
+        if let Some(other) = sets[..number].iter().find(|other| other.name == set.name) {
+            return Err(format!(
+                "{} holds two command sets named {}: {} and {}",
+                directory.display(),
+                set.name,
+                other.directory.display(),
+                set.directory.display()
+            ));
+        }
+    }
+    Ok(sets)
+}
+
+pub(super) fn same_directory(a: &Path, b: &Path) -> bool {
     a == b
         || matches!(
             (std::fs::canonicalize(a), std::fs::canonicalize(b)),

@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.467.1 — Archive installs that fail replace nothing
+
+### Fixed
+
+- An archive that cannot be installed, such as one holding two command sets of the same name, is refused before it replaces anything, rather than leaving the package it was to replace uninstalled.
+- `scramjet update NAME` updates only the package it names, no longer downloading again every package installed from a URL; and a package named `raw` or `old` installs from an archive.
+
 ## 2.467.0 — Packages from an archive file
 
 ### Added

@@ -169,8 +169,9 @@ fn install_archive(given: &str) -> Result<(), String> {
         ));
     }
     unmet_engines(&staged.directory, &written)?;
+    let held = settings::package_sets(&staged.directory, &sets)?;
     let target = root.join(&staged.name);
-    let names: Vec<String> = sets.iter().filter_map(|set| Set::name_of(set)).collect();
+    let names: Vec<String> = held.into_iter().map(|set| set.name).collect();
     let replaced = replaced(&settings, &names, &target);
     let target = archive::place(&staged, &root)?;
     for replaced in replaced {
@@ -194,7 +195,7 @@ enum Replaced {
 /// What installing an archive at `target`, with sets named `names`, replaces.
 fn replaced(settings: &Settings, names: &[String], target: &Path) -> Vec<Replaced> {
     let mut replaced: Vec<Replaced> = Vec::new();
-    if settings.local_packages.iter().any(|known| known == target) {
+    if (settings.local_packages.iter()).any(|known| settings::same_directory(known, target)) {
         replaced.push(Replaced::Archive(target.to_path_buf()));
     }
     let clones = settings.clones().ok();
@@ -232,7 +233,7 @@ impl Replaced {
     /// is unpacked at `target` under `root`; what it says.
     fn remove(self, settings: &mut Settings, root: &Path, target: &Path) -> Result<String, String> {
         Ok(match self {
-            Replaced::Archive(directory) if directory == target => {
+            Replaced::Archive(directory) if settings::same_directory(&directory, target) => {
                 settings.remove_local_package(&directory.display().to_string())?;
                 "Replaced the package unpacked there before".to_owned()
             }
@@ -564,6 +565,10 @@ fn update(reference: Option<&str>) -> Result<(), String> {
             return update_archive(directory, source);
         }
     }
+    let archives = match reference {
+        None => archives,
+        Some(_) => Vec::new(),
+    };
     let chosen = match reference {
         None => settings.packages.clone(),
         Some(reference) => match (settings.package(reference), Source::parse(reference)) {

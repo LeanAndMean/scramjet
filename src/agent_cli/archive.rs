@@ -77,7 +77,7 @@ impl Drop for Staged {
 pub(super) fn unpack(bytes: &[u8], source: &str, root: &Path) -> Result<Staged, String> {
     let staging = root.join(format!(".unpacking-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
-    let raw = staging.join("raw");
+    let raw = staging.join(".raw");
     fs::create_dir_all(&raw).map_err(|e| format!("{}: {e}", raw.display()))?;
     let mut staged = Staged {
         name: String::new(),
@@ -117,7 +117,7 @@ pub(super) fn unpack(bytes: &[u8], source: &str, root: &Path) -> Result<Staged, 
 /// is replaced. Returns that place.
 pub(super) fn place(staged: &Staged, root: &Path) -> Result<PathBuf, String> {
     let target = root.join(&staged.name);
-    let old = staged.staging.join("old");
+    let old = staged.staging.join(".old");
     let had = target.exists();
     if had {
         fs::rename(&target, &old).map_err(|e| {

@@ -2228,9 +2228,6 @@ self` updates it\n",
     assert_eq!(packages(), serde_json::json!([]));
 }
 
-/// The agent's commands start through its `__setsid` helper, which `Command` starts with
-/// `posix_spawn` rather than a fork of the agent: each is a session of its own, with no
-/// terminal to ask on, its process group the one a cancellation kills.
 /// The files under `directory`, none when it is not there.
 fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -2406,6 +2403,45 @@ fn package_archives_are_unpacked_replace_a_package_of_the_same_name_and_are_remo
         "{out}"
     );
 
+    // `update` naming a package from git leaves the archives alone.
+    let other = scratch.0.join("other");
+    let cloned = Command::new("git")
+        .args(["clone", "--quiet"])
+        .arg(&repository)
+        .arg(&other)
+        .output();
+    assert!(cloned.unwrap().status.success());
+    let other_url = url.replace("/kit", "/other");
+    let (ok, out, err) = run(&["install", &other_url]);
+    assert!(ok, "{out}{err}");
+    let (ok, out, err) = run(&["update", &other_url]);
+    assert!(ok, "{out}{err}");
+    assert!(!out.contains("kit: installed from "), "{out}");
+    let (ok, out, err) = run(&["remove", &other_url]);
+    assert!(ok, "{out}{err}");
+
+    // An archive that cannot be installed leaves what it would replace installed.
+    let twice = scratch.0.join("kit-1.2.0.zip");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&twice).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for set in ["one", "two"] {
+            zip.start_file(format!("kit-1.2.0/{set}/set.yaml"), options)
+                .unwrap();
+            std::io::Write::write_all(&mut zip, b"name: kit\n").unwrap();
+            zip.start_file(format!("kit-1.2.0/{set}/commands/x.md"), options)
+                .unwrap();
+            std::io::Write::write_all(&mut zip, b"X\n").unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let (ok, out, err) = run(&["install", twice.to_str().unwrap()]);
+    assert!(!ok, "{out}{err}");
+    assert!(err.contains("holds two command sets named kit"), "{err}");
+    assert!(!out.contains("Replaced"), "{out}");
+    assert!(kit.join("commands/new.md").is_file());
+    assert_eq!(packages(), recorded);
+
     // An archive with a path leading out of its folder, a link or no archive at all is refused,
     // and nothing is left of it.
     let refused = |name: &str, entry: &dyn Fn(&mut tar::Builder<Vec<u8>>)| {
@@ -2464,10 +2500,30 @@ fn package_archives_are_unpacked_replace_a_package_of_the_same_name_and_are_remo
     );
     assert!(!kit.exists());
     assert_eq!(packages(), serde_json::json!([]));
+
+    // Packages named like the folders an archive is unpacked and swapped in are installed again.
+    for name in ["raw", "old"] {
+        let path = scratch.0.join(format!("{name}.zip"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(format!("{name}/commands/x.md"), options)
+            .unwrap();
+        std::io::Write::write_all(&mut zip, b"X\n").unwrap();
+        zip.finish().unwrap();
+        for _ in 0..2 {
+            let (ok, out, err) = run(&["install", path.to_str().unwrap()]);
+            assert!(ok, "{out}{err}");
+        }
+        let (ok, out, err) = run(&["remove", name]);
+        assert!(ok, "{out}{err}");
+    }
 }
 
 #[test]
 #[cfg(unix)]
+/// The agent's commands start through its `__setsid` helper, which `Command` starts with
+/// `posix_spawn` rather than a fork of the agent: each is a session of its own, with no
+/// terminal to ask on, its process group the one a cancellation kills.
 fn the_agents_commands_run_in_sessions_of_their_own() {
     let binary = &binary();
     let scratch =
