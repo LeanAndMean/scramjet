@@ -882,16 +882,18 @@ impl Agent {
             "prompt_cache_key": self.session.id(),
             "max_output_tokens": tokens,
         });
-        // A Messages request without effort would think; `none` sends no thinking.
+        // A Messages request without effort would think; `none` sends no thinking. A model that
+        // takes no effort is asked for none.
         let quiet = match self.info.protocol {
-            Protocol::Messages | Protocol::Completions => "none",
+            _ if self.info.levels.as_ref().is_some_and(Vec::is_empty) => None,
+            Protocol::Messages | Protocol::Completions => Some("none"),
             Protocol::Responses | Protocol::Codex => self.info.fit("none"),
         };
         let effort = match purpose {
-            Purpose::BranchSummary => Some(quiet),
+            Purpose::BranchSummary => quiet,
             _ => self.effort(),
         };
-        let quiet = quiet.to_owned();
+        let quiet = quiet.map(str::to_owned);
         let effort = effort.map(str::to_owned);
         if self.info.reasoning {
             request["reasoning"] = json!({"summary": "auto"});
@@ -905,7 +907,7 @@ impl Agent {
         if summary.is_none()
             && reasoned
             && self.info.reasoning
-            && effort.as_deref() != Some(quiet.as_str())
+            && let Some(quiet) = quiet.filter(|quiet| effort.as_ref() != Some(quiet))
         {
             request["reasoning"]["effort"] = json!(quiet);
             (summary, _) = self.summary_reply(&request, purpose, spent, ui, cancel)?;

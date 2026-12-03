@@ -2269,7 +2269,7 @@ mod tests {
             name: name.map(str::to_owned),
             provider: None,
             reasoning: !levels.is_empty(),
-            levels: levels.iter().map(|level| level.to_string()).collect(),
+            levels: Some(levels.iter().map(|level| level.to_string()).collect()),
             window: None,
             output: None,
             images: true,

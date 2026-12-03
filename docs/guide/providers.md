@@ -55,7 +55,7 @@ What the list does not say stays unknown, without reasoning, and the provider's 
 
 ### More fields
 
-- A model may give its own `api`, `baseUrl` and `headers`, and a `thinkingLevelMap`.
+- A model may give its own `api`, `baseUrl` and `headers`, and a `thinkingLevelMap`: a level it maps to a text is sent as that text, one it maps to `null` is not taken. A model with `reasoning: true` whose map takes no level (every one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max` `null`) thinks at its own effort: requests ask for none, and Shift+Tab and `/effort` say it takes no level. A catalog's model whose `reasoning_options` list an empty effort list is read so.
 - What a Chat Completions server accepts is told from its provider's name and URL; a provider's or model's `compat` (fields such as `maxTokensField`, `thinkingFormat` or `requiresToolResultName`) says otherwise.
 - `providersCommand` (`["bin/models", "arg"]`, a path from the file's directory) names a program whose output, `{"version": 1, "providers": {...}}`, adds the providers it learns at run time. A package installed with `scramjet install DIR` can bring one, as the private package for the author's local proxy does.
 - `credentialFiles` (`["~/.config/acme", "token.json"]`) names the files and directories holding the file's providers' credentials, which the agent's tools do not see, as the [common stores](configuration.md#credentials) are when hidden.

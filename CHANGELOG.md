@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.468.0 — Models that think at their own effort
+
+### Changed
+
+- A model that reasons but takes no effort level, its `thinkingLevelMap` mapping every level to `null` or its catalog entry listing no efforts, is asked for no effort, where any effort set was sent before; Shift+Tab and `/effort` say it thinks at its own effort, and the effort set goes on to the next model.
+
 ## 2.467.1 — Archive installs that fail replace nothing
 
 ### Fixed

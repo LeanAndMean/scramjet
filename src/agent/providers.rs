@@ -114,8 +114,10 @@ pub(super) struct ModelInfo {
     /// (`maxInputTokens`): compaction runs past it too.
     pub input: Option<u64>,
     pub reasoning: bool,
-    /// The effort levels it takes, in order; empty: any.
-    pub levels: Vec<String>,
+    /// The effort levels it takes, in order: `None` for any, as for a model no provider
+    /// describes; empty for one that reasons at its own effort, its `thinkingLevelMap` taking no
+    /// level, so that requests ask for none.
+    pub levels: Option<Vec<String>>,
     /// Levels its `thinkingLevelMap` sends as another text, with that text.
     pub renamed: Vec<(String, String)>,
     pub images: bool,
@@ -141,7 +143,7 @@ impl ModelInfo {
             output: None,
             input: None,
             reasoning: true,
-            levels: Vec::new(),
+            levels: None,
             renamed: Vec::new(),
             images: true,
             prices: Prices::default(),
@@ -152,14 +154,16 @@ impl ModelInfo {
     }
 
     /// `effort` fitted to the model's levels (`fit`).
-    pub(super) fn fit<'a>(&'a self, effort: &'a str) -> &'a str {
-        fit(&self.levels, effort)
+    pub(super) fn fit<'a>(&'a self, effort: &'a str) -> Option<&'a str> {
+        fit(self.levels.as_deref(), effort)
     }
 
     /// The text requests send for `effort` fitted (`fit`): its `thinkingLevelMap`'s, if it
     /// renames that level.
     pub(super) fn sent<'a>(&'a self, effort: &'a str) -> &'a str {
-        let level = self.fit(effort);
+        let Some(level) = self.fit(effort) else {
+            return effort;
+        };
         (self.renamed.iter())
             .find(|(renamed, _)| renamed == level)
             .map_or(level, |(_, text)| text)
@@ -167,19 +171,24 @@ impl ModelInfo {
 }
 
 /// `effort`, or when `levels` has others but not it, the nearest higher level among them, else
-/// the nearest lower one, as Scramjet clamps a thinking level. An effort not in Scramjet's order
-/// is left for the provider to judge.
-pub(super) fn fit<'a>(levels: &[String], effort: &'a str) -> &'a str {
+/// the nearest lower one, as Scramjet clamps a thinking level; none when `levels` is empty (the
+/// model takes no effort), and `effort` as it is when they are `None` (any). An effort not in
+/// Scramjet's order is left for the provider to judge.
+pub(super) fn fit<'a>(levels: Option<&[String]>, effort: &'a str) -> Option<&'a str> {
     const ORDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+    let Some(levels) = levels else {
+        return Some(effort);
+    };
     let listed = |level: &str| levels.iter().any(|listed| listed == level);
     match ORDER.iter().position(|level| *level == effort) {
-        Some(wanted) if !levels.is_empty() && !listed(effort) => ORDER[wanted..]
+        _ if levels.is_empty() => None,
+        Some(wanted) if !listed(effort) => ORDER[wanted..]
             .iter()
             .chain(ORDER[..wanted].iter().rev())
             .copied()
             .find(|level| listed(level))
-            .unwrap_or(effort),
-        _ => effort,
+            .or(Some(effort)),
+        _ => Some(effort),
     }
 }
 
@@ -1317,7 +1326,10 @@ impl Reading {
         let compat = compat.map_err(|problem| format!("model {id}: {problem}"))?;
         let reasoning = entry["reasoning"].as_bool().unwrap_or(false);
         let (levels, renamed) = match reasoning {
-            true => levels(&entry["thinkingLevelMap"]),
+            true => {
+                let (levels, renamed) = levels(&entry["thinkingLevelMap"]);
+                (Some(levels), renamed)
+            }
             false => Default::default(),
         };
         let input = entry["input"].as_array();
@@ -1969,7 +1981,10 @@ mod tests {
         assert_eq!((info.window, info.output), (Some(1_050_000), Some(128_000)));
         assert_eq!(info.input, Some(922_000));
         assert!(info.reasoning && info.images);
-        assert_eq!(info.levels, ["none", "low", "medium", "high", "xhigh"]);
+        assert_eq!(
+            info.levels.as_deref().unwrap(),
+            ["none", "low", "medium", "high", "xhigh"]
+        );
         // A level sent as another's is taken once, as in Scramjet's maps for GPT-5.
         let (shared, renamed) = levels(&json!({"xhigh": "xhigh", "minimal": "low"}));
         assert_eq!(shared, ["none", "low", "medium", "high", "xhigh"]);
@@ -2007,7 +2022,7 @@ mod tests {
         assert_eq!(claude.headers[2].1, "messages");
         // Scramjet's defaults: no reasoning, text only, nothing known of its limits or prices.
         let plain = &providers.find("plain").unwrap().info;
-        assert!(!plain.reasoning && !plain.images && plain.levels.is_empty());
+        assert!(!plain.reasoning && !plain.images && plain.levels.is_none());
         assert_eq!(
             (plain.window, plain.output, plain.prices.header()),
             (None, None, None)

@@ -637,6 +637,27 @@ mod tests {
     }
 
     #[test]
+    fn a_model_that_reasons_with_an_empty_effort_list_takes_no_level() {
+        let catalog = r#"{"p": {"npm": "@ai-sdk/anthropic", "api": "http://127.0.0.1:9/v1",
+            "models": {
+                "ergo": {"id": "ergo", "tool_call": true, "reasoning": true,
+                    "reasoning_options": [{"type": "effort", "values": []}]},
+                "luna": {"id": "luna", "tool_call": true, "reasoning": true}}}}"#;
+        let offered = offered(catalog).unwrap();
+        let (name, entry) = &offered.providers[0];
+        let providers = super::super::providers::Providers::given(json!({"providers": {
+            name.as_str(): entry,
+        }}));
+        let levels = |id: &str| providers.find(id).unwrap().info.levels.clone();
+        assert_eq!(levels("ergo"), Some(Vec::new()));
+        // Without effort options, the levels a model that reasons takes unless told otherwise.
+        assert_eq!(
+            levels("luna").unwrap(),
+            ["none", "minimal", "low", "medium", "high"]
+        );
+    }
+
+    #[test]
     fn long_urls_make_short_file_names() {
         assert_eq!(
             file_name("http://127.0.0.1:8/c"),

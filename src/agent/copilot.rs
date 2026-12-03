@@ -802,7 +802,10 @@ mod tests {
             names,
             ["editor-version", "user-agent", "x-github-api-version"]
         );
-        assert_eq!(model.info.levels, ["low", "medium", "high", "max"]);
+        assert_eq!(
+            model.info.levels.as_deref().unwrap(),
+            ["low", "medium", "high", "max"]
+        );
         assert!(model.info.images);
         assert_eq!(model.info.input, Some(872000));
     }

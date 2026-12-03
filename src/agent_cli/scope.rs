@@ -862,7 +862,7 @@ mod tests {
             name: name.map(str::to_owned),
             provider: provider.map(str::to_owned),
             reasoning: true,
-            levels: Vec::new(),
+            levels: None,
             window: None,
             output: None,
             images: true,

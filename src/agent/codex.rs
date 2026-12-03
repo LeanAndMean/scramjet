@@ -1427,7 +1427,10 @@ mod tests {
         let providers = super::super::Providers::given(json!({"providers": {PROVIDER: entry}}));
         let model = providers.find("openai-codex/gpt-6.1-sol").unwrap();
         assert_eq!(model.info.protocol, client::Protocol::Codex);
-        assert_eq!(model.info.levels, ["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(
+            model.info.levels.as_deref().unwrap(),
+            ["low", "medium", "high", "xhigh", "max"]
+        );
         assert_eq!((model.info.window, model.info.images), (Some(872000), true));
         let route = model.info.route.as_ref().unwrap();
         assert_eq!(

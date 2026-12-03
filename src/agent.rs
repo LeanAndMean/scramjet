@@ -408,6 +408,8 @@ pub struct SystemPrompt {
 pub struct EffortCycle {
     levels: Vec<String>,
     current: Option<String>,
+    /// The model reasons at its own effort, taking none.
+    pub takes_none: bool,
 }
 
 impl EffortCycle {
@@ -433,8 +435,9 @@ pub struct ModelOption {
     /// The provider offering it; `None` for a model none offers.
     pub provider: Option<String>,
     pub reasoning: bool,
-    /// The effort levels it takes, in order; empty: any.
-    pub levels: Vec<String>,
+    /// The effort levels it takes, in order, as `ModelInfo::levels` says them: `None` for any,
+    /// empty for none.
+    pub levels: Option<Vec<String>>,
     /// The context window, input and output tokens.
     pub window: Option<u64>,
     /// The most output tokens a response may have.
@@ -477,19 +480,18 @@ impl ModelOption {
     /// The effort its requests have with `set` set, as `Agent::effort` fits it; `None` when it
     /// does not reason or none is set.
     pub fn effort(&self, set: Option<&str>) -> Option<String> {
-        let effort = providers::fit(&self.levels, set?);
+        let effort = providers::fit(self.levels.as_deref(), set?)?;
         self.reasoning.then(|| effort.to_owned())
     }
 
     /// Shift+Tab's: the level after `effort(set)` among its levels, wrapping around; `None` when
     /// it takes fewer than two.
     pub fn next_effort(&self, set: Option<&str>) -> Option<String> {
-        if self.levels.len() < 2 {
-            return None;
-        }
+        let levels = self.levels.as_ref().filter(|levels| levels.len() >= 2)?;
         EffortCycle {
-            levels: self.levels.clone(),
+            levels: levels.clone(),
             current: self.effort(set),
+            takes_none: false,
         }
         .advance()
     }
@@ -2018,10 +2020,10 @@ impl Agent {
     }
 
     /// The reasoning effort requests ask for: the one set, fitted to the levels the model takes
-    /// as Scramjet clamps a thinking level; `None` leaves it to the model.
+    /// as Scramjet clamps a thinking level; `None` leaves it to the model, as for one that takes
+    /// no effort.
     pub fn effort(&self) -> Option<&str> {
-        let effort = self.config.effort.as_deref()?;
-        Some(self.info.fit(effort))
+        self.info.fit(self.config.effort.as_deref()?)
     }
 
     /// The reasoning effort the session last recorded.
@@ -2043,9 +2045,14 @@ impl Agent {
         self.info.reasoning
     }
 
-    /// The effort levels the model takes, in order; none when it takes any.
+    /// The effort levels the model takes, in order; none when it takes any, or none.
     pub fn effort_levels(&self) -> &[String] {
-        &self.info.levels
+        self.info.levels.as_deref().unwrap_or_default()
+    }
+
+    /// Whether the model reasons at its own effort, taking none.
+    pub fn takes_no_effort(&self) -> bool {
+        self.info.reasoning && self.info.levels.as_ref().is_some_and(Vec::is_empty)
     }
 
     /// Shift+Tab: moves the reasoning effort to the next level the model takes, after the current
@@ -2064,8 +2071,9 @@ impl Agent {
     /// cycles while a turn runs (`AgentUi::effort`).
     pub fn effort_cycle(&self) -> EffortCycle {
         EffortCycle {
-            levels: self.info.levels.clone(),
+            levels: self.effort_levels().to_vec(),
             current: self.effort().map(str::to_owned),
+            takes_none: self.takes_no_effort(),
         }
     }
 

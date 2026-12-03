@@ -655,7 +655,7 @@ fn a_saved_switch_sends_the_thinking_level() {
     );
     // Off is not offered: the agent fits it to the lowest level there is.
     let gpt_oss = &providers.find("ollama/gpt-oss:20b").unwrap().info;
-    assert!(gpt_oss.reasoning && gpt_oss.fit("none") == "minimal");
+    assert!(gpt_oss.reasoning && gpt_oss.fit("none") == Some("minimal"));
     assert_eq!(
         sent("ollama/gpt-oss:20b", "high"),
         (json!("high"), Value::Null)

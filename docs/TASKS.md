@@ -31,7 +31,7 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-- **142, next (v2.467.0 holds 141):** a model that reasons but takes no effort setting (the proxy's Ergo) gets its own form, and the catalog reader handles an empty effort list ([design](DESIGN.md#packages-from-an-archive-file-third-steer-of-2026-12-03)); the private package then maps such cards to it and raises `engines`.
+- **142's other side:** 2.468.0 reads a model with `reasoning: true` whose `thinkingLevelMap` maps all seven levels to `null` (and a catalog entry with an empty effort list) as thinking at its own effort, asked for none. At the private package's next session, say in its `docs/TASKS.md` that its Ergo cards can map to that form with `engines` `>=2.468.0` once a release holds it (its item 3, which also waits on the proxy's card flag).
 
 After those, none the loop can move alone: the lists below need the user, a Mac or others; recommend `/darkstar:steer`.
 

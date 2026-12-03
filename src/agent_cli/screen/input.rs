@@ -291,7 +291,7 @@ impl App {
                     self.queue().effort = Some(level.clone());
                     self.footer.shown.effort = Some(level.clone());
                 }
-                if let Some(note) = effort_note(Ok(level)) {
+                if let Some(note) = effort_note(Ok(level), self.efforts.takes_none) {
                     self.draft.set_note(note);
                 }
             }

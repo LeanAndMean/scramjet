@@ -1041,6 +1041,10 @@ pub(super) fn skipped_lines(agent: &Agent) -> Option<String> {
     }
 }
 
+/// What Shift+Tab and `/effort` say of a model that thinks at its own effort.
+pub(super) const TAKES_NO_LEVEL: &str =
+    "Current model thinks at its own effort: it takes no thinking level";
+
 /// The reasoning effort, as Scramjet's footer says it; `None` for a model that does not reason.
 pub(super) fn thinking(agent: &Agent) -> Option<String> {
     let effort = agent.effort().filter(|_| agent.reasons())?;
@@ -1055,13 +1059,18 @@ fn cycle_effort(agent: &mut Agent, settings: &mut Settings) -> Option<Note> {
     {
         return Some(Note::Error(format!("Error: settings not saved: {error}")));
     }
-    effort_note(cycled)
+    effort_note(cycled, agent.takes_no_effort())
 }
 
-/// What a Shift+Tab says, as Scramjet reports it but for a level set, which the footer shows.
-pub(super) fn effort_note(cycled: Result<Option<String>, AgentError>) -> Option<Note> {
+/// What a Shift+Tab says, as Scramjet reports it but for a level set, which the footer shows,
+/// and for a model that thinks but takes no level (`takes_none`).
+pub(super) fn effort_note(
+    cycled: Result<Option<String>, AgentError>,
+    takes_none: bool,
+) -> Option<Note> {
     match cycled {
         Ok(Some(_)) => None,
+        Ok(None) if takes_none => Some(Note::Info(TAKES_NO_LEVEL.to_owned())),
         Ok(None) => Some(Note::Info(
             "Current model does not support thinking".to_owned(),
         )),
@@ -1101,11 +1110,15 @@ mod tests {
     #[test]
     fn effort_note_says_as_scramjet_does_when_no_levels_and_nothing_for_a_level() {
         assert_eq!(
-            effort_note(Ok(None)),
+            effort_note(Ok(None), false),
             Some(Note::Info(
                 "Current model does not support thinking".to_owned()
             ))
         );
-        assert_eq!(effort_note(Ok(Some("high".to_owned()))), None);
+        assert_eq!(
+            effort_note(Ok(None), true),
+            Some(Note::Info(TAKES_NO_LEVEL.to_owned()))
+        );
+        assert_eq!(effort_note(Ok(Some("high".to_owned())), false), None);
     }
 }

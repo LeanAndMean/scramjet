@@ -2326,7 +2326,7 @@ fn a_next_step_offers_the_providers_models_and_the_current_one() {
         name: None,
         provider: provider.map(str::to_owned),
         reasoning: true,
-        levels: levels.iter().map(|level| level.to_string()).collect(),
+        levels: Some(levels.iter().map(|level| level.to_string()).collect()),
         window: None,
         output: None,
         images: true,
@@ -2391,7 +2391,7 @@ fn entries_choose_the_protocol_and_names_do_without_one() {
         (Protocol::Messages, Some(128_000))
     );
     assert!(info.reasoning && info.images);
-    assert_eq!(info.levels, ["high"]);
+    assert_eq!(info.levels.as_deref().unwrap(), ["high"]);
     agent.set_model("both").unwrap();
     assert_eq!(agent.info.protocol, Protocol::Responses);
     assert!(!agent.info.reasoning);
@@ -2482,19 +2482,56 @@ fn shift_tab_cycles_the_models_levels_and_the_effort_is_sent_fitted_saved_and_re
 }
 
 #[test]
+fn a_model_that_reasons_and_takes_no_level_is_asked_for_no_effort_and_keeps_the_one_set() {
+    let (mut agent, _scratch) = agent("127.0.0.1:9".parse().unwrap(), "no-effort");
+    let none: serde_json::Map<String, Value> =
+        ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+            .into_iter()
+            .map(|level| (level.to_owned(), Value::Null))
+            .collect();
+    agent.set_providers(Providers::given(json!({"providers": {"p": {
+        "baseUrl": "http://127.0.0.1:9/v1", "api": "openai-responses",
+        "models": [
+            {"id": "ergo", "reasoning": true, "thinkingLevelMap": none},
+            {"id": "luna", "reasoning": true},
+        ],
+    }}})));
+    agent.set_model("ergo").unwrap();
+    agent.load_model_info();
+    agent.set_effort("high").unwrap();
+    assert!(agent.reasons() && agent.takes_no_effort());
+    assert_eq!(agent.effort(), None);
+    let request = agent.request();
+    assert_eq!(request["reasoning"], json!({"summary": "auto"}));
+    assert_eq!(agent.cycle_effort().unwrap(), None);
+    assert!(agent.effort_cycle().takes_none);
+
+    // The effort set goes on to the next model that takes it.
+    agent.set_model("luna").unwrap();
+    agent.load_model_info();
+    assert!(!agent.takes_no_effort());
+    assert_eq!(agent.request()["reasoning"]["effort"], "high");
+}
+
+#[test]
 fn an_effort_the_model_lacks_becomes_the_nearest_level_it_takes() {
     let info = |levels: &[&str]| ModelInfo {
-        levels: levels.iter().map(|level| level.to_string()).collect(),
+        levels: Some(levels.iter().map(|level| level.to_string()).collect()),
         ..ModelInfo::guess("m")
     };
     let opus = info(&["low", "medium", "high", "xhigh", "max"]);
-    assert_eq!(opus.fit("none"), "low");
-    assert_eq!(opus.fit("high"), "high");
-    assert_eq!(info(&["none", "low", "high"]).fit("medium"), "high");
-    assert_eq!(info(&["none", "low", "medium", "high"]).fit("max"), "high");
+    assert_eq!(opus.fit("none"), Some("low"));
+    assert_eq!(opus.fit("high"), Some("high"));
+    assert_eq!(info(&["none", "low", "high"]).fit("medium"), Some("high"));
+    assert_eq!(
+        info(&["none", "low", "medium", "high"]).fit("max"),
+        Some("high")
+    );
     // A level not in Scramjet's order is left for the provider to judge.
-    assert_eq!(opus.fit("hgih"), "hgih");
-    assert_eq!(info(&[]).fit("minimal"), "minimal");
+    assert_eq!(opus.fit("hgih"), Some("hgih"));
+    // A model no provider describes takes any; one that takes no level is asked for none.
+    assert_eq!(ModelInfo::guess("m").fit("minimal"), Some("minimal"));
+    assert_eq!(info(&[]).fit("minimal"), None);
 }
 
 // The broken link it reports needs a symlink, which Windows makes only with a privilege.

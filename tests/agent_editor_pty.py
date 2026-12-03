@@ -52,10 +52,11 @@ more_providers = {}
 
 def model(id, levels=None, provider='test', **fields):
     """A model entry of models.json taking images and, when `levels` are given (as requests name
-    them), reasoning at those; at any level when they are empty."""
+    them), reasoning at those; at every level when they are empty."""
     entry = {'id': id, 'provider': provider, 'input': ['text', 'image'], **fields}
     if levels is not None:
         sent = lambda level: 'none' if level == 'off' else level
+        levels = levels or [sent(level) for level in LEVELS]
         entry['reasoning'] = True
         entry['thinkingLevelMap'] = {level: sent(level) if sent(level) in levels else None for level in LEVELS}
     return entry
@@ -63,7 +64,7 @@ def model(id, levels=None, provider='test', **fields):
 
 def offering(address, models):
     """Records that the server at `address` offers `models`: entries (`model`) or ids, each as a
-    model's name suggests: Claude on Messages, the others on Responses, reasoning at any level."""
+    model's name suggests: Claude on Messages, the others on Responses, reasoning at every level."""
     catalogs[address] = [model(each, []) if isinstance(each, str) else each for each in models]
     return address
 

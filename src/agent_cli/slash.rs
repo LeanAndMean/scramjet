@@ -627,6 +627,9 @@ tools into its page",
     fn effort(&mut self, wanted: &str) {
         let agent = &self.session.agent;
         let levels = agent.effort_levels().to_vec();
+        if agent.takes_no_effort() {
+            return self.say(super::interactive::TAKES_NO_LEVEL);
+        }
         if !agent.reasons() || levels.is_empty() {
             return self.say("Current model does not support thinking");
         }
