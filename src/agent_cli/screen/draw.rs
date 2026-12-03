@@ -760,11 +760,12 @@ impl App {
             .map(|(line, at)| shown(line, at))
             .collect();
         frame.resize(rows, (String::new(), base));
+        // The thumb is a reverse-video space: a `█` shows gaps between rows in some fonts.
         if let Some((size, first)) = self.thumb() {
             for (row, (line, _)) in frame.iter_mut().enumerate() {
                 let cell = match (first..first + size).contains(&row) {
-                    true => '█',
-                    false => '│',
+                    true => "\x1b[7m \x1b[27m",
+                    false => "│",
                 };
                 write!(line, "{}\x1b[{};{width}H{cell}", style::RESET, row + 1).unwrap();
             }

@@ -596,14 +596,33 @@ def report(call_id, steps=None, recommended=None):
     return tool_call(call_id, 'handoff', arguments)
 
 
+def sgr_reverse(parameters, reverse):
+    """Whether reverse video is on after an SGR sequence with `parameters`, from `reverse`."""
+    codes = (parameters or '0').split(';')
+    index = 0
+    while index < len(codes):
+        code = codes[index].split(':')[0]
+        if code in ('', '0', '27'):
+            reverse = False
+        elif code == '7':
+            reverse = True
+        elif code in ('38', '48', '58') and ':' not in codes[index]:
+            index += {'5': 2, '2': 4}.get(codes[index + 1] if index + 1 < len(codes) else '', 0)
+        index += 1
+    return reverse
+
+
 class Screen:
     """The rows that the frames written since the last switch to the alternate screen leave on a
     terminal `columns` wide, without autowrap as the full screen sets it (a character at the last
-    column leaves the cursor there): cursor moves, erasing and text; styles are ignored."""
+    column leaves the cursor there): cursor moves, erasing and text; of the styles only reverse
+    video, which the scrollbar's thumb is drawn in."""
 
     def __init__(self, output, columns, rows=24):
         self.grid = [[' '] * columns for _ in range(rows)]
+        self.reversed = [[False] * columns for _ in range(rows)]
         self.row = self.column = 0
+        reverse = False
         start = output.rfind(b'\x1b[?1049h')
         # Not final: a read can end inside a character, whose rest comes with the next.
         text = codecs.getincrementaldecoder('utf-8')('replace').decode(
@@ -619,18 +638,24 @@ class Screen:
             if final == 'H':
                 place = (parameters or '1;1').split(';') + ['1']
                 self.row, self.column = int(place[0] or 1) - 1, int(place[1] or 1) - 1
+            elif final == 'm':
+                reverse = sgr_reverse(parameters, reverse)
             elif final == 'K' and parameters == '2':
                 self.grid[self.row] = [' '] * columns
+                self.reversed[self.row] = [False] * columns
             elif final == 'K':
                 self.grid[self.row][self.column:] = [' '] * (columns - self.column)
+                self.reversed[self.row][self.column:] = [False] * (columns - self.column)
             elif final == 'J' and parameters == '2':
                 self.grid = [[' '] * columns for _ in range(rows)]
+                self.reversed = [[False] * columns for _ in range(rows)]
             elif control == '\r':
                 self.column = 0
             elif control == '\n':
                 self.row = min(self.row + 1, rows - 1)
             elif character is not None and character >= ' ':
                 self.grid[self.row][self.column] = character
+                self.reversed[self.row][self.column] = reverse
                 self.column = min(self.column + 1, columns - 1)
 
     def all_rows(self):
@@ -641,8 +666,9 @@ class Screen:
 
     def scrollbar(self):
         """The last column, from the top: ` ` where it shows nothing, then `\u2502` (track) and
-        `\u2588` (thumb)."""
-        return ''.join(row[-1] for row in self.grid)
+        `\u2588` (thumb), which is drawn as a reverse-video space."""
+        return ''.join('\u2588' if row[-1] == ' ' and reversed[-1] else row[-1]
+                       for row, reversed in zip(self.grid, self.reversed))
 
     def rows(self):
         """The rows above the footer: the conversation, and the dock down to the rule over the

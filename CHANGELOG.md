@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.466.4 — A scrollbar thumb without gaps
+
+### Fixed
+
+- The scrollbar's thumb is drawn in reverse video rather than with `█`, which some fonts, such as SF Mono in Apple's Terminal, draw with a gap between rows.
+
 ## 2.466.3 — Apple's Terminal's page keys
 
 ### Fixed
