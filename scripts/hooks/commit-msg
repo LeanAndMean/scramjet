@@ -2,6 +2,11 @@
 # Enabled with: git config core.hooksPath scripts/hooks
 root=$(git rev-parse --show-toplevel)
 python3 "$root/scripts/private-terms.py" && python3 "$root/scripts/private-terms.py" --message "$1" || exit 1
+# GitHub closes the issue when main is pushed, before a release holds the fix.
+if grep -v '^#' "$1" | grep -inE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+'; then
+  echo 'commit-msg: a closing keyword before an issue number; name the issue as LeanAndMean/scramjet#N alone' >&2
+  exit 1
+fi
 if git diff --cached --name-only | grep -qx Cargo.lock; then
   python3 "$root/scripts/third-party-notices.py" --check || exit 1
 fi
