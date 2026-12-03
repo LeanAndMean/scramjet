@@ -4,10 +4,6 @@ Pending work only. Git history records what was done, and `CHANGELOG.md` what ea
 
 Last steer: b46cd86
 
-## From the review of bf0df7e6 (2026-12-03)
-
-- Archive names (item 141), minor, not fixed: an archive whose one top directory has a generic name (`package/`, `dist/`, `release/`) is named after it, so two unrelated ones replace each other; a set zipped flat with only `commands/` at its top becomes a package named `commands` that holds no set. Taking the file's name when the top directory's name is such a word, or when the top directory is itself `commands`/`agents`, would cover both.
-
 ## Current state (2026-12-03)
 
 - The latest release is `v2.467.0` (2026-12-03: item 141, packages from an archive file), after `v2.466.4` the same day (2.466.1–2.466.4: #19's Ctrl+O freeze, commented on; `update self` asking `releases/latest`; and the Mac report's fixes), which went out before 141 against the third steer of 2026-12-03 (the develop run had read TASKS.md before that steer's commits; the user chose to keep it); after `v2.449.0`, the first stable one. Mach 12 is at `v0.3.0`. Every agreed item up to 141 is built and released. Earlier rehearsals were held up by the Ubuntu archive timing out in the glibc 2.31 and MinGW images and by macOS runners not acquired, both passing on a rerun. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.467.0 on 2026-12-03, through `update self`); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23).

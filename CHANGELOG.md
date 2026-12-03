@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.468.1 — Archives named by their file when their folder names nothing
+
+### Fixed
+
+- An archive whose one top folder is `package`, `dist`, `release`, `build` or `out` is named by its file, so two such packages no longer replace each other; and a set zipped with only its `commands`, `agents` or `skills` folder at the top installs as that set, named by the file, rather than as a package named `commands` holding none.
+
 ## 2.468.0 — Models that think at their own effort
 
 ### Changed

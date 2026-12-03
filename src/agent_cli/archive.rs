@@ -11,6 +11,10 @@ use std::time::Duration;
 const MARKER: &str = ".scramjet-archive";
 const LIMIT: usize = 1 << 30;
 const SUFFIXES: [&str; 3] = [".tar.gz", ".tgz", ".zip"];
+/// Top directories that name no package: the archive's file names it.
+const GENERIC: [&str; 5] = ["package", "dist", "release", "build", "out"];
+/// A set's own folders: an archive holding only one of them is a set zipped flat.
+const SET_PARTS: [&str; 3] = ["commands", "agents", "skills"];
 
 /// Whether `text` names a package archive: a path or `https://` URL ending in one of the
 /// archives' suffixes.
@@ -72,8 +76,9 @@ impl Drop for Staged {
 }
 
 /// Unpacks `bytes`, the archive from `source`, under `root`. Its name is that of the archive's
-/// one top directory when everything is in one, else the file's, without a version and
-/// platform after it (`tool-1.2.0-x86_64-linux.tar.gz` is `tool`).
+/// one top directory when everything is in one, else the file's (also when that directory is
+/// a generic `package/` or `dist/`, or a set's `commands/`, which stays in the package),
+/// without a version and platform after it (`tool-1.2.0-x86_64-linux.tar.gz` is `tool`).
 pub(super) fn unpack(bytes: &[u8], source: &str, root: &Path) -> Result<Staged, String> {
     let staging = root.join(format!(".unpacking-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
@@ -95,6 +100,14 @@ pub(super) fn unpack(bytes: &[u8], source: &str, root: &Path) -> Result<Staged, 
         .and_then(|entries| entries.map(|entry| Ok(entry?.path())).collect())
         .map_err(|e| format!("{}: {e}", raw.display()))?;
     let (top, stem) = match top.as_slice() {
+        [one] if one.is_dir() && SET_PARTS.contains(&file_name(one).as_str()) => {
+            (raw, stem(written))
+        }
+        [one]
+            if one.is_dir() && GENERIC.contains(&file_name(one).to_ascii_lowercase().as_str()) =>
+        {
+            (one.clone(), stem(written))
+        }
         [one] if one.is_dir() => (one.clone(), file_name(one)),
         _ => (raw, stem(written)),
     };
@@ -308,6 +321,48 @@ mod tests {
         assert!(named("C:\\Downloads\\tool.zip"));
         assert!(!named("git:github.com/user/repo"));
         assert!(!named("~/repos/tool"));
+    }
+
+    #[test]
+    fn a_generic_or_set_part_top_directory_takes_the_file_s_name() {
+        let zipped = |files: &[&str]| {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            for file in files {
+                zip.start_file(*file, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(b"x\n").unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let root = std::env::temp_dir().join(format!("scramjet-archive-{}", std::process::id()));
+        let unpacked = |files: &[&str], source: &str| {
+            let staged = unpack(&zipped(files), source, &root).unwrap();
+            let mut held: Vec<String> = fs::read_dir(&staged.directory)
+                .unwrap()
+                .map(|entry| file_name(&entry.unwrap().path()))
+                .filter(|name| name != MARKER)
+                .collect();
+            held.sort();
+            (staged.name.clone(), held)
+        };
+        let named = |name: &str, held: &str| (name.to_owned(), vec![held.to_owned()]);
+        assert_eq!(
+            unpacked(&["package/models.json"], "/d/kit-1.0.tgz"),
+            named("kit", "models.json")
+        );
+        assert_eq!(
+            unpacked(&["Dist/commands/a.md"], "/d/kit-1.0.zip"),
+            named("kit", "commands")
+        );
+        assert_eq!(
+            unpacked(&["commands/a.md"], "/d/kit-1.0-x86_64.zip"),
+            named("kit", "commands")
+        );
+        assert_eq!(
+            unpacked(&["tool/commands/a.md"], "/d/kit-1.0.zip"),
+            named("tool", "commands")
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
