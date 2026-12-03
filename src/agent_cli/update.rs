@@ -82,12 +82,8 @@ fn start_check_in(
 /// Records the newest release's version; a failed check keeps the version found before and
 /// says why, so that it is tried again a day later rather than at each start.
 fn check(file: &Path, releases: &str, now: u64, before: Value) {
-    let what = format!("{REPOSITORY}'s release list");
-    let found = get(&what, releases, 16 << 20, Duration::from_secs(10)).and_then(|listed| {
-        let listed: Value = serde_json::from_slice(&listed)
-            .map_err(|error| format!("{what} is not JSON: {error}"))?;
-        Ok(newest(&listed).map(|(version, _)| version.to_string()))
-    });
+    let found = listed(releases, Duration::from_secs(10))
+        .map(|listed| newest(&listed).map(|(version, _)| version.to_string()));
     let record = match found {
         Ok(latest) => serde_json::json!({"checked": now, "latest": latest}),
         Err(error) => serde_json::json!({"checked": now, "latest": before, "error": error}),
@@ -139,10 +135,7 @@ fn replace(
 ) -> Result<String, String> {
     let running =
         Version::parse(current).map_err(|error| format!("this version {current:?}: {error}"))?;
-    let what = format!("{REPOSITORY}'s release list");
-    let listed = get(&what, releases, 16 << 20, Duration::from_secs(30))?;
-    let listed: Value =
-        serde_json::from_slice(&listed).map_err(|error| format!("{what} is not JSON: {error}"))?;
+    let listed = listed(releases, Duration::from_secs(30))?;
     let Some((newest, release)) = newest(&listed) else {
         return Ok(format!(
             "scramjet {current} is up to date ({REPOSITORY} has no release)"
@@ -196,6 +189,31 @@ fn replace(
         "Updated scramjet: {current}..{latest} ({}); What's new opens at its next start",
         program.display()
     ))
+}
+
+/// The release list at `releases`, with the release its `latest` names: GitHub's list has gone on
+/// naming an older release as newest for minutes after `latest` named the new one. `latest`
+/// failing, as it does while every release is a prerelease, leaves the list as it is.
+fn listed(releases: &str, timeout: Duration) -> Result<Value, String> {
+    let what = format!("{REPOSITORY}'s release list");
+    let listed = get(&what, releases, 16 << 20, timeout)?;
+    let mut listed: Value =
+        serde_json::from_slice(&listed).map_err(|error| format!("{what} is not JSON: {error}"))?;
+    let url = format!("{}/latest", releases.split('?').next().unwrap_or(releases));
+    let latest = get(
+        &format!("{REPOSITORY}'s latest release"),
+        &url,
+        1 << 20,
+        timeout,
+    );
+    if let Some(latest) = latest
+        .ok()
+        .and_then(|latest| serde_json::from_slice(&latest).ok())
+        && let Some(listed) = listed.as_array_mut()
+    {
+        listed.push(latest);
+    }
+    Ok(listed)
 }
 
 /// The newest of the `listed` releases with its version, prereleases included: the alphas before
@@ -491,6 +509,9 @@ mod tests {
         releases: String,
         program: PathBuf,
         requests: Arc<Mutex<Vec<String>>>,
+        /// What the server lists, and the release its `latest` names, if any.
+        listing: Arc<Mutex<Value>>,
+        latest: Arc<Mutex<Option<Value>>>,
     }
 
     impl Drop for Release {
@@ -544,7 +565,12 @@ mod tests {
             {"tag_name": "v0.1.0", "assets": []},
         ]);
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let (listing, latest) = (
+            Arc::new(Mutex::new(listing)),
+            Arc::new(Mutex::new(None::<Value>)),
+        );
         let (served, logged) = (assets.clone(), requests.clone());
+        let (listed, named) = (listing.clone(), latest.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
@@ -554,7 +580,14 @@ mod tests {
                 let path = request.split(' ').nth(1).unwrap().to_owned();
                 logged.lock().unwrap().push(path.clone());
                 let (status, header, body) = match path.split('/').collect::<Vec<_>>()[..] {
-                    ["", "releases"] => (200, String::new(), listing.to_string().into_bytes()),
+                    ["", "releases"] => {
+                        let listed = listed.lock().unwrap().to_string();
+                        (200, String::new(), listed.into_bytes())
+                    }
+                    ["", "releases", "latest"] => match &*named.lock().unwrap() {
+                        Some(latest) => (200, String::new(), latest.to_string().into_bytes()),
+                        None => (404, String::new(), vec![]),
+                    },
                     ["", "download", _, file] => {
                         (302, format!("Location: /assets/{file}\r\n"), vec![])
                     }
@@ -578,6 +611,8 @@ mod tests {
             releases: format!("{base}/releases"),
             program,
             requests,
+            listing,
+            latest,
         }
     }
 
@@ -627,6 +662,7 @@ mod tests {
                 requests(&release),
                 [
                     "/releases".to_owned(),
+                    "/releases/latest".to_owned(),
                     format!("/download/{tag}/SHA256SUMS"),
                     "/assets/SHA256SUMS".to_owned(),
                     format!("/download/{tag}/{name}"),
@@ -635,6 +671,64 @@ mod tests {
             );
             assert_eq!(leftovers(&release), ["assets", PROGRAM, "stage"]);
         }
+    }
+
+    #[test]
+    fn a_release_list_lagging_behind_latest_takes_latest() {
+        let release = release("lagging", "v2.466.0", "2.466.0", str::to_owned);
+        let mut listing = release.listing.lock().unwrap();
+        let new = listing[1].take();
+        *listing = serde_json::json!([{"tag_name": "v2.463.1", "assets": []}]);
+        drop(listing);
+        let running = "2.463.1";
+        let said = replace(
+            &release.releases,
+            &release.program,
+            running,
+            "x86_64",
+            false,
+        );
+        assert_eq!(
+            said.unwrap(),
+            "scramjet 2.463.1 is up to date (newest release v2.463.1)"
+        );
+        *release.latest.lock().unwrap() = Some(new);
+        let said = replace(
+            &release.releases,
+            &release.program,
+            running,
+            "x86_64",
+            false,
+        );
+        assert!(
+            said.unwrap()
+                .starts_with("Updated scramjet: 2.463.1..2.466.0 (")
+        );
+        // The start's check likewise.
+        let file = release.directory.join("state/version.json");
+        start_check_in(&file, &release.releases, "2.466.0", 1000)
+            .1
+            .unwrap()
+            .join()
+            .unwrap();
+        let found: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            found,
+            serde_json::json!({"checked": 1000, "latest": "2.466.0"})
+        );
+        // An older `latest`, as a prerelease newer than it is not, leaves the list's newest.
+        release.listing.lock().unwrap()[0]["tag_name"] = "v2.467.0-rc.1".into();
+        let said = replace(
+            &release.releases,
+            &release.program,
+            "2.467.0-rc.1",
+            "x86_64",
+            false,
+        );
+        assert_eq!(
+            said.unwrap(),
+            "scramjet 2.467.0-rc.1 is up to date (newest release v2.467.0-rc.1)"
+        );
     }
 
     #[test]
@@ -658,7 +752,7 @@ mod tests {
                 format!("scramjet {running} is up to date (newest release {tag})")
             );
             assert_eq!(fs::read_to_string(&release.program).unwrap(), "old");
-            assert_eq!(requests(&release), ["/releases"]);
+            assert_eq!(requests(&release), ["/releases", "/releases/latest"]);
         }
     }
 
@@ -773,7 +867,7 @@ mod tests {
         for current in ["2.142.0", "2.143.0", "not a version"] {
             assert_eq!(at(2000, current).0, None, "{current}");
         }
-        assert_eq!(requests(&release), ["/releases"]);
+        assert_eq!(requests(&release), ["/releases", "/releases/latest"]);
         let gone = release.releases.replace("/releases", "/gone");
         let (said, check) = start_check_in(&file, &gone, "2.141.0", 1000 + CHECK_EVERY);
         assert!(said.is_some());

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.466.2 — `update self` finds a fresh release
+
+### Fixed
+
+- `scramjet update self`, and the start's daily check for a newer version, find a release published minutes before: they ask GitHub for its latest release as well as its list of releases, which can go on naming an older one as the newest for a while.
+
 ## 2.466.1 — Ctrl+O at once in a long conversation
 
 ### Fixed
