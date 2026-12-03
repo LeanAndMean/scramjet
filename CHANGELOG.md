@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.466.1 — Ctrl+O at once in a long conversation
+
+### Fixed
+
+- Ctrl+O no longer freezes the screen in a long conversation: what is on screen shows expanded (or collapsed) at once, and the rest follows between frames while the spinner, keys and scrolling go on. Toggling back is instant. A resumed conversation keeps the place you scrolled to, where Ctrl+O used to jump far up it (`LeanAndMean/scramjet#19`).
+
 ## 2.466.0 — A set's publication defaults for any tool
 
 ### Changed

@@ -386,6 +386,8 @@ struct App {
     rows: usize,
     last: usize,
     drawn_at: Instant,
+    /// Parts of the conversation out of view are still to render in the look shown.
+    rendering: bool,
 }
 
 impl App {
@@ -452,6 +454,7 @@ impl App {
             rows: 1,
             last: 0,
             drawn_at: Instant::now(),
+            rendering: false,
         }
     }
 
@@ -572,6 +575,10 @@ impl App {
             if !source.pending() {
                 if since >= FRAME {
                     self.draw()?;
+                    // The next slice, once the keys typed meanwhile are taken.
+                    if self.rendering {
+                        wait = Duration::ZERO;
+                    }
                 } else {
                     wait = FRAME - since;
                 }

@@ -18,8 +18,6 @@ Last steer: b46cd86
 
 ## Current focus
 
-**`LeanAndMean/scramjet#19`, Ctrl+O freezing a large session** (steer of 2026-12-03): Ctrl+O flips `whole` (`src/agent_cli/screen/input.rs:184`), which is part of the `Look` every transcript part is cached under, so the next `draw` re-renders the whole conversation, every tool output at full length, on the UI thread (`screen/transcript.rs`, `Part::render` and `Transcript::render`): no frame, no key, until it ends; toggling back re-renders it all again. Fix: measure first (a large scripted session, the time of the frame after the toggle), then render what is on screen first and the rest in slices between frames so the spinner and scrolling stay live, keeping the scroll position's anchor, and keep both looks cached so toggling back is instant. Show the before and after times in the commit.
-
 **`scramjet update self` missing a fresh release** (same steer; observed 2026-12-02): it reads only the anonymous release list (`src/agent_cli/update.rs`, `RELEASES`), which still served v2.463.1 as newest some 20 minutes after v2.466.0 was published, while the anonymous `releases/latest` and the release's own endpoint already had v2.466.0; so it said "up to date". Fix: ask `releases/latest` too and take the newer (the start's background check likewise), with a scripted-server test of a list lagging behind `latest`.
 
 **137, the keys we name are keys that work** (second steer of 2026-12-01; redesigned at the third, signed off at the fourth, [design](DESIGN.md#keys-that-work-in-every-terminal-third-steer-of-2026-12-01)): never tell a user to press a key that does not work on their system. Items 1–11 of the signed-off design are built (2.460.0; [TERMINALS.md](TERMINALS.md#key-reporting) says how each terminal was tried, the user's Windows Terminal and conhost presses included). Left: the Mac part, which waits on a tester (Waiting on others, 35 and 42).
@@ -28,7 +26,7 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-After the two fixes above, none the loop can move alone: 137's Mac part and the lists below need the user, a Mac or others; recommend `/darkstar:steer`.
+After the fix above, none the loop can move alone: 137's Mac part and the lists below need the user, a Mac or others; recommend `/darkstar:steer`.
 
 What the sixth steer of 2026-11-30 left out of #12–#15 waits for a new issue from Flightdeck's side, which reassesses the need; don't build it: #12's prompts' text and a search on the agent's side; #13's taking back queued prompts (Alt+Up's); #15's `/context` sizes, and `/goal` and `/loop`, which wait on the user's trying them (Waiting on the user).
 

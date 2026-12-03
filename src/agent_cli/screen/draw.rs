@@ -725,8 +725,8 @@ impl App {
         }
         let (dock, cursor, area) = self.dock((width, height));
         let rows = height.saturating_sub(dock.len()).max(1);
-        self.transcript
-            .render(self.look(width), &self.hide_thinking);
+        let look = self.look(width);
+        self.rendering = (self.transcript).render_shown(look, &self.hide_thinking, self.top, rows);
         let last = self.transcript.len().saturating_sub(rows);
         (self.rows, self.last) = (rows, last);
         let top = self.shown_top();

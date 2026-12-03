@@ -9,7 +9,11 @@ use crate::agent_cli::terminal::Terminal;
 use crate::agent_cli::text::plain;
 use scramjet::agent::{Purpose, StreamProgress};
 use std::sync::{Arc, atomic::AtomicBool};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long a frame renders parts out of view before it is drawn: a look changed in a long
+/// conversation renders it over many frames, while keys and the spinner go on.
+const SLICE: Duration = Duration::from_millis(10);
 
 /// How the conversation is rendered.
 #[derive(Clone, Copy, PartialEq)]
@@ -68,6 +72,16 @@ struct Part {
     /// The whole seconds its calls still running had run when it last rendered, as their
     /// headings show them.
     clock: Option<Vec<u64>>,
+    /// Its rendering in the look shown before, while the part stays as it was: changing back
+    /// to that look, as Ctrl+O does, shows it at once.
+    spare: Option<Rendering>,
+}
+
+#[derive(Default)]
+struct Rendering {
+    lines: Vec<Line>,
+    rendered: Option<(Look, usize)>,
+    settled: Option<Settled>,
 }
 
 struct Settled {
@@ -86,6 +100,11 @@ impl Part {
         self.changed = self.changed.min(from);
     }
 
+    /// Its lines are those of its events as they are now, in `look`.
+    fn current(&self, look: Look) -> bool {
+        self.rendered == Some((look, self.version))
+    }
+
     fn render(&mut self, look: Look, hide_thinking: &Arc<AtomicBool>, now: Instant) {
         // A running call's time goes on in its heading, a second at a time.
         if let Some(shown) = &self.clock {
@@ -94,7 +113,23 @@ impl Part {
                 _ => {}
             }
         }
-        if self.rendered == Some((look, self.version)) {
+        if self.current(look) {
+            return;
+        }
+        let spare = self.spare.take();
+        if self
+            .rendered
+            .is_some_and(|(_, version)| version == self.version)
+        {
+            self.spare = Some(Rendering {
+                lines: std::mem::take(&mut self.lines),
+                rendered: self.rendered.take(),
+                settled: self.settled.take(),
+            });
+        }
+        if let Some(spare) = spare.filter(|spare| spare.rendered == Some((look, self.version))) {
+            (self.lines, self.rendered, self.settled) =
+                (spare.lines, spare.rendered, spare.settled);
             return;
         }
         let kept = (self.settled.take())
@@ -177,6 +212,11 @@ impl Transcript {
         }
         if self.parts.is_empty() {
             self.parts.push(Part::default());
+        }
+        // A resumed conversation's turns render apart, as each turn does as it runs.
+        if matches!(event, Event::UserPrompt(_) | Event::CommandPrompt(..)) && self.reply.is_none()
+        {
+            self.split();
         }
         let calls = matches!(event, Event::Calls(_));
         let streamed = matches!(
@@ -283,6 +323,63 @@ impl Transcript {
         for part in self.parts.iter_mut().chain([&mut self.tail.2]) {
             part.render(look, hide_thinking, now);
         }
+    }
+
+    fn part_mut(&mut self, index: usize) -> &mut Part {
+        match index < self.parts.len() {
+            true => &mut self.parts[index],
+            false => &mut self.tail.2,
+        }
+    }
+
+    /// Renders the parts that `rows` rows from `top` show (the end's, without one), then the
+    /// others, nearest first, for as long as `SLICE` lasts. Those left keep their lines in
+    /// the look before, out of view, and `top` keeps its place; returns whether any are left.
+    pub(super) fn render_shown(
+        &mut self,
+        look: Look,
+        hide_thinking: &Arc<AtomicBool>,
+        top: Option<Place>,
+        rows: usize,
+    ) -> bool {
+        let now = Instant::now();
+        let count = self.parts.len() + 1;
+        let (start, skip) = match top {
+            Some(place) if place.part < count => (place.part, place.line),
+            _ => (count - 1, 0),
+        };
+        let (mut first, mut last, mut shown) = (start, start, 0);
+        for at in start..count {
+            let part = self.part_mut(at);
+            part.render(look, hide_thinking, now);
+            let lines = part.lines.len();
+            shown += lines.saturating_sub(if at == start { skip } else { 0 });
+            last = at;
+            if shown >= rows {
+                break;
+            }
+        }
+        // Near the end, the view shows the last rows, which may start before `top`.
+        while shown < rows && first > 0 {
+            first -= 1;
+            let part = self.part_mut(first);
+            part.render(look, hide_thinking, now);
+            shown += part.lines.len();
+        }
+        let nearest = (1..count).flat_map(|distance| {
+            let after = (last + distance < count).then_some(last + distance);
+            [after, first.checked_sub(distance)]
+        });
+        for at in nearest.flatten() {
+            if self.part_mut(at).current(look) {
+                continue;
+            }
+            if now.elapsed() >= SLICE {
+                return true;
+            }
+            self.part_mut(at).render(look, hide_thinking, now);
+        }
+        false
     }
 
     pub(super) fn len(&self) -> usize {
@@ -659,9 +756,10 @@ mod tests {
             "{cut:?}"
         );
         assert_eq!(cut[cut.len() - 2..], ["✓ done", ""]);
-        transcript.parts[0].lines.clear();
+        let kept = std::mem::take(&mut transcript.parts[0].lines);
         transcript.render(look(40, false), &hide);
         assert!(transcript.parts[0].lines.is_empty());
+        transcript.parts[0].lines = kept;
         transcript.render(look(40, true), &hide);
         let whole = window(&transcript, 0, 100);
         assert!(whole.len() > cut.len() && !whole.iter().any(|line| line.contains("earlier")));
@@ -674,6 +772,90 @@ mod tests {
         transcript.render(look(40, false), &hide);
         assert_eq!(transcript.line(done), cut.len() - 2);
         assert_eq!(window(&transcript, transcript.line(done), 1), ["✓ done"]);
+    }
+
+    /// Turns as a resumed session shows them, each with a result `lines` long.
+    fn resumed(turns: usize, lines: usize) -> Transcript {
+        let mut transcript = Transcript::default();
+        let output: Vec<_> = (0..lines).map(|n| n.to_string()).collect();
+        for turn in 0..turns {
+            transcript.push(Event::UserPrompt(format!("turn {turn}")));
+            transcript.push(Event::ToolCall("bash".into(), "seq".into(), None));
+            let result = output.join("\n");
+            let at = Instant::now();
+            transcript.push(Event::ToolResult("bash".into(), result, None, false, at));
+            transcript.push(Event::Assistant(format!("Turn {turn} done.")));
+        }
+        transcript
+    }
+
+    #[test]
+    fn a_resumed_conversations_turns_are_parts_but_a_prompt_during_a_reply_is_not() {
+        let transcript = resumed(3, 2);
+        assert_eq!(transcript.parts.len(), 3);
+        let first = |part: &Part| matches!(part.events[0], Event::UserPrompt(_));
+        assert!(transcript.parts.iter().all(first));
+        let mut transcript = resumed(1, 2);
+        transcript.push(Event::Waiting(Purpose::Reply));
+        transcript.push(Event::UserPrompt("and also".into()));
+        assert_eq!(transcript.parts.len(), 1);
+        transcript.turn_ended();
+        transcript.push(Event::UserPrompt("next".into()));
+        assert_eq!(transcript.parts.len(), 2);
+    }
+
+    #[test]
+    fn a_changed_look_renders_what_is_shown_first_and_the_rest_until_all_is_rendered() {
+        let hide = Arc::new(AtomicBool::new(false));
+        let mut transcript = resumed(40, 30);
+        let mut all = resumed(40, 30);
+        all.render(look(40, true), &hide);
+        transcript.render(look(40, false), &hide);
+        let rows = 10;
+        let mut left = transcript.render_shown(look(40, true), &hide, None, rows);
+        // The end is shown in the new look at once, however much is left.
+        let shown = |transcript: &Transcript| {
+            let length = transcript.len();
+            transcript.window(length - rows, rows)
+        };
+        assert_eq!(shown(&transcript), shown(&all));
+        assert!(transcript.parts.last().unwrap().current(look(40, true)));
+        // And a place scrolled to, its part's lines and those after it.
+        let place = Place { part: 5, line: 3 };
+        left |= transcript.render_shown(look(40, true), &hide, Some(place), rows);
+        let top = transcript.line(place);
+        assert_eq!(
+            transcript.window(top, rows),
+            all.window(all.line(place), rows)
+        );
+        let mut frames = 0;
+        while left {
+            left = transcript.render_shown(look(40, true), &hide, None, rows);
+            frames += 1;
+            assert!(frames < 1000);
+        }
+        assert_eq!(transcript.window(0, usize::MAX), all.window(0, usize::MAX));
+        // Back to the look before, each part takes the lines it had in it.
+        let before = transcript.parts[7].lines.as_ptr();
+        transcript.render_shown(look(40, true), &hide, None, rows);
+        assert!(!transcript.render_shown(look(40, false), &hide, None, rows));
+        assert!(
+            transcript
+                .parts
+                .iter()
+                .all(|part| part.current(look(40, false)))
+        );
+        transcript.render_shown(look(40, true), &hide, None, rows);
+        assert_eq!(transcript.parts[7].lines.as_ptr(), before);
+        // A part changed since renders again.
+        transcript.push(Event::Text("more".into()));
+        transcript.render(look(40, false), &hide);
+        assert!(
+            transcript
+                .window(0, usize::MAX)
+                .iter()
+                .any(|line| line.shown == "more")
+        );
     }
 
     #[test]
