@@ -213,7 +213,7 @@ The user found no way to let Darkstar's commands create issues and comments with
 2. `/settings` → Publishing lists every loaded set, with a row per publication tool (issues, pull requests, issue comments, pull request comments) covering all its commands (ask first, publish without asking, or as the set suggests), and each command's own setting within it, overriding the set's.
 3. Each choice is for this project (the project's `.scramjet/autonomy.yaml`) or all projects, as Next steps' are. Publications without asking still go only to the project's own repository.
 
-Third steer of 2026-12-02 (item 140): `allowed-tools` limits nothing in Scramjet 2, and narrow lists only make agents reach for `gh`, which no prompt guards, instead of the publication tools, which ask. A set's `autonomy-defaults.yaml` may suggest a publication setting for any of its own top-level commands, whatever their `allowed-tools`; `allowed-tools` is Claude Code's list of tools that run without asking. The order of 139 (the project's file first, and in each a command's own setting before its set's) stays until the user has tried it.
+Third steer of 2026-12-02 (item 140): `allowed-tools` limits nothing in Scramjet 2, and narrow lists only make agents reach for `gh`, which no prompt guards, instead of the publication tools, which ask. A set's `autonomy-defaults.yaml` may suggest a publication setting for any of its own top-level commands, whatever their `allowed-tools`; `allowed-tools` is Claude Code's list of tools that run without asking. The order of 139 (the project's file first, and in each a command's own setting before its set's) is kept: the user tried 2.466.0's Publishing on 2026-12-03 and found it good.
 
 ## Essential responsibilities and invariants
 
