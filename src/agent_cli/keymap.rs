@@ -325,7 +325,8 @@ fn keepers_in(var: impl Fn(&str) -> String, mac: bool) -> Vec<Keeper> {
         // defaults' zoom out.
         keepers.push(Keeper::new("Windows Terminal", &["ctrl+v", "ctrl+-"]));
     } else if program == "Apple_Terminal" {
-        let keys = ["shift+up", "shift+down"];
+        // Shift+arrows arrive as plain ones; Option+PgUp/PgDn scroll its own window.
+        let keys = ["shift+up", "shift+down", "alt+pageUp", "alt+pageDown"];
         keepers.push(Keeper::new("Apple's Terminal", &keys));
     } else if matches!(program.as_str(), "" | "tmux") && !var("VTE_VERSION").is_empty() {
         let keys = ["ctrl+shift+left", "ctrl+shift+right", "ctrl+-"];
@@ -1244,6 +1245,10 @@ mod tests {
         assert_eq!(hinted(&words, &[], false).as_deref(), Some("Ctrl+Shift+←→"));
         assert_eq!(hinted(&words, &vte, false).as_deref(), Some("Shift+Alt+←→"));
         let apple = keepers(&[("TERM_PROGRAM", "Apple_Terminal")], true);
+        assert_eq!(
+            hinted(&[B::SelectPageAbove, B::SelectPageBelow], &apple, false).as_deref(),
+            Some("Shift+PgUp/PgDn")
+        );
         let cases: [(Binding, Option<&str>); 4] = [
             (B::PasteImage, Some("Ctrl+V")),
             (B::SelectLineUp, None),

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.466.3 — Apple's Terminal's page keys
+
+### Fixed
+
+- In Apple's Terminal, which scrolls its own window with Option+PgUp and Option+PgDn, `/hotkeys` says it keeps them; Shift+PgUp and Shift+PgDn are the keys that select a page there (reported by a Mac user, `LeanAndMean/scramjet#2`).
+
 ## 2.466.2 — `update self` finds a fresh release
 
 ### Fixed
