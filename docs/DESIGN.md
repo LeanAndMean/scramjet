@@ -215,6 +215,17 @@ The user found no way to let Darkstar's commands create issues and comments with
 
 Third steer of 2026-12-02 (item 140): `allowed-tools` limits nothing in Scramjet 2, and narrow lists only make agents reach for `gh`, which no prompt guards, instead of the publication tools, which ask. A set's `autonomy-defaults.yaml` may suggest a publication setting for any of its own top-level commands, whatever their `allowed-tools`; `allowed-tools` is Claude Code's list of tools that run without asking. The order of 139 (the project's file first, and in each a command's own setting before its set's) is kept: the user tried 2.466.0's Publishing on 2026-12-03 and found it good.
 
+### Packages from an archive file (third steer of 2026-12-03)
+
+Users without access to a private package's GitHub repository (the private provider package's case) get its release from elsewhere, such as a file share. Until now Scramjet installed only from git or a local folder, so the package had its program install itself. Agreed (item 141):
+
+1. `scramjet install FILE` takes a package archive (`.tar.gz` or `.zip`, holding the package's `models.json` and its programs), unpacks it into Scramjet's data folder, and installs it; `scramjet install URL` does the same for a public `https://` URL (a private repository's release assets need a token, so they are not this route). `scramjet remove` deletes what was unpacked.
+2. Installing a newer archive of an installed package replaces it. A package of the same name installed from git (or another source) is replaced too, rather than refused with "remove it first".
+3. Updating is installing the newer file; `scramjet update` downloads again only a package installed from a URL.
+4. The private package ships such an archive per platform and its README says `scramjet install FILE`; its own `install` command can then go (that repository's loop owns it).
+
+Item 142, after the release that holds 141: a model that reasons but takes no effort setting (the proxy's Ergo) gets a form of its own in Scramjet, where today `reasoning: true` with no levels means "any level" (`src/agent/providers.rs`), and the catalog reader handles an empty effort list (`src/agent/catalog.rs`).
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
