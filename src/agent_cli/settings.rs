@@ -1529,16 +1529,26 @@ impl Settings {
     /// the settings serve another machine's home too.
     pub(super) fn install_directory(&mut self, directory: &Path) -> Result<Installed, String> {
         let directory = std::path::absolute(directory).map_err(|e| e.to_string())?;
-        let why = match Set::at(&directory, Origin::Installed) {
-            Ok(set) => return self.install_set(set).map(Installed::Set),
-            Err(why) => why,
-        };
+        match Set::at(&directory, Origin::Installed) {
+            Ok(set) => self.install_set(set).map(Installed::Set),
+            Err(why) => self.add_local_package(directory, Some(why)),
+        }
+    }
+
+    /// Installs the absolute `directory` in `packages`, as `install_directory` installs one
+    /// that is not itself a set; `why` says why it is not, when that was asked.
+    pub(super) fn add_local_package(
+        &mut self,
+        directory: PathBuf,
+        why: Option<String>,
+    ) -> Result<Installed, String> {
         let held = sets_in(&directory);
         let (skills, themes) = extras(&directory);
         if held.is_empty() && skills.is_none() && themes.is_none() {
             if let Some(why) = scramjet_1_extension(&directory) {
                 return Err(format!("{} {why}", shown(&directory)));
             }
+            let why = why.unwrap_or_else(|| format!("{} is no command set", shown(&directory)));
             return Err(match directory.is_dir() {
                 true => format!(
                     "{why}, and holds no set (none in its top directories, nor one with a \

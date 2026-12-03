@@ -83,9 +83,12 @@ fn help_shows_the_agents_usage_and_other_words_are_refused() {
     for (arguments, usage) in [
         (
             &["install", "--help"][..],
-            "Usage: scramjet install DIR|REPO",
+            "Usage: scramjet install DIR|REPO|ARCHIVE",
         ),
-        (&["update", "-h"], "Usage: scramjet install DIR|REPO"),
+        (
+            &["update", "-h"],
+            "Usage: scramjet install DIR|REPO|ARCHIVE",
+        ),
         (&["catalog", "--help"], "Usage: scramjet catalog add URL"),
     ] {
         let text = help(arguments);
@@ -2228,6 +2231,241 @@ self` updates it\n",
 /// The agent's commands start through its `__setsid` helper, which `Command` starts with
 /// `posix_spawn` rather than a fork of the agent: each is a session of its own, with no
 /// terminal to ask on, its process group the one a cancellation kills.
+/// The files under `directory`, none when it is not there.
+fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => files.extend(files_under(&path)),
+            false => files.push(path),
+        }
+    }
+    files
+}
+
+#[test]
+fn package_archives_are_unpacked_replace_a_package_of_the_same_name_and_are_removed() {
+    if Command::new("git").arg("--version").output().is_err() {
+        eprintln!("passed over: git is not here");
+        return;
+    }
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("scramjet-cli-archives-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&scratch.0);
+    let project = scratch.0.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let run = |arguments: &[&str]| {
+        let output = program(&binary())
+            .args(arguments)
+            .current_dir(&project)
+            .env("HOME", &scratch.0)
+            .env("USERPROFILE", &scratch.0)
+            .env("XDG_CONFIG_HOME", scratch.0.join("config"))
+            .env("XDG_DATA_HOME", scratch.0.join("data"))
+            .env("XDG_STATE_HOME", scratch.0.join("state"))
+            .env("SCRAMJET_OFFLINE", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (
+            output.status.success(),
+            text(output.stdout),
+            text(output.stderr),
+        )
+    };
+    let settings = scratch.0.join("config/scramjet/settings.json");
+    let packages = || {
+        let text = std::fs::read_to_string(&settings).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["packages"].clone()
+    };
+    let unpacked = scratch.0.join("data/scramjet/archives");
+    let kit = unpacked.join("kit");
+    let recorded = serde_json::json!([std::path::Path::new("~/data/scramjet/archives/kit")
+        .components()
+        .collect::<std::path::PathBuf>()
+        .display()
+        .to_string()]);
+
+    // A package from git whose set is named kit.
+    let repository = scratch.0.join("kit");
+    std::fs::create_dir_all(repository.join("commands")).unwrap();
+    std::fs::write(repository.join("commands/hello.md"), "Say hello\n").unwrap();
+    for arguments in [
+        &["init", "--quiet"][..],
+        &["add", "-A"],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            "x",
+        ],
+    ] {
+        let done = Command::new("git")
+            .arg("-C")
+            .arg(&repository)
+            .args(arguments)
+            .output();
+        assert!(done.unwrap().status.success(), "git {arguments:?}");
+    }
+    let url = format!(
+        "file://{}{}",
+        if cfg!(windows) { "/" } else { "" },
+        repository.display().to_string().replace('\\', "/")
+    );
+    let (ok, out, err) = run(&["install", &url]);
+    assert!(ok, "{out}{err}");
+    let clone = match &packages()[0] {
+        serde_json::Value::String(written) => written.clone(),
+        other => panic!("{other}"),
+    };
+    assert_eq!(clone, url);
+
+    // Its archive replaces it, the clone going, its program kept executable.
+    let tarball = scratch.0.join("kit-1.0.0-x86_64-linux.tar.gz");
+    {
+        let gzip = flate2::write::GzEncoder::new(
+            std::fs::File::create(&tarball).unwrap(),
+            flate2::Compression::fast(),
+        );
+        let mut tar = tar::Builder::new(gzip);
+        for (path, text, mode) in [
+            ("commands/hello.md", "Say hello\n", 0o644),
+            ("commands/bye.md", "Say bye\n", 0o644),
+            ("bin/tool", "#!/bin/sh\necho tool\n", 0o755),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            header.set_mode(mode);
+            header.set_cksum();
+            tar.append_data(&mut header, path, text.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+    let (ok, out, err) = run(&["install", tarball.to_str().unwrap()]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.contains(&format!("Replaced {url} and removed its clone in ")),
+        "{out}"
+    );
+    assert!(out.contains("Installed the package kit from "), "{out}");
+    assert!(out.contains("  kit: 2 commands, 0 agents"), "{out}");
+    let (_, listed, _) = run(&["list"]);
+    assert!(!listed.contains(&url), "{listed}");
+    let clones = scratch.0.join("data/scramjet/git/localhost");
+    let left = files_under(&clones);
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(packages(), recorded);
+    assert!(kit.join("commands/bye.md").is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(kit.join("bin/tool"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111, "{mode:o}");
+    }
+
+    // A newer zip, its files in one top directory, replaces the archive's files.
+    let zipped = scratch.0.join("kit-1.1.0.zip");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zipped).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.add_directory("kit-1.1.0/", options).unwrap();
+        zip.start_file("kit-1.1.0/commands/new.md", options)
+            .unwrap();
+        std::io::Write::write_all(&mut zip, b"Something new\n").unwrap();
+        zip.finish().unwrap();
+    }
+    let (ok, out, err) = run(&["install", zipped.to_str().unwrap()]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.starts_with("Replaced the package unpacked there before\n"),
+        "{out}"
+    );
+    assert!(out.contains("  kit: 1 command, 0 agents"), "{out}");
+    assert!(kit.join("commands/new.md").is_file());
+    assert!(!kit.join("commands/bye.md").exists());
+    assert_eq!(packages(), recorded);
+
+    // `update` says how a package from a file is updated.
+    let (ok, out, err) = run(&["update", "kit"]);
+    assert!(ok, "{out}{err}");
+    assert!(out.contains("kit: installed from "), "{out}");
+    assert!(
+        out.contains("`scramjet install` a newer archive to update it"),
+        "{out}"
+    );
+
+    // An archive with a path leading out of its folder, a link or no archive at all is refused,
+    // and nothing is left of it.
+    let refused = |name: &str, entry: &dyn Fn(&mut tar::Builder<Vec<u8>>)| {
+        let mut tar = tar::Builder::new(Vec::new());
+        entry(&mut tar);
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gzip, &tar.into_inner().unwrap()).unwrap();
+        let path = scratch.0.join(name);
+        std::fs::write(&path, gzip.finish().unwrap()).unwrap();
+        let (ok, out, err) = run(&["install", path.to_str().unwrap()]);
+        assert!(!ok, "{out}{err}");
+        err
+    };
+    let err = refused("out-1.0.tar.gz", &|tar| {
+        let mut header = tar::Header::new_old();
+        header.as_old_mut().name[..9].copy_from_slice(b"../escape");
+        header.set_size(1);
+        header.set_cksum();
+        tar.append(&header, &b"x"[..]).unwrap();
+    });
+    assert!(
+        err.contains("../escape leads out of the archive's folder"),
+        "{err}"
+    );
+    assert!(!scratch.0.join("data/scramjet/escape").exists());
+    let err = refused("link-1.0.tar.gz", &|tar| {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        tar.append_link(&mut header, "commands", "/").unwrap();
+    });
+    assert!(
+        err.contains("commands is a link or a special file"),
+        "{err}"
+    );
+    let junk = scratch.0.join("junk.zip");
+    std::fs::write(&junk, "junk").unwrap();
+    let (ok, _, err) = run(&["install", junk.to_str().unwrap()]);
+    assert!(!ok);
+    assert!(
+        err.contains("junk.zip: not a .tar.gz or .zip archive"),
+        "{err}"
+    );
+    let left: Vec<_> = std::fs::read_dir(&unpacked)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["kit"]);
+
+    // `remove` takes it out of the settings with its files.
+    let (ok, out, err) = run(&["remove", "kit"]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.starts_with("Removed the package and its files in "),
+        "{out}"
+    );
+    assert!(!kit.exists());
+    assert_eq!(packages(), serde_json::json!([]));
+}
+
 #[test]
 #[cfg(unix)]
 fn the_agents_commands_run_in_sessions_of_their_own() {

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.467.0 — Packages from an archive file
+
+### Added
+
+- `scramjet install FILE` installs a package from its `.tar.gz` or `.zip` archive, and `scramjet install URL` from a public `https://` one, for those who cannot reach the package's repository: it is unpacked into `~/.local/share/scramjet/archives/`, with the programs it brings. Installing a newer archive replaces the older, and replaces the same package installed from git. `scramjet remove NAME` deletes it; `scramjet update` downloads again one installed from a URL.
+
 ## 2.466.4 — A scrollbar thumb without gaps
 
 ### Fixed

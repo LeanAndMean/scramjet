@@ -93,7 +93,8 @@ Other:
                            the main settings
 
 Commands:
-  install DIR|REPO         install a command set or a package (git:github.com/USER/REPO)
+  install DIR|REPO|ARCHIVE install a command set or a package (git:github.com/USER/REPO,
+                           or a package's .tar.gz or .zip file or https:// URL)
   remove NAME|DIR|REPO     remove one
   update [REPO|NAME|self]  update the packages and the program (self: the program only)
   list                     list the command sets loaded here
@@ -131,7 +132,7 @@ pub(super) const HELP_ALL: &str =
 [-s MODE] [--offline] [-p [--max-turns N] [--max-budget-usd AMOUNT] [--output-format text|json|stream-json]] [@FILE...] [MESSAGE...]
        scramjet --list-models [SEARCH] | --list-credential-stores | --export FILE [OUTPUT]
        scramjet --version
-       scramjet install DIR|REPO | remove NAME|DIR|REPO | update [REPO|NAME|self] | list
+       scramjet install DIR|REPO|ARCHIVE | remove NAME|DIR|REPO | update [REPO|NAME|self] | list
        scramjet catalog add URL | remove URL | list
        scramjet lint [--strict] [--json] DIR...
        scramjet import [--dry-run] [DIR]
@@ -456,7 +457,12 @@ git:git@github.com:USER/REPO, or an https://, ssh://, git:// or file:// URL) int
 $XDG_DATA_HOME/scramjet/git, recorded in the settings' packages: its sets are its top
 directory when that is a set, else the sets at its top and those with a set.yaml deeper, and
 its skills and themes directories come too. `update` pulls the packages not pinned to a REF,
-and `remove REPO` deletes the clone. `update self` replaces the program with the newest
+and `remove REPO` deletes the clone. `install ARCHIVE` unpacks a package's .tar.gz or .zip
+(a file, or an https:// URL) into $XDG_DATA_HOME/scramjet/archives/NAME, NAME its one top
+directory's or the file's name without the version after it, recorded in packages, and
+replaces what is installed under its sets' names (an earlier archive, a clone, a directory);
+`update` downloads again those from a URL, and `remove NAME` deletes the files.
+`update self` replaces the program with the newest
 release of LeanAndMean/scramjet (--force: even when it is not newer); the full screen's start
 says when one newer than this is out, looking at most once a day (not with --offline). A plain
 `update` does both, `update --extensions` only the packages, `--extension

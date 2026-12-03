@@ -2,6 +2,7 @@
 //! recorded in the settings' `commandSets` without being copied, as Pi installs a local path,
 //! and packages from git, cloned and recorded in `packages` (`super::packages`); `list` also
 //! shows the skills.
+use super::archive;
 use super::packages::{self, Source};
 use super::settings::{self, Installed, Settings};
 use super::theme;
@@ -9,8 +10,9 @@ use scramjet::agent::{Inventory, Problem, Set, inventory, sets_in, shortened, un
 use std::path::{Path, PathBuf};
 
 pub(super) const USAGE: &str =
-    "Usage: scramjet install DIR|REPO | remove NAME|DIR|REPO | update [REPO|NAME|self] [--force] | list
-REPO: git:github.com/USER/REPO[@REF], git:git@github.com:USER/REPO or a git URL";
+    "Usage: scramjet install DIR|REPO|ARCHIVE | remove NAME|DIR|REPO | update [REPO|NAME|self] [--force] | list
+REPO: git:github.com/USER/REPO[@REF], git:git@github.com:USER/REPO or a git URL
+ARCHIVE: a package's .tar.gz or .zip file, or an https:// URL of one";
 
 /// Runs `command` with its `arguments` when it is one of these; `None` when it is not.
 pub(super) fn run(command: &str, arguments: &[String]) -> Option<Result<(), String>> {
@@ -20,6 +22,9 @@ pub(super) fn run(command: &str, arguments: &[String]) -> Option<Result<(), Stri
         {
             outln!("{USAGE}");
             Ok(())
+        }
+        ("install", [source]) if archive::named(source) && !Path::new(source).is_dir() => {
+            install_archive(source)
         }
         ("install", [source]) => match Source::parse(source) {
             None => install(Path::new(source)),
@@ -88,7 +93,13 @@ fn install(directory: &Path) -> Result<(), String> {
     let mut settings = Settings::load();
     unmet_engines(directory, &shown(directory))?;
     let installed = settings.install_directory(directory)?;
-    let found = here(&settings)?;
+    print_installed(&settings, installed, "")
+}
+
+/// What `installed` brought, said of the package as `the package{what}`, and the warnings
+/// about it.
+fn print_installed(settings: &Settings, installed: Installed, what: &str) -> Result<(), String> {
+    let found = here(settings)?;
     let concerned = match installed {
         Installed::Set(set) => {
             outln!(
@@ -106,14 +117,17 @@ fn install(directory: &Path) -> Result<(), String> {
             skills,
             themes,
         } => {
-            outln!("Installed the package in {}:", shown(&directory));
+            outln!("Installed the package{what} in {}:", shown(&directory));
             for set in &sets {
                 let path = set
                     .directory
                     .strip_prefix(&directory)
                     .unwrap_or(&set.directory);
-                let (name, path) = (&set.name, path.display());
-                outln!("  {name} ({path}): {}", contents(&found, set));
+                let path = match path.as_os_str().is_empty() {
+                    true => String::new(),
+                    false => format!(" ({})", path.display()),
+                };
+                outln!("  {}{path}: {}", set.name, contents(&found, set));
             }
             print_extras(&found, skills, themes);
             if !moved.is_empty() {
@@ -132,6 +146,136 @@ fn install(directory: &Path) -> Result<(), String> {
         .collect();
     print_warnings(&concerned);
     Ok(())
+}
+
+/// Unpacks the archive `given` names into the data folder and installs it in `packages`,
+/// replacing what is installed under the names of the sets it brings: an archive unpacked
+/// before, a package from git (with its clone) or a directory.
+fn install_archive(given: &str) -> Result<(), String> {
+    let mut settings = Settings::load();
+    let root = archive::root()?;
+    if archive::is_url(given) {
+        outln!("Downloading {given}");
+    }
+    let (bytes, source) = archive::fetch(given)?;
+    let staged = archive::unpack(&bytes, &source, &root)?;
+    let written = format!("{} (from {})", staged.name, shown(Path::new(&source)));
+    let sets = sets_in(&staged.directory);
+    let (skills, themes) = settings::extras(&staged.directory);
+    if sets.is_empty() && skills.is_none() && themes.is_none() {
+        return Err(format!(
+            "{written} holds no command set (no commands, agents or models.json at its top or \
+             in its top directories, and no set.yaml deeper) and no skills or themes directory"
+        ));
+    }
+    unmet_engines(&staged.directory, &written)?;
+    let target = root.join(&staged.name);
+    let names: Vec<String> = sets.iter().filter_map(|set| Set::name_of(set)).collect();
+    let replaced = replaced(&settings, &names, &target);
+    let target = archive::place(&staged, &root)?;
+    for replaced in replaced {
+        outln!("{}", replaced.remove(&mut settings, &root, &target)?);
+    }
+    let installed = settings.add_local_package(target.clone(), None)?;
+    let what = format!(" {} from {}", staged.name, shown(Path::new(&source)));
+    print_installed(&settings, installed, &what)?;
+    print_programs(&sets_in(&target), &target);
+    Ok(())
+}
+
+/// What installing an archive brings out of the settings.
+enum Replaced {
+    Archive(PathBuf),
+    Clone(Source),
+    Directory(PathBuf),
+    Set(PathBuf),
+}
+
+/// What installing an archive at `target`, with sets named `names`, replaces.
+fn replaced(settings: &Settings, names: &[String], target: &Path) -> Vec<Replaced> {
+    let mut replaced: Vec<Replaced> = Vec::new();
+    if settings.local_packages.iter().any(|known| known == target) {
+        replaced.push(Replaced::Archive(target.to_path_buf()));
+    }
+    let clones = settings.clones().ok();
+    let named = (settings.command_sets.iter()).filter(|set| {
+        !set.starts_with(target) && Set::name_of(set).is_some_and(|name| names.contains(&name))
+    });
+    for set in named {
+        let clone = (settings.packages.iter()).find(|package| {
+            clones.is_some_and(|root| set.starts_with(package.clone_directory(root)))
+        });
+        let next = match (clone, settings.local_package(set)) {
+            (Some(package), _) => Replaced::Clone(package.clone()),
+            (None, Some(directory)) => match archive::source_of(directory) {
+                Some(_) => Replaced::Archive(directory.to_path_buf()),
+                None => Replaced::Directory(directory.to_path_buf()),
+            },
+            (None, None) => Replaced::Set(set.clone()),
+        };
+        let same = |known: &Replaced| match (known, &next) {
+            (Replaced::Clone(a), Replaced::Clone(b)) => a.identity() == b.identity(),
+            (Replaced::Archive(a), Replaced::Archive(b))
+            | (Replaced::Directory(a), Replaced::Directory(b))
+            | (Replaced::Set(a), Replaced::Set(b)) => a == b,
+            _ => false,
+        };
+        if !replaced.iter().any(same) {
+            replaced.push(next);
+        }
+    }
+    replaced
+}
+
+impl Replaced {
+    /// Takes it out of the settings, deleting the files Scramjet made for it, once the archive
+    /// is unpacked at `target` under `root`; what it says.
+    fn remove(self, settings: &mut Settings, root: &Path, target: &Path) -> Result<String, String> {
+        Ok(match self {
+            Replaced::Archive(directory) if directory == target => {
+                settings.remove_local_package(&directory.display().to_string())?;
+                "Replaced the package unpacked there before".to_owned()
+            }
+            Replaced::Archive(directory) => {
+                let from = archive::source_of(&directory).unwrap_or_default();
+                settings.remove_local_package(&directory.display().to_string())?;
+                let from = shown(Path::new(&from));
+                match archive::delete(&directory, root) {
+                    Ok(()) => format!("Replaced the package from {from}"),
+                    Err(problem) => format!("Replaced the package from {from}; {problem}"),
+                }
+            }
+            Replaced::Clone(source) => {
+                let clones = settings.clones()?.to_path_buf();
+                let directory = settings.remove_package(&source)?;
+                match packages::delete(&directory, &clones) {
+                    Ok(()) => format!(
+                        "Replaced {} and removed its clone in {}",
+                        source.written,
+                        shown(&directory)
+                    ),
+                    Err(problem) => {
+                        format!("Replaced {}; its clone is left: {problem}", source.written)
+                    }
+                }
+            }
+            Replaced::Directory(directory) => {
+                settings.remove_local_package(&directory.display().to_string())?;
+                format!(
+                    "Replaced the package in {}, whose files are left as they are",
+                    shown(&directory)
+                )
+            }
+            Replaced::Set(directory) => {
+                settings.remove_set(&directory.display().to_string())?;
+                let name = Set::name_of(&directory).unwrap_or_default();
+                format!(
+                    "Replaced {name}, installed from {}, whose files are left as they are",
+                    shown(&directory)
+                )
+            }
+        })
+    }
 }
 
 /// What a package's `skills` and `themes` directories bring.
@@ -273,9 +417,18 @@ fn install_package(source: Source) -> Result<(), String> {
             source.written
         );
     }
-    let programs: Vec<String> = sets
-        .iter()
-        .filter_map(|set| program(set, &directory))
+    print_programs(&sets, &directory);
+    let concerned: Vec<&Problem> = (found.warnings.iter())
+        .filter(|warning| warning.text.contains(&directory.display().to_string()))
+        .collect();
+    print_warnings(&concerned);
+    Ok(())
+}
+
+/// The programs the sets of the package in `directory` run at each start.
+fn print_programs(sets: &[PathBuf], directory: &Path) {
+    let programs: Vec<String> = (sets.iter())
+        .filter_map(|set| program(set, directory))
         .collect();
     match programs.is_empty() {
         true => outln!("It runs no program at each start."),
@@ -286,11 +439,6 @@ fn install_package(source: Source) -> Result<(), String> {
             }
         }
     }
-    let concerned: Vec<&Problem> = (found.warnings.iter())
-        .filter(|warning| warning.text.contains(&directory.display().to_string()))
-        .collect();
-    print_warnings(&concerned);
-    Ok(())
 }
 
 /// The program the `models.json` in `set` runs (`providersCommand`), as the user would read it.
@@ -345,8 +493,25 @@ fn remove(reference: &str) -> Result<(), String> {
         );
         return Ok(());
     }
-    if let Some(directory) = settings.remove_local_package(reference)? {
-        outln!("Removed the package in {}", shown(&directory));
+    let root = archive::root().ok();
+    let by_name = (root.as_ref())
+        .filter(|_| !reference.starts_with('.') && !reference.contains(['/', '\\']))
+        .map(|root| root.join(reference))
+        .filter(|directory| settings.local_packages.contains(directory));
+    let given = match &by_name {
+        Some(directory) => directory.display().to_string(),
+        None => reference.to_owned(),
+    };
+    if let Some(directory) = settings.remove_local_package(&given)? {
+        match root.filter(|root| archive::unpacked_in(&directory, root)) {
+            Some(root) => {
+                archive::delete(&directory, &root).map_err(|problem| {
+                    format!("the package is removed from the settings, but {problem}")
+                })?;
+                outln!("Removed the package and its files in {}", shown(&directory));
+            }
+            None => outln!("Removed the package in {}", shown(&directory)),
+        }
         return Ok(());
     }
     match settings.remove_set(reference) {
@@ -382,6 +547,23 @@ fn update(reference: Option<&str>) -> Result<(), String> {
         eprintln!("settings: {warning}");
     }
     let root = settings.clones()?.to_path_buf();
+    let archives: Vec<(PathBuf, String)> = match archive::root() {
+        Ok(unpacked) => (settings.local_packages.iter())
+            .filter(|directory| archive::unpacked_in(directory, &unpacked))
+            .filter_map(|directory| Some((directory.clone(), archive::source_of(directory)?)))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if let Some(reference) = reference {
+        let given = std::path::absolute(reference).ok();
+        let named = archives.iter().find(|(directory, _)| {
+            directory.file_name().is_some_and(|name| name == reference)
+                || given.as_deref() == Some(directory.as_path())
+        });
+        if let Some((directory, source)) = named {
+            return update_archive(directory, source);
+        }
+    }
     let chosen = match reference {
         None => settings.packages.clone(),
         Some(reference) => match (settings.package(reference), Source::parse(reference)) {
@@ -394,7 +576,7 @@ fn update(reference: Option<&str>) -> Result<(), String> {
             }
         },
     };
-    if chosen.is_empty() {
+    if chosen.is_empty() && archives.is_empty() {
         let local = (settings.command_sets.iter())
             .filter(|set| set.is_dir())
             .count();
@@ -466,9 +648,33 @@ fn update(reference: Option<&str>) -> Result<(), String> {
         let concerned = warnings.filter(|text| changed.iter().any(|clone| text.contains(clone)));
         print_texts(concerned);
     }
+    for (directory, source) in &archives {
+        if let Err(problem) = update_archive(directory, source) {
+            eprintln!("{problem}");
+            failed += 1;
+        }
+    }
     match failed {
         0 => Ok(()),
-        _ => Err(format!("{failed} of {} packages not updated", chosen.len())),
+        _ => Err(format!(
+            "{failed} of {} packages not updated",
+            chosen.len() + archives.len()
+        )),
+    }
+}
+
+/// Installs again the package unpacked in `directory` when it came from a URL.
+fn update_archive(directory: &Path, source: &str) -> Result<(), String> {
+    let name = directory.file_name().unwrap_or_default().to_string_lossy();
+    match archive::is_url(source) {
+        true => install_archive(source),
+        false => {
+            outln!(
+                "{name}: installed from {}; `scramjet install` a newer archive to update it",
+                shown(Path::new(source))
+            );
+            Ok(())
+        }
     }
 }
 

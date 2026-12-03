@@ -13,6 +13,7 @@ macro_rules! out {
 }
 
 mod acp;
+mod archive;
 mod args;
 mod background;
 mod banner;
