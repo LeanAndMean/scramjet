@@ -26,7 +26,8 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-- **146, the defaults made clear** (fourth steer of 2026-12-04, [design](DESIGN.md#the-looks-kept-and-the-defaults-made-clear-fourth-steer-of-2026-12-04)): mark the default look, bottom and banner (and theme, where it has one) as the recommended one where they are chosen, in `/settings` and the guides, so a user who experiments can go back to it.
+- **146, the defaults made clear** (fourth steer of 2026-12-04, [design](DESIGN.md#the-looks-kept-and-the-defaults-made-clear-fourth-steer-of-2026-12-04)): mark the default look, bottom and banner (and theme, where it has one) as the recommended one where they are chosen, in `/settings` and the guides, so a user who experiments can go back to it; with it, `/settings`' hint row says `Enter or ←→ change` (fifth steer).
+- **The interface's polish** (fifth steer of 2026-12-04, [design](DESIGN.md#polishing-the-interface-fifth-steer-of-2026-12-04)), in the loop's order: 147, the approval under `--ask` as a dialog; 151, an Appearance submenu with a live sample session (Theme, Look, Bottom, Banner, the animation); 150, the working animation's setting (`braille` the default, `contrail`, `pulse`, `shimmer`, `scan`, `still`), each seen in that submenu; 149, subagent cards redesigned; 148, errors naming the provider and model, the message lifted out of a provider's standard JSON, nothing hidden.
 
 83 and 86 are settled (the same steer): every look, bottom and banner stays under its name, the five after their models as they are; Flightdeck draws no other look for the time being. The 42 `Choice:` trailers of 2.472.0–2.476.0 wait for a later steer, with the older ones.
 
