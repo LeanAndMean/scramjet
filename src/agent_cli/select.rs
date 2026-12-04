@@ -3,6 +3,7 @@
 //! `/model` and `/tree` search as you type, `/resume`'s renames and deletes sessions, and
 //! `/tree`'s filters its entries, folds their branches and labels them.
 
+use super::banner::Opening;
 pub(super) use super::drive::Routed;
 use super::editor::terminal_size;
 use super::fuzzy::{self, Haystack};
@@ -398,6 +399,9 @@ pub(super) struct Picker {
     reading: Option<Arc<AtomicBool>>,
     /// The rows whose value Left and Right step (`stepping`).
     steps: Vec<bool>,
+    /// Shows a sample session, opening with this banner, in the conversation's place
+    /// (`sampling`).
+    sample: Option<Box<Opening>>,
 }
 
 /// How often a list waiting for more rows (`Picker::reading`) looks whether they are read.
@@ -499,6 +503,7 @@ impl Picker {
             status_at: None,
             reading: None,
             steps: Vec::new(),
+            sample: None,
         }
     }
 
@@ -552,6 +557,7 @@ impl Picker {
             status_at: None,
             reading: None,
             steps: Vec::new(),
+            sample: None,
         }
     }
 
@@ -614,6 +620,17 @@ impl Picker {
 
     pub(super) fn is_held(&self) -> bool {
         self.held
+    }
+
+    /// Shows the theme editor's sample session after `opening`'s banner in the conversation's
+    /// place while the list is open, for the appearance chosen in it to show in context.
+    pub(super) fn sampling(mut self, opening: Opening) -> Self {
+        self.sample = Some(Box::new(opening));
+        self
+    }
+
+    pub(super) fn sample(&self) -> Option<&Opening> {
+        self.sample.as_deref()
     }
 
     /// Gives the list the keys of Scramjet's session selector: Ctrl+R ends it to rename the
@@ -874,6 +891,7 @@ impl Picker {
             status_at: None,
             reading: None,
             steps: Vec::new(),
+            sample: None,
         }
     }
 

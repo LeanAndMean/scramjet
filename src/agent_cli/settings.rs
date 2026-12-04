@@ -159,6 +159,7 @@ pub(super) enum Row {
     StartupModel,
     ThinkingBlocks,
     MarkdownReads,
+    Appearance,
     Theme,
     Look,
     Banner,
@@ -212,10 +213,7 @@ pub(super) const GROUPS: [(&str, &[Row]); 7] = [
         &[
             Row::ThinkingBlocks,
             Row::MarkdownReads,
-            Row::Theme,
-            Row::Look,
-            Row::Banner,
-            Row::Bottom,
+            Row::Appearance,
             Row::RetainTranscript,
             Row::Changelog,
             Row::TerminalProgress,
@@ -265,6 +263,9 @@ pub(super) const GROUPS: [(&str, &[Row]); 7] = [
     ("Claude Code's files", &CLAUDE_ROWS),
 ];
 
+/// The rows of Display's Appearance page, each showing in its sample session as it changes.
+pub(super) const APPEARANCE_ROWS: [Row; 4] = [Row::Theme, Row::Look, Row::Bottom, Row::Banner];
+
 /// The flag of `claude` that `row`, one of `CLAUDE_ROWS`, turns on.
 fn claude_flag(claude: &mut ClaudeCode, row: Row) -> &mut bool {
     match row {
@@ -311,6 +312,7 @@ impl Row {
             Self::StartupModel => "Startup model",
             Self::ThinkingBlocks => "Thinking blocks",
             Self::MarkdownReads => "Markdown reads",
+            Self::Appearance => "Appearance",
             Self::Theme => "Theme",
             Self::Look => "Look",
             Self::Banner => "Banner",
@@ -390,6 +392,10 @@ impl Row {
                 return format!(
                     "Markdown files the agent reads: shown as documents, or as their source.{then}"
                 );
+            }
+            Self::Appearance => {
+                "The theme, the look of the conversation, the bottom and the banner, on a page \
+                 of their own that shows a sample session in each as you change it."
             }
             Self::Theme => {
                 "The colors of the conversation and of everything around it. The one \
@@ -2263,6 +2269,13 @@ impl Settings {
             | Row::Publishing
             | Row::Installed => String::new(),
             Row::Theme => self.theme_name().to_owned(),
+            Row::Appearance => [
+                self.theme_name(),
+                self.look.name(),
+                self.bottom.name(),
+                self.banner.name(),
+            ]
+            .join(", "),
             Row::Look => marked(self.look.name(), self.look == Design::RECOMMENDED),
             Row::Banner => marked(self.banner.name(), self.banner == Banner::RECOMMENDED),
             Row::Bottom => marked(self.bottom.name(), self.bottom == Bottom::RECOMMENDED),
@@ -2376,6 +2389,7 @@ impl Settings {
         match row {
             Row::ThinkingLevel
             | Row::Tools
+            | Row::Appearance
             | Row::Theme
             | Row::Autopilot
             | Row::NextSteps
@@ -3227,7 +3241,8 @@ mod tests {
 
     #[test]
     fn each_row_is_under_one_heading() {
-        let mut rows: Vec<_> = GROUPS.iter().flat_map(|(_, rows)| *rows).collect();
+        let groups = GROUPS.iter().flat_map(|(_, rows)| *rows);
+        let mut rows: Vec<_> = groups.chain(&APPEARANCE_ROWS).collect();
         let count = rows.len();
         rows.sort_by_key(|row| format!("{row:?}"));
         rows.dedup();

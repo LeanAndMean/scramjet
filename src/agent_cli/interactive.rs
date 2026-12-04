@@ -595,7 +595,7 @@ impl Interactive {
     }
 
     /// What the banner tells of the session starting.
-    fn opening(&self) -> Opening {
+    pub(super) fn opening(&self) -> Opening {
         let installed = self.session.agent.installed();
         let named = |name: &str, path: &Path| (name.to_owned(), path.to_path_buf());
         Opening {

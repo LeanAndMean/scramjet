@@ -8,7 +8,7 @@
 //! (`transcript.rs`), takes keys (`input.rs`) and the mouse (`mouse.rs`), and draws (`draw.rs`).
 
 use super::background;
-use super::banner::Banner;
+use super::banner::{Banner, Opening};
 use super::bottom::Bottom;
 use super::completion::Completions;
 use super::design::Design;
@@ -800,7 +800,10 @@ impl App {
                     answered: false,
                     armed,
                 });
-                self.top = None;
+                // A sample shown stays where it was as the list over it changes.
+                if self.conversation.is_none() {
+                    self.top = None;
+                }
                 if let Some(activity) = &mut self.activity
                     && asks
                 {
@@ -872,27 +875,40 @@ impl App {
         }
     }
 
-    /// Shows the theme editor's sample session, or `/usage`'s report, from its start in the
-    /// conversation's place while it is open, and the conversation again, where it was, once it
-    /// closes.
+    /// Shows the theme editor's sample session (after a banner for a list that samples), or
+    /// `/usage`'s report, from its start in the conversation's place while it is open, and the
+    /// conversation again, where it was, once it closes.
     fn preview(&mut self) {
+        enum Preview<'a> {
+            Sample(Option<&'a Opening>),
+            Report(&'a ReportView),
+        }
         let shown = match &self.dialog {
             Some(Open {
                 shown: Shown::Theme(_),
                 ..
-            }) => Some(None),
+            }) => Some(Preview::Sample(None)),
+            Some(Open {
+                shown: Shown::Pick(picker),
+                ..
+            }) => picker
+                .sample()
+                .map(|opening| Preview::Sample(Some(opening))),
             Some(Open {
                 shown: Shown::Report(view),
                 ..
-            }) => Some(Some(view)),
+            }) => Some(Preview::Report(view)),
             _ => None,
         };
         match (shown, self.conversation.take()) {
-            (Some(usage), None) => {
-                let sample = match usage {
-                    Some(view) => report_shown(view),
-                    None => {
+            (Some(preview), None) => {
+                let sample = match preview {
+                    Preview::Report(view) => report_shown(view),
+                    Preview::Sample(opening) => {
                         let mut sample = Transcript::default();
+                        if let Some(opening) = opening {
+                            sample.push(Event::Banner(Box::new(opening.clone())));
+                        }
                         for part in theme_editor::sample() {
                             sample.split();
                             part.into_iter().for_each(|event| sample.push(event));
@@ -1802,5 +1818,58 @@ mod tests {
         app.message(ToScreen::Ready);
         app.send_waiting();
         assert!(prompts(&from).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_samples_shows_the_sample_after_the_banner_and_stays_there_as_it_changes() {
+        let (mut app, _from) = app();
+        app.message(ToScreen::Event(Event::UserPrompt("The real prompt".into())));
+        let opening = || Opening {
+            model: "gpt-6-luna".into(),
+            root: "/work/words".into(),
+            session: None,
+            context: Vec::new(),
+            sets: Vec::new(),
+            providers: Vec::new(),
+            skills: Vec::new(),
+            claude_commands: Vec::new(),
+            commands: 0,
+            agents: 0,
+        };
+        let list = |sampled: bool| {
+            let picker =
+                super::super::select::Picker::select("Appearance", 10, 2, 0, None, |_, _| {
+                    "row".into()
+                });
+            let picker = match sampled {
+                true => picker.sampling(opening()),
+                false => picker,
+            };
+            let (reply, answer) = mpsc::channel();
+            std::mem::forget(answer);
+            ToScreen::Dialog(Dialog::Pick(Box::new(picker)), reply, false)
+        };
+        let shows = |app: &mut App, text: &str| {
+            let look = app.look(80);
+            app.transcript.render(look, &app.hide_thinking.clone());
+            (0..app.transcript.len()).any(|line| app.transcript.shown(line).contains(text))
+        };
+        app.message(list(true));
+        app.preview();
+        assert!(shows(&mut app, "/work/words"));
+        assert!(shows(&mut app, "The words test fails. Fix it."));
+        assert!(!shows(&mut app, "The real prompt"));
+        assert_eq!(app.top, Some(Place::START));
+        // The next list over it, after a value changed, leaves the sample at its start.
+        app.message(list(true));
+        app.preview();
+        assert_eq!(app.top, Some(Place::START));
+        assert!(shows(&mut app, "The words test fails. Fix it."));
+        // A list that does not sample gives the conversation back, at its end.
+        app.message(list(false));
+        app.preview();
+        assert!(shows(&mut app, "The real prompt"));
+        assert!(!shows(&mut app, "The words test fails. Fix it."));
+        assert_eq!(app.top, None);
     }
 }

@@ -6,7 +6,7 @@ use super::keymap::{self, Binding};
 use super::palette::Background;
 use super::screen::{Answer, Dialog, Optional};
 use super::select::{Act, Picked, Spot};
-use super::settings::{CLAUDE_ROWS, Row, groups, scramjet_level};
+use super::settings::{APPEARANCE_ROWS, CLAUDE_ROWS, Row, groups, scramjet_level};
 use super::text::clip;
 use super::theme::{Color, Listed, Mode, TERMINAL_COLORS};
 use super::theme_editor::ThemeEditor;
@@ -88,6 +88,7 @@ fn steps(row: Row, levels: bool) -> bool {
     match row {
         Row::ThinkingLevel => levels,
         Row::Tools
+        | Row::Appearance
         | Row::Theme
         | Row::NextSteps
         | Row::Publishing
@@ -425,6 +426,7 @@ impl Interactive {
                     Some(back) => self.step_thinking_level(back),
                 },
                 Row::Tools => self.choose_tools(),
+                Row::Appearance => self.choose_appearance(),
                 Row::Theme => self.choose_theme(),
                 Row::NextSteps => self.choose_next_steps(),
                 Row::Publishing => self.choose_approvals(None),
@@ -510,11 +512,7 @@ impl Interactive {
                 let problems = self.problems(&found);
                 installed::summary(&self.loaded(&found, &problems))
             }
-            Row::Theme => {
-                let name = self.session.settings.theme_name();
-                super::settings::marked(name, name == recommended_theme())
-            }
-            row => self.session.settings.shown(row),
+            row => self.appearance_value(row),
         };
         let groups = groups().into_iter();
         (groups.flat_map(|(heading, rows)| {
@@ -524,6 +522,71 @@ impl Interactive {
                 .chain(rows.map(|row| format!("  {:width$}  {}", row.label(), value(row))))
         }))
         .collect()
+    }
+
+    /// A row's value as `/settings` shows it, the theme's marked when it is the recommended one.
+    fn appearance_value(&self, row: Row) -> String {
+        match row {
+            Row::Theme => {
+                let name = self.session.settings.theme_name();
+                super::settings::marked(name, name == recommended_theme())
+            }
+            row => self.session.settings.shown(row),
+        }
+    }
+
+    /// The theme, the look, the bottom and the banner on a page of their own, a sample session
+    /// in the conversation's place showing each as it changes: Enter or Left and Right step the
+    /// look, the bottom and the banner, and Enter opens the themes.
+    fn choose_appearance(&mut self) {
+        let width = (APPEARANCE_ROWS.iter())
+            .map(|row| row.label().len())
+            .max()
+            .unwrap_or(0);
+        let mut at = 0;
+        loop {
+            let Some(screen) = &self.screen else {
+                return;
+            };
+            let rows: Vec<String> = (APPEARANCE_ROWS.iter())
+                .map(|row| format!("{:width$}  {}", row.label(), self.appearance_value(*row)))
+                .collect();
+            let notes = APPEARANCE_ROWS
+                .iter()
+                .map(|row| row.description())
+                .collect();
+            let picker = select::Picker::select(
+                "Appearance",
+                select::VISIBLE,
+                rows.len(),
+                at,
+                None,
+                |index, width| clip(&rows[index], width),
+            );
+            let picker = (picker.noting(select::step_hint("change", &[], "back"), notes))
+                .stepping(APPEARANCE_ROWS.map(|row| row != Row::Theme).to_vec())
+                .sampling(self.opening())
+                .held();
+            let (index, back) = match screen.pick_or_act(picker) {
+                Picked::Row(Some(index)) => (index, false),
+                Picked::Act(Act::Back, index, _) => (index, true),
+                Picked::Act(Act::Forward, index, _) => (index, false),
+                _ => return,
+            };
+            at = index;
+            match APPEARANCE_ROWS[index] {
+                Row::Theme => self.choose_theme_sampled(true),
+                row => {
+                    if let Err(error) = self.session.settings.cycle(row, back) {
+                        self.say(&format!("Error: settings not saved: {error}"));
+                    }
+                    if let Some(screen) = &mut self.screen {
+                        let completions = completions(&self.session.agent);
+                        (screen.link).reloaded(completions, &self.session.settings);
+                    }
+                }
+            }
+        }
     }
 
     /// The model's level after the session's, or with `back` the one before, set as
@@ -572,6 +635,11 @@ impl Interactive {
     /// The themes; Enter shows everything in one at once and keeps the list open to try the
     /// next, and the one chosen last stays.
     pub(super) fn choose_theme(&mut self) {
+        self.choose_theme_sampled(false);
+    }
+
+    /// The themes, with `sampled` over the sample session `/settings`' Appearance shows.
+    fn choose_theme_sampled(&mut self, sampled: bool) {
         if let Some(screen) = &self.screen {
             screen.link.to_terminal(background::color_questions());
             // A terminal answers within a frame, or not at all (tmux); Scramjet waits 100 ms
@@ -611,7 +679,12 @@ impl Interactive {
                     None => clip(editable.as_ref().map_or("", |e| e.row.as_str()), width),
                 },
             );
-            let Some(index) = screen.pick(picker.noting(back_keys("use"), notes).held()) else {
+            let picker = picker.noting(back_keys("use"), notes).held();
+            let picker = match sampled {
+                true => picker.sampling(self.opening()),
+                false => picker,
+            };
+            let Some(index) = screen.pick(picker) else {
                 return;
             };
             at = Some(index);

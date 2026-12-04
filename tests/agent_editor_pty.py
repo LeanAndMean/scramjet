@@ -2952,14 +2952,34 @@ def setting(label, value):
     return '  ' + label.ljust(len('Follow-up messages')) + '  ' + value
 
 
+def appearance(label, value):
+    """A row of `/settings`' Appearance page, its label as wide as the widest."""
+    return label.ljust(len('Bottom')) + '  ' + value
+
+
+def open_appearance(read, shown, send, on_screen):
+    """Opens `/settings`' Appearance page from the settings; returns its rows."""
+    select_row(read, shown, send, 'Appearance', b'\x1b[B')
+    send(b'\r')
+    return on_screen('Appearance  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc back')
+
+
 def defaults_shown(read, until, send, output):
     shown, on_screen = full_screen(80, 30)(read, output)
     # bar's mark in the thinking level's color before the model, under pi's prompt.
     on_screen('\u258c gpt-6-luna \u2022 medium')
     send(b'/settings\r')
     rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
-    assert '  ' + setting('Look', 'tinted (recommended)') in rows, rows
-    assert '  ' + setting('Bottom', 'bar (recommended)') in rows, rows
+    assert '  ' + setting('Appearance', 'scramjet-dark, tinted, bar, header') in rows, rows
+    rows = open_appearance(read, shown, send, on_screen)
+    assert '\u203a ' + appearance('Theme', 'scramjet-dark (recommended)') in rows, rows
+    assert '  ' + appearance('Look', 'tinted (recommended)') in rows, rows
+    assert '  ' + appearance('Bottom', 'bar (recommended)') in rows, rows
+    assert '  ' + appearance('Banner', 'header (recommended)') in rows, rows
+    # The sample session shows in the conversation's place, after the banner.
+    assert any('The words test fails. Fix it.' in row for row in rows), rows
+    send(b'\x1b')
+    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, tinted, bar, header'))
     send(b'\x1b')
     on_screen('Settings  \u2191\u2193', gone=True)
     send(b'\x04')
@@ -2971,8 +2991,7 @@ def settings_menu(read, until, send, output):
     send(b'/settings\r')
     rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
     assert '\u203a ' + setting('Thinking level', 'medium') in rows, rows
-    assert '  ' + setting('Theme', 'scramjet-dark (recommended)') in rows, rows
-    assert '  ' + setting('Look', 'panels') in rows, rows
+    assert '  ' + setting('Appearance', 'scramjet-dark, panels, pi, header') in rows, rows
     assert rows[-1] == '  start at. Shift+Tab cycles it.', rows
     # The rows are under headings, which the selection passes over.
     assert rows.index('  Model') < rows.index('  Display'), rows
@@ -3002,7 +3021,7 @@ def settings_menu(read, until, send, output):
     send(b'\x1b[B\r')
     on_screen(setting('Thinking level', 'high'))
     # Keys typed at once each reach the list the one before them leaves, none lost between.
-    send(b'\x1b[B\x1b[B\r' + b'\x1b[B' * 9 + b'\r')
+    send(b'\x1b[B\x1b[B\r' + b'\x1b[B' * 6 + b'\r')
     rows = on_screen(setting('Steering messages', 'one at a time'))
     assert rows[-2:] == ['  Sent with Enter during a turn: how many the model gets',
                          '  before its next request.'], rows
@@ -3028,7 +3047,7 @@ def settings_menu(read, until, send, output):
     assert 'Command: ' not in '\n'.join(rows), rows
     # A list the user opened leaves the status row on what the turn does.
     assert any(' Running ' in row for row in rows), rows
-    send(b'\x1b[B' * 24 + b'\r')
+    send(b'\x1b[B' * 21 + b'\r')
     on_screen('Tools  \u2191\u2193 move')
     send(b'\x1b[B' * 6 + b'\r\x1b')
     on_screen('\u203a ' + setting('Tools', 'read, bash, edit, write, find; swi…'))
@@ -3051,11 +3070,14 @@ def banner_choice(read, until, send, output):
     # Changed in /settings, the banner shown is the next one at once.
     send(b'/settings\r')
     on_screen('Settings  \u2191\u2193 move')
+    open_appearance(read, shown, send, on_screen)
     rows = select_row(read, shown, send, 'Banner', b'\x1b[B')
-    assert '\u203a ' + setting('Banner', 'card') in rows, rows
+    assert '\u203a ' + appearance('Banner', 'card') in rows, rows
     assert any(row.startswith('  What a session shows as it starts: header, the default and the') for row in rows), rows
     send(b'\r')
-    on_screen('\u203a ' + setting('Banner', 'logo'))
+    on_screen('\u203a ' + appearance('Banner', 'logo'))
+    send(b'\x1b')
+    on_screen('Settings  \u2191\u2193 move')
     send(b'\x1b')
     rows = on_screen('Settings  \u2191\u2193 move', gone=True)
     # Too narrow for its text beside it, the logo goes over it.
@@ -3093,26 +3115,31 @@ def theme_choice(read, until, send, output):
     assert b'\x1b[36mls\x1b[0m' in output, bytes(output[-2000:])
     send(b'/settings\r')
     on_screen('Settings  \u2191\u2193 move')
-    rows = select_row(read, shown, send, 'Theme', b'\x1b[B')
-    assert '\u203a ' + setting('Theme', 'terminal-colors') in rows, rows
+    rows = open_appearance(read, shown, send, on_screen)
+    assert '\u203a ' + appearance('Theme', 'terminal-colors') in rows, rows
     assert note(rows) == ("The colors of the conversation and of everything around it. The one recommended "
                           "follows the terminal's background: scramjet-dark on a dark one, scramjet-light on a light one."), rows
     send(b'\r')
     rows = on_screen('Theme  \u2191\u2193 move \u00b7 Enter use \u00b7 Esc back')
     assert '\u203a terminal-colors \u2713' in rows and '  scramjet-dark (recommended)' in rows and '  scramjet-light' in rows and '  pi-light' in rows, rows
     assert note(rows) == "The terminal's own 16 colors, which follow its color scheme.", rows
-    # Chosen, everything shows in it at once, the conversation behind the list included.
+    # Chosen, everything shows in it at once, the sample behind the list included, and the
+    # conversation once it is back.
+    assert not any('Run ls now.' in row for row in rows), rows
+    assert any(row.endswith(' more lines below') for row in rows), rows
     since = len(output)
     send(b'\x1b[B')
     send(b'\r')
-    until(b'\x1b[38;2;56;225;255mls\x1b[0m', since)
     rows = on_screen('\u203a scramjet-dark (recommended) \u2713')
     assert note(rows) == ("Scramjet's theme, in exact colors, for a dark background. "
                           "The one recommended, as it follows this terminal's background."), rows
     send(b'\x1b')
-    on_screen('\u203a ' + setting('Theme', 'scramjet-dark (recommended)'))
+    on_screen('\u203a ' + appearance('Theme', 'scramjet-dark (recommended)'))
+    send(b'\x1b')
+    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, panels, pi, header'))
     send(b'\x1b')
     ending(read, output, EMPTY)
+    until(b'\x1b[38;2;56;225;255mls\x1b[0m', since)
     send(b'\x04')
 
 
@@ -3142,19 +3169,21 @@ def user_theme(ocean):
         on_screen('Run ls now.')
         send(b'/settings\r')
         on_screen('Settings  \u2191\u2193 move')
-        select_row(read, shown, send, 'Theme', b'\x1b[B')
+        open_appearance(read, shown, send, on_screen)
         send(b'\r')
         on_screen('Theme  \u2191\u2193 move \u00b7 Enter use \u00b7 Esc back')
         rows = select_row(read, shown, send, 'Ocean', b'\x1b[B')
         assert rows[-1] == '  From ' + ocean + '.', rows
         since = len(output)
         send(b'\r')
-        until(b'\x1b[38;2;10;20;30mls\x1b[0m', since)
         on_screen('\u203a Ocean \u2713')
         send(b'\x1b')
-        on_screen('\u203a ' + setting('Theme', 'Ocean'))
+        on_screen('\u203a ' + appearance('Theme', 'Ocean'))
+        send(b'\x1b')
+        on_screen('Settings  \u2191\u2193 move')
         send(b'\x1b')
         on_screen('Settings  \u2191\u2193 move', gone=True)
+        until(b'\x1b[38;2;10;20;30mls\x1b[0m', since)
         # The file changed, read again by /reload.
         theme = json.load(open(ocean))
         theme['colors']['mdCode'] = '#1e140a'
@@ -3201,7 +3230,7 @@ def user_theme(ocean):
         # The list offers it as it is now.
         send(b'/settings\r')
         on_screen('Settings  \u2191\u2193 move')
-        select_row(read, shown, send, 'Theme', b'\x1b[B')
+        open_appearance(read, shown, send, on_screen)
         send(b'\r')
         rows = on_screen('\u203a Ocean \u2713')
         assert rows[-1] == '  From ' + ocean + '.', rows
@@ -3211,7 +3240,9 @@ def user_theme(ocean):
         read(.5)
         assert b'38;2;30;20;10m' not in output[since:], bytes(output[-2000:])
         send(b'\x1b')
-        on_screen('\u203a ' + setting('Theme', 'Ocean'))
+        on_screen('\u203a ' + appearance('Theme', 'Ocean'))
+        send(b'\x1b')
+        on_screen('Settings  \u2191\u2193 move')
         send(b'\x1b')
         on_screen('Settings  \u2191\u2193 move', gone=True)
         send(b'\x04')
@@ -3224,7 +3255,7 @@ def given_themes(given):
         on_screen('\u2500' * 20)
         send(b'/settings\r')
         on_screen('Settings  \u2191\u2193 move')
-        select_row(read, shown, send, 'Theme', b'\x1b[B')
+        open_appearance(read, shown, send, on_screen)
         send(b'\r')
         rows = on_screen('Theme  \u2191\u2193 move \u00b7 Enter use \u00b7 Esc back')
         title = next(at for at, row in enumerate(rows) if row.startswith('Theme  '))
@@ -3234,7 +3265,9 @@ def given_themes(given):
         rows = select_row(read, shown, send, 'Given', b'\x1b[B')
         assert rows[-1] == '  From ' + given + '.', rows
         send(b'\x1b')
-        on_screen('\u203a ' + setting('Theme', 'scramjet-dark (recommended)'))
+        on_screen('\u203a ' + appearance('Theme', 'scramjet-dark (recommended)'))
+        send(b'\x1b')
+        on_screen('Settings  \u2191\u2193 move')
         send(b'\x1b')
         on_screen('Settings  \u2191\u2193 move', gone=True)
         send(b'\x04')

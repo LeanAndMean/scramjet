@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.479.0 — An Appearance page
+
+### Changed
+
+- `/settings` → Display gathers the theme, the look, the bottom and the banner on an Appearance page of their own, with a sample session in the conversation's place, opening with the banner: stepping one (Enter or ←→) shows it there and in the bottom at once, and the theme list opens over the same sample. Escape gives the conversation back where it was. The settings' names (`theme`, `look`, `bottom`, `banner`) stay.
+
 ## 2.478.0 — The approval as a dialog
 
 ### Changed

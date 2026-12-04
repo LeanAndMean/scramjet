@@ -14,7 +14,7 @@
     {"shot": "terminal-start"},
     {"type": "/settings\r"},
     {"until": "Thinking level"},
-    {"type": "\u001b[B\u001b[B\u001b[B\u001b[B\r"},
+    {"type": "\u001b[B\u001b[B\u001b[B\u001b[B\r\r"},
     {"until": "New theme"},
     {"type": "\u001b[F"},
     {"sleep": 0.3},

@@ -214,7 +214,7 @@
       "shot": "settings"
     },
     {
-      "type": "\u001b[B\u001b[B\u001b[B\u001b[B\r"
+      "type": "\u001b[B\u001b[B\u001b[B\u001b[B\r\r"
     },
     {
       "until": "New theme"
@@ -242,6 +242,12 @@
     },
     {
       "shot": "text-dialog"
+    },
+    {
+      "type": "\u001b"
+    },
+    {
+      "sleep": 0.3
     },
     {
       "type": "\u001b"

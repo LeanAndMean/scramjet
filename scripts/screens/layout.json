@@ -75,13 +75,19 @@
       "shot": "settings"
     },
     {
-      "type": "\r"
+      "type": "\r\u001b[B\r"
     },
     {
       "sleep": 0.3
     },
     {
       "shot": "settings-changed"
+    },
+    {
+      "type": "\u001b"
+    },
+    {
+      "sleep": 0.3
     },
     {
       "type": "\u001b"

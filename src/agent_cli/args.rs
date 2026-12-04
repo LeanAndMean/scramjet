@@ -432,8 +432,8 @@ Code's; one due during a turn runs once the turn ends. It lasts while the sessio
 7 days; /loop says it, /loop stop ends it.
 /effort LEVEL sets the thinking level, as Shift+Tab does, saved as effortLevel; /effort alone
 lists the levels the model takes (on the full screen to pick one).
-/theme NAME uses a theme and saves it as theme, as /settings → Theme does; /theme alone lists
-the themes (on the full screen to pick one, New theme… among them).
+/theme NAME uses a theme and saves it as theme, as /settings → Appearance → Theme does;
+/theme alone lists the themes (on the full screen to pick one, New theme… among them).
 Typed while a turn runs, /status, /goal, /loop, /usage, /context, /system-prompt, /release-notes, /hotkeys, /keybindings, /rename,
 /model, /effort, /theme, /scoped-models, /copy, /export, /settings, /autopilot and /mcp run before its next
 request, /reload and /mcp's
