@@ -13,10 +13,11 @@ pub(super) enum Bottom {
     /// footer lines, the second's counts cut first, then the model, on a narrow screen.
     #[default]
     Pi,
-    /// After Gemini CLI and Claude Code: the prompt in a rounded box in the thinking level's
-    /// color, each dialog in a box of its own; under it where the session is with its modes at
-    /// the right, then the output rate, the context's fill and the cost with the model at the
-    /// right, wrapped onto more rows rather than cut where they do not fit.
+    /// After Gemini CLI's input and footer: the prompt after a `>` in the thinking level's color
+    /// on the prompt's band, between half rows of it (rules in that color in a theme without
+    /// backgrounds), each dialog in a rounded box with its title inside; under it labelled
+    /// columns spread across the row, where the session is with its modes and then what it
+    /// uses, or where they take more than two rows of them, the values alone, wrapped.
     Boxed,
     /// After Codex's composer: the prompt, or a dialog in its place, on the prompt's background
     /// with a row of it above and below, or between rules in a theme without backgrounds; the
@@ -52,6 +53,46 @@ impl Bottom {
 pub(super) type Segment = (String, Style);
 
 const BETWEEN: &str = " · ";
+
+/// A piece of the footer under its label.
+pub(super) type Column = (&'static str, Segment);
+
+/// The least gap between two labelled columns, as Gemini CLI's footer.
+const GAP: usize = 3;
+
+/// `items` across a row `room` columns wide, as Gemini CLI's footer: each label dim over its
+/// value, the first at the left, the last at the right and the gaps between them even; `None`
+/// where they do not fit `GAP` apart.
+pub(super) fn labelled(items: &[Column], room: usize) -> Option<[String; 2]> {
+    let widths: Vec<usize> = (items.iter())
+        .map(|(label, (text, _))| columns(label).max(columns(text)))
+        .collect();
+    let used: usize = widths.iter().sum();
+    let gaps = items.len().saturating_sub(1);
+    if items.is_empty() || used + GAP * gaps > room {
+        return None;
+    }
+    let free = room - used;
+    let (mut labels, mut values) = (String::new(), String::new());
+    for (at, ((label, (text, style)), width)) in items.iter().zip(&widths).enumerate() {
+        if at > 0 {
+            let gap = " ".repeat(free / gaps + usize::from(at <= free % gaps));
+            labels += &gap;
+            values += &gap;
+        }
+        let last = at > 0 && at == gaps;
+        let placed = |shown: String, used: usize| {
+            let padding = " ".repeat(width - used);
+            match last {
+                true => padding + &shown,
+                false => shown + &padding,
+            }
+        };
+        labels += &placed(format!("{}{label}{RESET}", style::FOOTER), columns(label));
+        values += &placed(format!("{style}{text}{RESET}"), columns(text));
+    }
+    Some([labels, values])
+}
 
 /// `segments` packed onto rows of at most `room` columns, `between` them; one wider than a row
 /// is clipped.
@@ -215,40 +256,56 @@ pub(super) fn sides(border: Style, rows: &[String], width: usize) -> Vec<String>
         .collect()
 }
 
+/// What the rows above and below the prompt's band are.
+#[derive(Clone, Copy)]
+pub(super) enum Pads<'a> {
+    /// Rows of the band, as Codex's composer.
+    Band,
+    /// Half rows of the band, `▄` above and `▀` below in its color (`ink`), as Gemini CLI's
+    /// input.
+    Halves(&'a str),
+    /// Rules in this style, where the theme paints no band, as Codex where it does not know the
+    /// terminal's background and Gemini CLI without one; a copy leaves them out.
+    Rules(Style),
+}
+
 /// `rows`, each at most `width - margin` columns, `margin` columns in on the prompt's band,
-/// with a row of the band above and below holding `above` and `below` at their right, `width`
-/// columns wide. Where the theme paints no band, as Codex where it does not know the
-/// terminal's background (`painted` false), those two rows are rules in `rule`, which a copy
-/// leaves out.
-pub(super) fn composer(
-    rule: Style,
+/// with `pads` above and below holding `above` and `below` at their right, `width` columns
+/// wide.
+pub(super) fn banded(
     rows: &[String],
     (above, below): (&str, &str),
     (margin, width): (usize, usize),
-    painted: bool,
+    pads: Pads,
 ) -> Vec<String> {
     let band = Band::Prompt.mark();
-    let padding = |label: &str| {
+    let padding = |label: &str, half: &str| {
         let label = clip(label, width.saturating_sub(2));
         let used = columns(&label);
-        match (painted, used) {
-            (true, _) => format!(
-                "{band}{}{}{label}{RESET}",
-                " ".repeat(width - used),
-                style::MUTED
-            ),
-            (false, 0) => format!("{RULE}{rule}{}{RESET}", "─".repeat(width)),
-            (false, _) => format!(
-                "{RULE}{rule}{} {}{label}{RESET}{rule} ─{RESET}",
-                "─".repeat(width.saturating_sub(used + 3)),
+        let (pad, style) = match pads {
+            Pads::Band => {
+                return format!(
+                    "{band}{}{}{label}{RESET}",
+                    " ".repeat(width - used),
+                    style::MUTED
+                );
+            }
+            Pads::Halves(ink) => (half, ink.to_owned()),
+            Pads::Rules(rule) => ("─", rule.to_string()),
+        };
+        match used {
+            0 => format!("{RULE}{style}{}{RESET}", pad.repeat(width)),
+            _ => format!(
+                "{RULE}{style}{}{RESET} {}{label}{RESET} {style}{pad}{RESET}",
+                pad.repeat(width.saturating_sub(used + 3)),
                 style::MUTED
             ),
         }
     };
     let side = format!("{band}{}", " ".repeat(margin));
-    let mut shown = vec![padding(above)];
+    let mut shown = vec![padding(above, "▄")];
     shown.extend(rows.iter().map(|row| format!("{side}{FROM}{row}")));
-    shown.push(padding(below));
+    shown.push(padding(below, "▀"));
     shown
 }
 
@@ -385,13 +442,7 @@ mod tests {
         assert_eq!(plain(&line.shown), "│ > hello          │");
         assert_eq!(line.copied(0, usize::MAX), Some((2, 18)));
         assert!(is_rule("\x1b[2m──────\x1b[0m"));
-        let rows = composer(
-            style::FOOTER,
-            &["› hi".into()],
-            ("", "↓ 2 more"),
-            (0, 20),
-            true,
-        );
+        let rows = banded(&["› hi".into()], ("", "↓ 2 more"), (0, 20), Pads::Band);
         let lines: Vec<_> = rows.iter().map(|row| selection::row(row)).collect();
         let shown: Vec<_> = lines.iter().map(|line| plain(&line.shown)).collect();
         assert_eq!(
@@ -405,12 +456,11 @@ mod tests {
         assert!(lines.iter().all(|line| line.band == Some(Band::Prompt)));
         assert_eq!(lines[1].copied(0, usize::MAX), Some((0, usize::MAX)));
         // A dialog two columns in; with no band, rules a copy leaves out.
-        let rows = composer(
-            style::FOOTER,
+        let rows = banded(
             &["Pick".into()],
             ("↑ 1 more", ""),
             (2, 20),
-            false,
+            Pads::Rules(style::FOOTER),
         );
         let lines: Vec<_> = rows.iter().map(|row| selection::row(row)).collect();
         let shown: Vec<_> = lines.iter().map(|line| plain(&line.shown)).collect();
@@ -418,5 +468,50 @@ mod tests {
         assert!(lines[0].copied(0, 9).is_none() && lines[2].copied(0, 9).is_none());
         assert_eq!(lines[1].copied(0, usize::MAX), Some((2, usize::MAX)));
         assert!(!is_rule("── a ──") && !is_rule(""));
+        // Half rows of the band in its color, which a copy leaves out too.
+        let rows = banded(
+            &["> hi".into()],
+            ("", "↓ 2 more"),
+            (1, 20),
+            Pads::Halves("\x1b[38;2;1;2;3m"),
+        );
+        let lines: Vec<_> = rows.iter().map(|row| selection::row(row)).collect();
+        let shown: Vec<_> = lines.iter().map(|line| plain(&line.shown)).collect();
+        assert_eq!(
+            shown,
+            [
+                "▄".repeat(20),
+                " > hi".into(),
+                "▀▀▀▀▀▀▀▀▀ ↓ 2 more ▀".into()
+            ]
+        );
+        assert!(rows[0].starts_with(&format!("{RULE}\x1b[38;2;1;2;3m")));
+        assert!(lines[0].copied(0, 9).is_none() && lines[2].copied(0, 9).is_none());
+        assert_eq!(lines[1].copied(0, usize::MAX), Some((1, usize::MAX)));
+    }
+
+    #[test]
+    fn labelled_columns_spread_from_edge_to_edge_or_do_not_fit() {
+        let items: Vec<Column> = vec![
+            ("workspace", ("~/p (main)".into(), style::FOOTER_FIGURE)),
+            ("/sandbox", ("read-only".into(), style::FOOTER_FIGURE)),
+            ("context", ("9%".into(), style::FOOTER_FIGURE)),
+        ];
+        let [labels, values] = labelled(&items, 40).unwrap();
+        // 10 + 9 + 7 columns used, 14 between them; the last at the right.
+        assert_eq!(plain(&labels), "workspace        /sandbox        context");
+        assert_eq!(plain(&values), "~/p (main)       read-only            9%");
+        assert_eq!((columns(&labels), columns(&values)), (40, 40));
+        assert!(labels.starts_with(&format!("{}workspace", style::FOOTER)));
+        // An odd remainder goes to the first gap.
+        let [wider, _] = labelled(&items, 41).unwrap();
+        assert_eq!(plain(&wider), "workspace         /sandbox        context");
+        // Three columns apart at least.
+        assert!(labelled(&items, 32).is_some() && labelled(&items, 31).is_none());
+        assert_eq!(
+            labelled(&items[..1], 20).map(|rows| rows.map(|row| plain(&row))),
+            Some(["workspace ".into(), "~/p (main)".into()])
+        );
+        assert!(labelled(&[], 20).is_none());
     }
 }

@@ -3,7 +3,7 @@
 //! autopilot is on and the `/loop`'s interval, then the session's tokens with the model's output
 //! rate, the cost, how full the context is, and the model with its provider and effort.
 
-use super::bottom::Segment;
+use super::bottom::{Column, Segment};
 use super::pull_request::PullRequest;
 use super::settings::scramjet_level;
 use super::style::{FOOTER, FOOTER_FIGURE, FOOTER_FULL, FOOTER_NEARLY_FULL, RESET};
@@ -244,6 +244,39 @@ impl Footer {
             cost: self.spent().map(|cost| (cost, FOOTER)),
             model: (safe(&model), FOOTER),
         }
+    }
+
+    /// What the footer tells as labelled columns, as Gemini CLI's footer shows it: where the
+    /// session is with its modes, then what it uses; a label names the command that changes
+    /// what it is over, where there is one. Every value is in the text's color but the
+    /// context's, which keeps its warning colors.
+    pub(super) fn columns(&self) -> (Vec<Column>, Vec<Column>) {
+        let shown = &self.shown;
+        let parts = self.parts();
+        let value = |text: String| (visible(&one_line(&text)), FOOTER_FIGURE);
+        let workspace = match self.pull() {
+            Some(pull) => format!("{} {pull}", self.directory()),
+            None => self.directory(),
+        };
+        let place = [
+            Some(("workspace", value(workspace))),
+            (shown.name.clone()).map(|name| ("session", value(name))),
+            (shown.sandbox).map(|mode| ("/sandbox", value(mode.to_string()))),
+            (shown.autopilot).then(|| ("/autopilot", value("on".into()))),
+            (shown.looping.as_ref()).map(|every| ("/loop", value(format!("every {every}")))),
+        ];
+        let used = [
+            Some(("/model", (parts.model.0, FOOTER_FIGURE))),
+            Some(("context", parts.context)),
+            parts.rate.map(|rate| ("output", rate)),
+            parts.cost.map(|(cost, _)| ("cost", (cost, FOOTER_FIGURE))),
+        ];
+        fn kept(columns: impl IntoIterator<Item = Option<Column>>) -> Vec<Column> {
+            (columns.into_iter().flatten())
+                .filter(|(_, (text, _))| !text.is_empty())
+                .collect()
+        }
+        (kept(place), kept(used))
     }
 
     /// What was spent, the running calls' spending in it, when anything was priced.

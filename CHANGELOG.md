@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.476.0 — The boxed bottom after Gemini CLI's
+
+### Changed
+
+- The `boxed` bottom follows Gemini CLI's input and footer: the prompt after a `>` on its band, with half a row of the band above and below (rules in a theme without backgrounds), in place of the rounded box; dialogs keep a rounded box, their title now inside it. The footer shows its parts in labelled columns spread across the screen, the label naming the command that changes what it is over (`/model`, `/sandbox`); on a screen too narrow for them in two rows, the values alone, as before.
+
 ## 2.475.0 — The cards look after Gemini CLI's
 
 ### Changed

@@ -4,7 +4,8 @@
 
 use super::transcript::Look;
 use super::{ALLOW, App, Open, Shown};
-use crate::agent_cli::bottom::{self, Bottom};
+use crate::agent_cli::bottom::{self, Bottom, Pads};
+use crate::agent_cli::design;
 use crate::agent_cli::editor::{Draft, Note, terminal_size};
 use crate::agent_cli::keymap::{self, Binding};
 use crate::agent_cli::record::Event;
@@ -537,47 +538,102 @@ impl App {
         self.held_over(rows, footer, (width, height))
     }
 
-    /// The prompt or a dialog in a rounded box, then the footer's parts spread over rows.
+    /// After Gemini CLI: the prompt on its band between half rows of it, or a dialog in a
+    /// rounded box with its title inside, then the footer as labelled columns.
     fn boxed(
         &self,
         mut rows: Vec<Line>,
         (width, height): (usize, usize),
     ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
-        let room = width.saturating_sub(1);
-        let parts = self.footer.parts();
-        let mut footer = bottom::spread(&parts.place, &parts.modes, room);
-        footer.extend(bottom::spread(
-            &parts.figures(),
-            std::slice::from_ref(&parts.model),
-            room,
-        ));
-        let space = height.saturating_sub(rows.len() + 2 + footer.len()).max(1);
-        let held = self.held(width.saturating_sub(4), space);
-        let (border, (above, below)) = held.prompt.unwrap_or((held.rule, (0, 0)));
+        // As Gemini CLI's, the footer and the prompt's `>` one column in.
+        let room = width.saturating_sub(3);
+        let (place, used) = self.footer.columns();
+        let all: Vec<_> = place.iter().chain(&used).cloned().collect();
+        let labelled = match bottom::labelled(&all, room) {
+            Some(row) => Some(row.to_vec()),
+            None => (bottom::labelled(&place, room))
+                .zip(bottom::labelled(&used, room))
+                .map(|(place, used)| place.into_iter().chain(used).collect()),
+        };
+        // Where the labelled columns take more than two rows of them, the values alone, wrapped.
+        let footer = labelled.unwrap_or_else(|| {
+            let parts = self.footer.parts();
+            let mut footer = bottom::spread(&parts.place, &parts.modes, room);
+            footer.extend(bottom::spread(
+                &parts.figures(),
+                std::slice::from_ref(&parts.model),
+                room,
+            ));
+            footer
+        });
+        let footer: Vec<String> = footer.iter().map(|row| format!(" {row}")).collect();
         let more = |arrow, count| match count {
             0 => String::new(),
             count => format!("{arrow} {count} more"),
         };
+        let space = height.saturating_sub(rows.len() + 2 + footer.len()).max(1);
+        if self.dialog.is_none() {
+            let held = self.held(width.saturating_sub(2), space);
+            let (mark, (above, below)) = held.prompt.unwrap_or((style::PROMPT_MARK, (0, 0)));
+            let mut content = held.rows.clone();
+            if let Some(first) = content.first_mut()
+                && let Some(rest) = first.strip_prefix("> ")
+            {
+                *first = format!("{mark}>{} {rest}", style::RESET);
+            }
+            let ink = design::ink(Band::Prompt);
+            let pads = match &ink {
+                Some(ink) => Pads::Halves(ink),
+                None if Band::Prompt.painted() => Pads::Band,
+                None => Pads::Rules(mark),
+            };
+            // The band takes the whole row, the scrollbar's column too, and so do its halves.
+            let across = match pads {
+                Pads::Halves(_) => width,
+                _ => width.saturating_sub(1),
+            };
+            let start = rows.len() + 1;
+            let labels = (more('↑', above), more('↓', below));
+            rows.extend(selection::rows(&bottom::banded(
+                &content,
+                (&labels.0, &labels.1),
+                (1, across),
+                pads,
+            )));
+            let cursor = (held.cursor).map(|(row, column)| (start + row, column + 1));
+            let area = (held.area).map(|area| Area {
+                at: (start, 1),
+                ..area
+            });
+            rows.extend(selection::rows(&footer));
+            return (rows, cursor, area);
+        }
+        // A row less for the title, which goes inside the box.
+        let held = self.held(width.saturating_sub(4), space.saturating_sub(1).max(1));
+        let border = held.rule;
         // The box's edges take the place of a dialog's own rules at its ends.
-        let mut content = &held.rows[..];
+        let mut own = &held.rows[..];
         let mut skipped = 0;
-        while content.first().is_some_and(|row| bottom::is_rule(row)) {
-            (content, skipped) = (&content[1..], skipped + 1);
+        while own.first().is_some_and(|row| bottom::is_rule(row)) {
+            (own, skipped) = (&own[1..], skipped + 1);
         }
-        while content.last().is_some_and(|row| bottom::is_rule(row)) {
-            content = &content[..content.len() - 1];
+        while own.last().is_some_and(|row| bottom::is_rule(row)) {
+            own = &own[..own.len() - 1];
         }
-        let label = held.title.clone().unwrap_or_else(|| more('↑', above));
-        rows.push(Line::rule(&bottom::edge(border, ('╭', '╮'), &label, room)));
-        let start = rows.len();
-        for row in content {
+        let mut content: Vec<String> = held.title.clone().into_iter().collect();
+        let titled = content.len();
+        content.extend(own.iter().cloned());
+        rows.push(Line::rule(&bottom::edge(border, ('╭', '╮'), "", room + 2)));
+        let start = rows.len() + titled;
+        for row in &content {
             rows.push(match bottom::is_rule(row) {
-                true => Line::rule(&bottom::edge(border, ('├', '┤'), "", room)),
-                false => selection::row(&bottom::sides(border, std::slice::from_ref(row), room)[0]),
+                true => Line::rule(&bottom::edge(border, ('├', '┤'), "", room + 2)),
+                false => {
+                    selection::row(&bottom::sides(border, std::slice::from_ref(row), room + 2)[0])
+                }
             });
         }
-        let label = more('↓', below);
-        rows.push(Line::rule(&bottom::edge(border, ('╰', '╯'), &label, room)));
+        rows.push(Line::rule(&bottom::edge(border, ('╰', '╯'), "", room + 2)));
         let cursor = (held.cursor)
             .filter(|(row, _)| *row >= skipped)
             .map(|(row, column)| (start + row - skipped, column + 2));
@@ -633,12 +689,15 @@ impl App {
         }
         let labels = (more('↑', above), more('↓', below));
         let start = rows.len() + 1 + titled;
-        let shown = bottom::composer(
-            held.rule,
+        let pads = match Band::Prompt.painted() {
+            true => Pads::Band,
+            false => Pads::Rules(held.rule),
+        };
+        let shown = bottom::banded(
             &content,
             (&labels.0, &labels.1),
             (margin, width.saturating_sub(1)),
-            Band::Prompt.painted(),
+            pads,
         );
         rows.extend(selection::rows(&shown));
         let cursor = (held.cursor)

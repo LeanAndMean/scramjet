@@ -1575,16 +1575,19 @@ mod tests {
                 .map(|row| crate::agent_cli::text::plain(&row.shown))
                 .collect();
             let all = text.join("\n");
-            for told in [
+            // Boxed labels its columns, as Gemini CLI's footer, where they fit.
+            let modes = match (bottom, width) {
+                (Bottom::Boxed, 100) => ["/sandbox", "read-only", "/autopilot"],
+                _ => ["sandbox read-only", "autopilot", "autopilot"],
+            };
+            for told in modes.into_iter().chain([
                 "Refactor",
-                "sandbox read-only",
-                "autopilot",
                 "52tok/s",
                 "176k/200k (88.0%)",
                 "$0.053",
                 "(screens) gpt-6-luna • medium",
                 "Steering: Use split_whitespace",
-            ] {
+            ]) {
                 assert!(
                     all.contains(told),
                     "{told} in {bottom:?} at {width}:\n{all}"
@@ -1601,7 +1604,7 @@ mod tests {
             let (edge, prompt, at) = match bottom {
                 Bottom::Composer => ("", "› ", 2),
                 Bottom::Bar => ("─", "> ", 2),
-                _ => ("╭", "│ > ", 4),
+                _ => ("─", " > ", 3),
             };
             assert!(text[row - 1].starts_with(edge), "{all}");
             assert!(text[row].starts_with(prompt), "{all}");

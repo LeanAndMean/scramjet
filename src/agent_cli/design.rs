@@ -830,7 +830,7 @@ fn edge(band: Band) -> Option<String> {
 
 /// The color of `band`'s background as text, to draw half a row of it with `▄` or `▀`: where the
 /// theme paints it in an exact color.
-fn ink(band: Band) -> Option<String> {
+pub(super) fn ink(band: Band) -> Option<String> {
     band.painted().then(|| foreground(band.get())).flatten()
 }
 
