@@ -9,7 +9,7 @@ use super::interactive::thinking;
 use super::keymap::{self, Binding};
 use super::settings::MarkdownReads;
 use super::style::{self, Style};
-use super::text::{FROM, RULE, Wrap, call_line, clip, columns, printable, style_at, visible};
+use super::text::{FROM, RULE, Wrap, call_line, clip, printable, style_at, visible};
 use super::{children, console, diff, editor, job, markdown, record, selection};
 use scramjet::agent::{
     Agent, AgentError, AgentUi, Answer, AutoCompaction, Children, Choice, CompactRead, Compaction,
@@ -325,8 +325,9 @@ pub(super) struct Terminal {
     /// How each call still to be shown went, in turn, and how long it ran (`record::outcomes`),
     /// for a look whose headings say it.
     pub(super) outcomes: VecDeque<(Outcome, Option<Duration>)>,
-    /// How the call shown last went.
+    /// How the call shown last went, and how long it ran where its heading says it.
     outcome: Outcome,
+    took: Option<String>,
     /// A question ended with a pad, which the call's rows after it take as their own.
     padded_above: bool,
     /// What goes before each row of the block streamed now.
@@ -686,13 +687,16 @@ impl Terminal {
     /// The row that ends a call's block: a card's bottom edge, a panel's pad; a copy leaves it
     /// out.
     fn bottom(&self, outcome: Outcome) -> String {
-        match self.design.bottom(outcome, self.width()) {
+        match self
+            .design
+            .bottom(outcome, self.took.as_deref(), self.width())
+        {
             Some(edge) if self.marked => format!("{edge}{RULE}\n"),
             Some(edge) => format!("{edge}\n"),
             None => self.pad(outcome),
         }
     }
-    /// In the outline look, the rule a turn that ran calls ends with, saying how long it worked;
+    /// In the outline look, the line a turn that ran calls ends with, saying how long it worked;
     /// a copy leaves it out.
     pub(super) fn worked(&mut self, took: Duration) {
         if self.design != Design::Outline || !self.color {
@@ -703,19 +707,17 @@ impl Terminal {
             seconds if seconds.is_empty() => " <1s".to_owned(),
             seconds => seconds,
         };
-        let label = format!("─ Worked for{seconds} ");
-        let rule = "─".repeat(self.width().saturating_sub(columns(&label)));
         let copied = if self.marked {
             RULE.to_string()
         } else {
             String::new()
         };
-        let line = self.styled(style::MUTED, &format!("{label}{rule}"));
+        let line = self.styled(style::MUTED, &format!("  Worked for{seconds}"));
         self.err(&format!("{line}{copied}\n"));
     }
     /// Ends the block of a call asking a question not yet answered, as its result will.
     pub(super) fn asking(&mut self) {
-        if self.design.bottom(self.outcome, 0).is_some() {
+        if self.design.bottom(self.outcome, None, 0).is_some() {
             let bottom = self.bottom(self.outcome);
             self.err(&bottom);
         }
@@ -805,6 +807,7 @@ impl Terminal {
             banner: Banner::Plain,
             outcomes: VecDeque::new(),
             outcome: Outcome::Running,
+            took: None,
             padded_above: false,
             lead: None,
         }
@@ -1188,6 +1191,7 @@ impl AgentUi for Terminal {
         let known = self.outcomes.pop_front();
         let (outcome, took) = known.unwrap_or((Outcome::Running, None));
         self.outcome = outcome;
+        self.took = None;
         let line = match self.design {
             // Printed output shows a call before it runs, so its mark tells nothing yet.
             Design::Classic if known.is_none() || !self.color => {
@@ -1215,6 +1219,7 @@ impl AgentUi for Terminal {
                     Outcome::Running => format!("{}s", took.as_secs()),
                     _ => format!("{:.1}s", took.as_secs_f64()),
                 });
+                self.took = took.clone();
                 design.heading(name, &summary, outcome, took.as_deref(), width, self.marked)
             }
         };
@@ -1870,7 +1875,7 @@ impl Terminal {
         let pad = |pad: Option<String>| pad.map_or(String::new(), |pad| format!("{pad}{rule}\n"));
         let mut block = pad(above);
         for (index, row) in rows.iter().enumerate() {
-            let text = format!("{}{}{}", style::PROMPT_TEXT, &row[2..], style::RESET);
+            let text = format!("{}{}{}", self.design.prompt_text(), &row[2..], style::RESET);
             block += &gutter.row(index == 0, &text);
             block.push('\n');
         }

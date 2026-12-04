@@ -30,8 +30,9 @@ pub(super) enum Design {
     Tinted,
     /// As tinted, its rules running the fill's full width.
     Ribbons,
-    /// A log of actions, after Codex: a `•` before each call in the color of how it went, a bold
-    /// verb for what it did, its output under a `└`, a `•` before each reply, and a rule saying
+    /// A log of actions, after Codex: a prompt on its band, `$` before a command (a bold verb
+    /// before another tool's call), its output at the left edge and under it `✓` or `✗` in the
+    /// color of how it went with how long it ran, a `•` before each reply, and a line saying
     /// how long a turn worked once it ends.
     Outline,
     /// One spine down the conversation, as `git log --graph` draws: a node on it for each
@@ -107,10 +108,10 @@ impl Design {
                 Some(gutter.closed(&format!(" {side}"), width, self.tint(Band::Prompt)))
             }
             Self::Outline => Some(Gutter::new(
-                &format!("{} ", mark("›")),
+                &format!("{}›{} ", style::MUTED, style::RESET),
                 "  ",
                 2,
-                None,
+                Some(Band::Prompt),
                 marked,
             )),
             Self::Timeline => Some(Gutter::new(
@@ -161,9 +162,35 @@ impl Design {
         }
     }
 
+    /// The style a sent prompt's text is in: bold but on outline's band, which tells it apart.
+    pub(super) fn prompt_text(self) -> Style {
+        match self == Self::Outline && Band::Prompt.painted() {
+            true => style::PROMPT_PLAIN,
+            false => style::PROMPT_TEXT,
+        }
+    }
+
     /// The row a call's block ends with, `width` columns wide, where the look closes it: a
-    /// card's bottom edge.
-    pub(super) fn bottom(self, outcome: Outcome, width: usize) -> Option<String> {
+    /// card's bottom edge; in outline, once the call ended, how it went and `took`.
+    pub(super) fn bottom(
+        self,
+        outcome: Outcome,
+        took: Option<&str>,
+        width: usize,
+    ) -> Option<String> {
+        if self == Self::Outline {
+            let took = took.map_or(String::new(), |took| {
+                format!("{} • {took}{}", style::MUTED, style::RESET)
+            });
+            return (outcome != Outcome::Running).then(|| {
+                format!(
+                    "{}{}{}{took}",
+                    outcome.style(),
+                    outcome.glyph(),
+                    style::RESET
+                )
+            });
+        }
         let band = outcome.band();
         let (left, right) = (self.corner(band, '╰'), self.corner(band, '╯'));
         self.carded()
@@ -369,10 +396,7 @@ impl Design {
                 let gutter = Gutter::same(&format!("{side} "), 4, None, marked);
                 gutter.closed(&format!(" {side}"), width, self.tint(outcome.band()))
             }
-            Self::Outline => {
-                let elbow = format!("  {color}└{} ", style::RESET);
-                Gutter::new(&elbow, "    ", 4, None, marked)
-            }
+            Self::Outline => Gutter::same("", 0, None, marked),
             Self::Mono => rail(match outcome {
                 Outcome::Running => "┆",
                 Outcome::Done => "│",
@@ -458,20 +482,19 @@ impl Design {
                 (lead, name.chars().count() + 6, Some(right), None)
             }
             Self::Outline => {
-                let bullet = match outcome {
-                    Outcome::Running => '◦',
-                    Outcome::Done => '•',
-                    Outcome::Failed => '✗',
+                // The state shows in the row under the output once the call ends.
+                let mark = match outcome {
+                    Outcome::Running => style::LABEL_RUNNING,
+                    _ if scramjet::agent::is_shell(name) => style::PROMPT_MARK,
+                    _ => style::TOOL_NAME,
                 };
-                let verb = verb(name, outcome);
-                let lead = format!(
-                    "{}{bullet}{} {}{verb}{} ",
-                    outcome.style(),
-                    style::RESET,
-                    style::TOOL_NAME,
-                    style::RESET
-                );
-                (lead, verb.chars().count() + 3, took, None)
+                let (verb, right) = match scramjet::agent::is_shell(name) {
+                    true => ("$", took),
+                    false => (verb(name, outcome), took),
+                };
+                let right = right.filter(|_| outcome == Outcome::Running);
+                let lead = format!("{mark}{verb}{} ", style::RESET);
+                (lead, verb.chars().count() + 1, right, None)
             }
         };
         // A card's top edge runs on to its right, and its sides down the rows under it.
@@ -1038,46 +1061,65 @@ mod tests {
             (above.as_deref().map(plain), below.as_deref().map(plain)),
             (Some("╭────╮".into()), Some("╰────╯".into()))
         );
-        assert_eq!(Design::Panels.bottom(Outcome::Done, 6), None);
-        let bottom = Design::Cards.bottom(Outcome::Failed, 6).unwrap();
+        assert_eq!(Design::Panels.bottom(Outcome::Done, None, 6), None);
+        let bottom = Design::Cards.bottom(Outcome::Failed, None, 6).unwrap();
         assert!(bottom.starts_with(&format!("{}╰────╯", style::OUTCOME_FAILED)));
     }
 
     #[test]
-    fn outline_shows_a_verb_after_how_a_call_went_and_its_output_under_an_elbow() {
+    fn outline_shows_a_command_after_a_dollar_its_output_at_the_edge_and_how_it_went_under_it() {
         let shown = |name, outcome, took| {
             plain(&Design::Outline.heading(name, "src", outcome, took, 30, true))
         };
-        // A copy of the heading holds what the call was called with.
+        // A copy of the heading holds what the call was called with; the time counts at the
+        // right only while it runs.
         assert_eq!(
             shown("bash", Outcome::Running, Some("4s")),
-            format!("◦ Running {FROM}src{UNTIL}               4s")
+            format!("$ {FROM}src{UNTIL}                       4s")
         );
+        assert_eq!(
+            shown("bash", Outcome::Done, Some("4.0s")),
+            format!("$ {FROM}src")
+        );
+        let running = Design::Outline.heading("bash", "x", Outcome::Running, None, 30, false);
+        assert!(running.starts_with(&format!("{}$", style::LABEL_RUNNING)));
         assert_eq!(
             shown("grep", Outcome::Done, None),
-            format!("• Searched {FROM}src")
+            format!("Searched {FROM}src")
         );
         assert_eq!(
-            shown("read", Outcome::Failed, None),
-            format!("✗ Read {FROM}src")
+            shown("read", Outcome::Running, None),
+            format!("Reading {FROM}src")
         );
         assert_eq!(
             shown("mcp_call", Outcome::Done, None),
-            format!("• mcp_call {FROM}src")
+            format!("mcp_call {FROM}src")
         );
-        let heading = Design::Outline.heading("bash", "x", Outcome::Failed, None, 30, false);
-        assert!(heading.starts_with(&format!("{}✗", style::OUTCOME_FAILED)));
+        let bottom = |outcome, took| {
+            Design::Outline
+                .bottom(outcome, took, 30)
+                .map(|row| plain(&row))
+        };
+        assert_eq!(bottom(Outcome::Running, Some("4s")), None);
+        assert_eq!(
+            bottom(Outcome::Done, Some("4.0s")).as_deref(),
+            Some("✓ • 4.0s")
+        );
+        assert_eq!(bottom(Outcome::Failed, None).as_deref(), Some("✗"));
+        let failed = Design::Outline.bottom(Outcome::Failed, None, 30).unwrap();
+        assert!(failed.starts_with(&format!("{}✗", style::OUTCOME_FAILED)));
         let output = Design::Outline.output(Outcome::Failed, 30, true);
-        assert_eq!(plain(&output.row(true, "a")), format!("  └ {FROM}a"));
-        assert_eq!(plain(&output.row(false, "b")), format!("    {FROM}b"));
-        assert!(output.first.contains(&format!("{}└", style::RAIL_FAILED)));
+        assert_eq!(plain(&output.row(true, "a")), format!("{FROM}a"));
+        assert_eq!(plain(&output.row(false, "b")), format!("{FROM}b"));
         let reply = Design::Outline.reply(false).unwrap();
         assert_eq!(plain(&reply.row(true, "ok")), "• ok");
         assert_eq!(plain(&reply.row(false, "more")), "  more");
         let notice = Design::Outline.notice("retry", style::WARNING, false);
         assert_eq!(plain(&notice.unwrap().row(true, "busy")), "■ busy");
         let prompt = Design::Outline.prompt(30, false).unwrap();
-        assert_eq!(plain(&prompt.row(true, "hi")), "› hi");
+        // On the prompt's band.
+        let band = Band::Prompt.mark();
+        assert_eq!(plain(&prompt.row(true, "hi")), format!("{band}› hi"));
         assert_eq!(Design::Outline.prompt_pads(30), (None, None));
     }
 

@@ -184,7 +184,7 @@ The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, 
 - `margin`: a column of labels down the left: who speaks, a call's tool in the color of how it went, the kind of notice.
 - `cards`: a rounded card around each prompt, and around each call in the color of how it went, its tool, glyph and time on the top edge.
 - `ribbons`: as `tinted`, its rules the fill's full width.
-- `outline`: a log of actions, as Codex shows them: a `•` in the color of how each call went and a bold verb, its output under a `└`, and a rule saying how long a turn worked.
+- `outline`: a log of actions, as Codex shows them: each prompt on a band, a command after a `$` (another tool after a bold verb) with its output under it at the left edge, then `✓` or `✗` in the color of how it went and how long it ran, a `•` before each reply, and a line saying how long a turn worked.
 - `timeline`: one spine down the conversation, as `git log --graph` draws it, with a node on it for each prompt, reply and call, a call's `○`, `●` or `✗` in the color of how it went.
 - `mono`: no color but a failure's red: a call's `○`, `✓` or `✗` and the rail beside its output, dashed while it runs and heavy once it failed, say how it went, so it reads the same in any theme.
 

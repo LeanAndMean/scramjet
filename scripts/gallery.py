@@ -1,27 +1,36 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyte>=0.8", "pillow>=10"]
+# dependencies = ["pyte>=0.8", "pillow>=10", "wcwidth"]
 # ///
 """A scripted session's screens in every look and theme, for the user to compare the looks.
 
     uv run scripts/gallery.py OUTDIR [--scenario scripts/screens/signals.json]
                               [--looks classic,rails,...] [--bottoms pi,boxed,...]
                               [--themes scramjet-dark,...] [--binary target/release/scramjet]
+                              [--references DIR]
 
 Each look and theme's shots are written by scripts/screens.py under OUTDIR/LOOK/THEME/; then
 OUTDIR/LOOK-SHOT.png puts a shot's themes side by side, and OUTDIR/index.html shows them all,
 a look to a section. With bottoms other than pi, each look and bottom is a section of its own,
 LOOK-BOTTOM; scripts/screens/bottom.json shows the bottom busy:
 
-    uv run scripts/gallery.py OUTDIR --scenario scripts/screens/bottom.json --looks panels --bottoms all"""
+    uv run scripts/gallery.py OUTDIR --scenario scripts/screens/bottom.json --looks panels --bottoms all
+
+--references DIR shows, at the head of a section, the screens of the harness its look or bottom is
+modelled on: DIR/SECTION/*.ansi, as `tmux capture-pane -e -p` writes them, or *.png. They are
+captured by hand and never committed (docs/MAINTAINING.md)."""
 import argparse
 import concurrent.futures
+import glob
 import html
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
+import wcwidth
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +50,30 @@ def capture(options, section, theme):
         sys.exit('gallery: %s in %s failed:\n%s%s' % (section, theme, run.stdout[-3000:], run.stderr[-3000:]))
 
 
+def references(options, section):
+    """The section's reference screens as PNGs in OUTDIR, rendering each capture as screens.py does."""
+    directory = os.path.join(options.references or '', section)
+    if not options.references or not os.path.isdir(directory):
+        return []
+    spec = importlib.util.spec_from_file_location('screens', os.path.join(ROOT, 'scripts/screens.py'))
+    screens = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(screens)
+    shots = []
+    for path in sorted(glob.glob(os.path.join(directory, '*.ansi')) + glob.glob(os.path.join(directory, '*.png'))):
+        name = 'reference-%s-%s.png' % (section, os.path.splitext(os.path.basename(path))[0])
+        target = os.path.join(options.outdir, name)
+        if path.endswith('.png'):
+            Image.open(path).save(target)
+        else:
+            rows = open(path, encoding='utf-8', errors='replace').read().rstrip('\n').split('\n')
+            columns = max(wcwidth.wcswidth(re.sub(r'\x1b\[[0-9;:]*m', '', row)) for row in rows)
+            screen = screens.Screen(max(columns, 1), len(rows))
+            screens.pyte.Stream(screen).feed('\r\n'.join(rows))
+            screens.png(screen, target)
+        shots.append(name)
+    return shots
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('outdir')
@@ -49,6 +82,7 @@ def main():
     parser.add_argument('--bottoms', default='pi', help='"all" for every one')
     parser.add_argument('--themes', default=','.join(THEMES))
     parser.add_argument('--binary', default=os.path.join(ROOT, 'target/release/scramjet'))
+    parser.add_argument('--references', help='a directory of reference screens, one subdirectory a section')
     options = parser.parse_args()
     looks, themes = options.looks.split(','), options.themes.split(',')
     bottoms = BOTTOMS if options.bottoms == 'all' else options.bottoms.split(',')
@@ -62,6 +96,9 @@ def main():
             '<p>Themes left to right: %s.</p>' % html.escape(', '.join(themes))]
     for look in looks:
         page.append('<h2 id="%s">%s</h2>' % (look, look))
+        for name in references(options, look):
+            page.append('<h3>%s: reference %s</h3><img src="%s" alt="reference">' % (look, html.escape(name), name))
+            print(os.path.join(options.outdir, name))
         for shot in shots:
             images = [Image.open(os.path.join(options.outdir, look, theme, shot + '.png')) for theme in themes]
             sheet = Image.new('RGB', (sum(image.width for image in images) + 8 * (len(images) - 1),

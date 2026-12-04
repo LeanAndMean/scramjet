@@ -1072,8 +1072,8 @@ mod tests {
         // Tinted cards show as cards where the theme paints no backgrounds, as these tests'.
         assert_eq!(styled_in(Design::Tinted), styled_in(Design::Cards));
         assert_eq!(styled_in(Design::Ribbons), styled_in(Design::Cards));
-        // Outline puts a bold verb after how each call went, its output under an elbow, and says
-        // how long a turn worked once it ends; no other look shows that.
+        // Outline puts `$` before a command and its output at the edge, how it went under it
+        // once it ended, and says how long a turn worked once it ends; no other look shows that.
         assert_eq!(
             rows(&shown_in(Design::Outline)),
             [
@@ -1081,18 +1081,19 @@ mod tests {
                 "",
                 "  Looking at it.",
                 "",
-                "✗ Ran cargo test                    2.0s",
-                "  └ 1 failed",
-                "    Command exited with code 101",
+                "$ cargo test",
+                "1 failed",
+                "Command exited with code 101",
+                "✗ • 2.0s",
                 "",
                 "• It fails.",
                 "",
-                "─ Worked for 1m 15s ────────────────────",
+                "  Worked for 1m 15s",
                 "",
                 "› again",
                 "",
-                "◦ Running make",
-                "  └ building",
+                "$ make",
+                "building",
                 "",
             ]
         );

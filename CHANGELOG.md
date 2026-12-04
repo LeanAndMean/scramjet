@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.472.0 — The outline look after Codex's today
+
+### Changed
+
+- The `outline` look follows Codex's transcript today: each prompt on a band, a command after a `$` with its output at the left edge, `✓` or `✗` and how long it ran on the row under it, and a quiet `Worked for` line where a turn ends, in place of the rule.
+
 ## 2.471.0 — A colleague's project keeps its files
 
 ### Changed

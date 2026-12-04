@@ -83,6 +83,8 @@ styles! {
     PROMPT_MARK: [] Accent;
     PROMPT_LABEL: [BOLD] Accent;
     PROMPT_TEXT: [BOLD] UserMessageText;
+    /// A sent prompt's text in the outline look, on its band.
+    PROMPT_PLAIN: [] UserMessageText;
     /// The margin's label beside a reply, and the rail beside it in the rails look.
     REPLY_LABEL: [BOLD];
     REPLY_RAIL: [] Text;
