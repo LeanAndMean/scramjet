@@ -55,6 +55,7 @@ mod markdown;
 mod packages;
 mod palette;
 mod programs;
+mod provider_error;
 mod pull_request;
 mod record;
 mod report;

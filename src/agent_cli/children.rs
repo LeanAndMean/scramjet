@@ -230,7 +230,11 @@ impl Rows<'_> {
             _ => None,
         };
         if let Some(message) = failure {
-            self.text(Some(TOOL_FAILED), message, None);
+            let message = match self.look.full {
+                true => message.into(),
+                false => super::provider_error::readable(message),
+            };
+            self.text(Some(TOOL_FAILED), &message, None);
         }
         if !run.warnings.is_empty() {
             let mut text = "Agent invocation warnings:".to_owned();
@@ -702,6 +706,26 @@ mod tests {
             ..run("scout", ChildState::Running, vec![ran("ls", ".", None)])
         };
         assert_eq!(shown(&single(running), false)[2..], ["", "  ○ ls ."]);
+        // A provider's error body shows its message, and whole once results are.
+        let mut busy = run(
+            "scout",
+            ChildState::Failed {
+                reason: None,
+                message: "provider: p/m: HTTP 503 Service Unavailable: \
+                    {\"error\":{\"message\":\"Busy.\",\"type\":\"overloaded\"}}"
+                    .into(),
+            },
+            Vec::new(),
+        );
+        busy.usage = ChildUsage::default();
+        assert_eq!(
+            shown(&single(busy.clone()), false)[2..],
+            [
+                "provider: p/m: HTTP 503 Service Unavailable: Busy.",
+                "(overloaded)"
+            ]
+        );
+        assert!(shown(&single(busy), true).concat().contains("{\"error\""));
         let silent = ChildRun {
             usage: ChildUsage::default(),
             ..run("scout", ChildState::Done, Vec::new())

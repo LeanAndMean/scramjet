@@ -830,7 +830,7 @@ def first(read, until, send, output):
     ending(read, output, ['> one', '  two'])
     # Shift+Enter, as kitty's protocol sends it, adds a line; the prompt is sent trimmed.
     send(b'\x1b[13;2uthree\x1b[13;2u\r')
-    rows = on_screen('Error: provider: cannot connect')
+    rows = on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     assert '\n \u203a one\n   two\n   three\n\n\n Error: provider' in '\n'.join(rows), rows
     send(b'\x1b[A')
     ending(read, output, ['> one', '  two', '  three'])
@@ -910,7 +910,8 @@ def cancel_retry(read, until, send, output):
     send(b'go\r')
     # Wrapped, as the full screen cuts what is wider than it.
     rows = on_screen('Retrying (1/10) in 2s (Ctrl-C to cancel)')
-    assert '(provider test): Connection refused (os error 111)' in ' '.join(row.strip() for row in rows), rows
+    said = ' '.join(row.strip() for row in rows)
+    assert re.search(r'test/gpt-6-luna: cannot connect to 127\.0\.0\.1:\d+: Connection refused \(os error 111\)', said), rows
     # The status line comes later in the same frame, which may not all have arrived.
     end = time.monotonic() + 10
     while not re.match(SPINNING + 'Retrying \\(1/10\\) in [1-3]s \\(Esc to cancel\\)', rows[-3]):
@@ -2164,7 +2165,7 @@ def new_session(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'one\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     send(b'/clear\r')
     # The screen scramjet opens with: the banner, without the session's path.
     rows = on_screen(' \u203a one', gone=True)
@@ -2172,7 +2173,7 @@ def new_session(read, until, send, output):
     assert 'scramjet v' in text and 'cannot connect' not in text, rows
     assert 'New session started' not in text and '.jsonl' not in text, rows
     send(b'two\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     # Up recalls the prompts of the session before too.
     send(b'\x1b[A\x1b[A')
     ending(read, output, ['> one'])
@@ -2203,7 +2204,7 @@ def completes_paths_and_commands(read, until, send, output):
     send(b'\r')
     ending(read, output, ['> see completion/alpine-file and completion/unique-file'])
     send(b'\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     # `/autopilot`'s argument is completed too, and Enter puts it in without sending it.
     send(b'/autopilot s')
     ending(read, output, ['> /autopilot s', '\u2192 status'])
@@ -2288,14 +2289,14 @@ def failed_after_bang(read, until, send, output):
     # The prompt Ctrl+C cleared as the session was left comes back with it.
     ending(read, output, ['> !!echo secret'])
     send(b'\x03hello\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     send(b'\x03\x04')
 
 
 def resumed_bang_and_error(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
-    rows = '\n'.join(on_screen('Error: provider: cannot connect'))
-    assert ' $ echo secret\n\n secret\n' in rows and ' \u203a hello\n\n\n Error: provider: cannot connect' in rows, rows
+    rows = '\n'.join(on_screen('Error: provider: test/gpt-6-luna: cannot connect'))
+    assert ' $ echo secret\n\n secret\n' in rows and ' \u203a hello\n\n\n Error: provider: test/gpt-6-luna: cannot connect' in rows, rows
     send(b'\x03\x04')
 
 
@@ -2307,7 +2308,7 @@ def edited_in_editor(read, until, send, output):
     send(b'\x07')
     ending(read, output, ['> edited', '  line two'])
     send(b'\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     send(b'\x04')
 
 
@@ -2597,7 +2598,7 @@ assert excluded == [{'type': 'bang_excluded', 'command': 'echo secret', 'output'
 # A turn's error is saved too, and both are shown again on a resume.
 run(['--retries', '0', '--session', ran], failed_after_bang)
 stopped = [item for item in map(json.loads, open(ran)) if item.get('type') == 'turn_stopped']
-assert len(stopped) == 1 and stopped[0]['error'].startswith('provider: cannot connect'), stopped
+assert len(stopped) == 1 and stopped[0]['error'].startswith('provider: test/gpt-6-luna: cannot connect'), stopped
 run(['--session', ran], resumed_bang_and_error)
 
 
@@ -2633,7 +2634,7 @@ def draft_sent(read, until, send, output):
     send(b'\x1e')
     ending(read, output, ['> keep this and more'])
     send(b'\r')
-    on_screen('Error: provider: cannot connect')
+    on_screen('Error: provider: test/gpt-6-luna: cannot connect')
     send(b'\x04')
 
 

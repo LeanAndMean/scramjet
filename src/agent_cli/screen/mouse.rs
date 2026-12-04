@@ -808,11 +808,38 @@ impl App {
             true => start.1,
             false => 0,
         };
-        let text = match self.copy_markdown {
-            true => self.markdown_text(&lines, shown.start, left, end.1),
-            false => selection::text(&lines, left, end.1),
-        };
+        let text = self.copied_text(&lines, shown.start, left, end.1);
         (!text.is_empty()).then_some((id, text))
+    }
+
+    /// The text selected in `lines`, the conversation's from line `top` on: an error shown
+    /// other than it came as it came, whole, the rest as `markdown_text` or `selection::text`
+    /// holds it.
+    fn copied_text(&self, lines: &[Line], top: usize, left: usize, right: usize) -> String {
+        let mut pieces = Vec::new();
+        let mut at = 0;
+        while at < lines.len() {
+            let original = lines[at].original.as_ref();
+            let same = |line: &Line| match (&line.original, original) {
+                (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+                (one, other) => one.is_none() && other.is_none(),
+            };
+            let run = lines[at..].iter().take_while(|line| same(line)).count();
+            let from = if at == 0 { left } else { 0 };
+            let to = if at + run == lines.len() {
+                right
+            } else {
+                usize::MAX
+            };
+            let part = &lines[at..at + run];
+            pieces.push(match (original, self.copy_markdown) {
+                (Some(original), _) => original.to_string(),
+                (None, true) => self.markdown_text(part, top + at, from, to),
+                (None, false) => selection::text(part, from, to),
+            });
+            at += run;
+        }
+        pieces.join("\n")
     }
 
     /// The text selected in `lines`, the conversation's from line `top` on, as `selection::text`

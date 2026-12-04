@@ -10,7 +10,9 @@ use super::keymap::{self, Binding};
 use super::settings::MarkdownReads;
 use super::style::{self, Style};
 use super::text::{FROM, RULE, Wrap, call_line, clip, printable, style_at, visible};
-use super::{animation, children, console, diff, editor, job, markdown, record, selection};
+use super::{
+    animation, children, console, diff, editor, job, markdown, provider_error, record, selection,
+};
 use scramjet::agent::{
     Agent, AgentError, AgentUi, Answer, AutoCompaction, Children, Choice, CompactRead, Compaction,
     Ending, GET_COMMAND, INSTRUCTIONS_FRAME, PUBLICATION_TOOLS, Purpose, READ_MORE, Reply,
@@ -298,6 +300,9 @@ pub(super) struct Terminal {
     /// In a marked capture, where each reply's rows are in the buffer, from and before (while
     /// it streams, none), with its markdown.
     replies: Vec<(usize, Option<usize>, String)>,
+    /// In a marked capture, where each error shown other than it came is in the buffer, with
+    /// the error as it came, which a copy of it holds.
+    originals: Vec<(usize, usize, String)>,
     /// How prompts, reasoning, calls and replies look; the classic look but on the full screen.
     pub(super) design: Design,
     /// The banner a session starts with (`banner`).
@@ -592,19 +597,30 @@ impl Terminal {
     pub(super) fn captured(self) -> String {
         self.captured_replies().0
     }
-    /// As `captured`, with the lines each reply takes in it and the reply's markdown.
-    pub(super) fn captured_replies(mut self) -> (String, selection::Replies) {
+    /// As `captured`, with the lines each reply takes in it and the reply's markdown, and the
+    /// lines each error shown other than it came takes, with the error as it came.
+    pub(super) fn captured_replies(mut self) -> (String, selection::Sources) {
         self.clear();
         let text = (self.capture.take()).map_or_else(String::new, |(text, _)| text);
         let line = |at: usize| text[..at].matches('\n').count();
+        let lines = |start: usize, end: usize| {
+            let last = line(end) + usize::from(end > start && !text[..end].ends_with('\n'));
+            line(start.min(end))..last
+        };
         let replies = (self.replies.drain(..))
             .filter_map(|(start, end, source)| {
                 let end = end?.min(text.len());
-                let last = line(end) + usize::from(end > start && !text[..end].ends_with('\n'));
-                Some((line(start.min(end))..last, Arc::from(source)))
+                Some((lines(start, end), Arc::from(source)))
             })
             .collect();
-        (text, replies)
+        let originals = (self.originals.drain(..))
+            .map(|(start, end, original)| {
+                let end = end.min(text.len());
+                let end = start.min(end) + text[start.min(end)..end].trim_end_matches('\n').len();
+                (lines(start, end), Arc::from(original))
+            })
+            .collect();
+        (text, selection::Sources { replies, originals })
     }
     /// In a marked capture, where the buffer ends now.
     fn reply_mark(&self) -> Option<usize> {
@@ -813,6 +829,7 @@ impl Terminal {
             full: false,
             marked: false,
             replies: Vec::new(),
+            originals: Vec::new(),
             design: Design::Classic,
             banner: Banner::Plain,
             outcomes: VecDeque::new(),
@@ -1107,12 +1124,11 @@ impl AgentUi for Terminal {
             short if short < 1.0 => short.ceil(),
             long => long.round(),
         };
-        let text = format!(
-            "{}\n{} {seconds}s (Ctrl-C to cancel)",
-            visible(error),
-            retrying(attempt, retries),
+        let after = format!(
+            "\n{} {seconds}s (Ctrl-C to cancel)",
+            retrying(attempt, retries)
         );
-        self.notice_block("retry", style::WARNING, &text);
+        self.error_block("retry", style::WARNING, error, &after);
         self.show_countdown(retrying(attempt, retries), delay);
     }
     fn cooling(&mut self, delay: Duration) {
@@ -1326,9 +1342,7 @@ impl AgentUi for Terminal {
     }
     fn stopped(&mut self, error: Option<&str>) {
         match error {
-            Some(error) => {
-                self.notice_block("error", style::ERROR, &format!("Error: {}", visible(error)))
-            }
+            Some(error) => self.error_block("error", style::ERROR, &format!("Error: {error}"), ""),
             None => {
                 let text = self.dim("(cancelled)");
                 self.said(&text);
@@ -1606,7 +1620,22 @@ impl Terminal {
     }
     pub(super) fn compaction_error(&mut self, error: &str) {
         let text = format!("Error: automatic compaction failed: {error}");
-        self.notice_block("error", style::ERROR, &text);
+        self.error_block("error", style::ERROR, &text, "");
+    }
+    /// A notice of an error and what follows it, a provider's error body made readable
+    /// (`provider_error`) unless results are shown whole; a copy of it on the full screen
+    /// holds it as it came.
+    fn error_block(&mut self, kind: &str, style: Style, error: &str, after: &str) {
+        let shown = match self.full {
+            true => Cow::Borrowed(error),
+            false => provider_error::readable(error),
+        };
+        self.clear();
+        let start = self.reply_mark();
+        self.notice_block(kind, style, &(visible(&shown) + after));
+        if let (Cow::Owned(_), Some(start), Some(end)) = (&shown, start, self.reply_mark()) {
+            self.originals.push((start, end, visible(error) + after));
+        }
     }
     /// A notice of the session's own of the `kind` a word names, in `style`, wrapped, as a block
     /// of its own ending with a blank line, with the look's mark for it.

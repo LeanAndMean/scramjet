@@ -1849,7 +1849,7 @@ mod tests {
         let error = agent.turn("more", &mut ui, &cancel).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "context overflow: provider error: Your input exceeds the context window of this \
+            "context overflow: test/m: provider error: Your input exceeds the context window of this \
 model. (automatic compaction is off: /compact, or turn it on in /settings)"
         );
         assert!(ui.compactions.is_empty());
@@ -1963,7 +1963,7 @@ model. (automatic compaction is off: /compact, or turn it on in /settings)"
             .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "automatic compaction failed: provider: HTTP 400 Bad Request: nope"
+            "automatic compaction failed: provider: test/m: HTTP 400 Bad Request: nope"
         );
         assert_eq!(server.join().unwrap().len(), 2);
         assert_eq!(ui.replies, ["done"]);
@@ -2014,7 +2014,7 @@ model. (automatic compaction is off: /compact, or turn it on in /settings)"
         );
         assert_eq!(
             ui.failed_compactions,
-            ["provider: HTTP 400 Bad Request: nope"]
+            ["provider: test/m: HTTP 400 Bad Request: nope"]
         );
         assert_eq!(
             ui.compactions,
@@ -2465,7 +2465,7 @@ model. (automatic compaction is off: /compact, or turn it on in /settings)"
             .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "context overflow: provider error: Your input exceeds the context window of this \
+            "context overflow: test/m: provider error: Your input exceeds the context window of this \
 model. (again after compacting once; reduce the context or switch to a larger-context model)"
         );
         assert_eq!(server.join().unwrap().len(), 3);
@@ -2484,7 +2484,7 @@ model. (again after compacting once; reduce the context or switch to a larger-co
             .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "context overflow: provider error: Your input exceeds the context window of this \
+            "context overflow: test/m: provider error: Your input exceeds the context window of this \
 model. (nothing is old enough to compact)"
         );
         assert_eq!(server.join().unwrap().len(), 1);

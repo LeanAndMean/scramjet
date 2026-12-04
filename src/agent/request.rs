@@ -522,10 +522,7 @@ pub(super) fn send(
                         kept = given.kept;
                         given.headers
                     }
-                    Err(problem) => {
-                        let problem = format!("{}: {problem}", route.provider);
-                        break 'sent client::Failure::new(problem, false);
-                    }
+                    Err(problem) => break 'sent client::Failure::new(problem, false),
                 };
                 let mut headers = headers.clone();
                 if let (Some(login), Some(token)) = (&route.login, &token) {
@@ -611,11 +608,12 @@ pub(super) fn send(
         {
             super::cooldown::hold(route, model, wait, !gives_up && delay == wait);
         }
+        // Which provider and model answered, as `--model` names them.
+        let mut message = format!("{}/{model}: {}", route.provider, failure.message);
         if gives_up {
-            let mut message = match attempt {
-                0 => failure.message,
-                n => format!("{} (after {n} retries)", failure.message),
-            };
+            if attempt > 0 {
+                message += &format!(" (after {attempt} retries)");
+            }
             if too_long && failure.transient && !failure.overflow && attempt < retries.attempts {
                 message.push_str(&match failure.wait {
                     Some(Duration::MAX) | None => {
@@ -635,7 +633,7 @@ pub(super) fn send(
             });
         }
         attempt += 1;
-        on(Sending::Retrying(&failure.message, attempt, delay));
+        on(Sending::Retrying(&message, attempt, delay));
         if sleep(executor, delay, cancel) {
             return Err(AgentError::Cancelled);
         }
@@ -1003,7 +1001,7 @@ response is incomplete; retry the request."});
             other => panic!("{:?}", other.err()),
         };
         server.join().unwrap();
-        let to = format!("request to {address} (provider test) failed: connection error: ");
+        let to = format!("test/m: request to {address} failed: connection error: ");
         assert!(message.starts_with(&to), "{message}");
         assert!(message.len() > to.len(), "{message}");
     }
@@ -1027,8 +1025,8 @@ response is incomplete; retry the request."});
         assert_eq!(
             errors,
             [
-                "HTTP 400 Bad Request: invalid request",
-                "HTTP 429 Too Many Requests: slow (the provider asked to wait 120s; \
+                "test/m: HTTP 400 Bad Request: invalid request",
+                "test/m: HTTP 429 Too Many Requests: slow (the provider asked to wait 120s; \
                  retry.provider.maxRetryDelayMs allows 60s)",
             ]
         );
@@ -1057,7 +1055,8 @@ response is incomplete; retry the request."});
         match agent.turn("hi", &mut Recorder::default(), &cancel) {
             Err(AgentError::Provider(message)) => assert_eq!(
                 message,
-                "HTTP 400 Bad Request: bad auth: [redacted] (key [redacted]), x-team: [redacted], \
+                "test/m: HTTP 400 Bad Request: bad auth: [redacted] (key [redacted]), x-team: \
+                 [redacted], \
                  anthropic-version 2023-06-01"
             ),
             other => panic!("{:?}", other.err()),
@@ -1106,7 +1105,7 @@ response is incomplete; retry the request."});
         let (message, retries) = send_it(&agent.info);
         assert_eq!(retries, 0);
         assert!(
-            message.starts_with("cannot connect to 127.0.0.1:1 "),
+            message.starts_with("test/test/m: cannot connect to 127.0.0.1:1: "),
             "{message}"
         );
         assert!(
@@ -1138,12 +1137,12 @@ response is incomplete; retry the request."});
         };
         assert_eq!(
             error(),
-            "HTTP 503 Service Unavailable: busy (after 1 retries)"
+            "test/m: HTTP 503 Service Unavailable: busy (after 1 retries)"
         );
         // A provider asking for a longer wait than `max_wait` fails it at once, saying why.
         assert_eq!(
             error(),
-            "HTTP 503 Service Unavailable: busy (the provider asked to wait 2s; \
+            "test/m: HTTP 503 Service Unavailable: busy (the provider asked to wait 2s; \
              retry.provider.maxRetryDelayMs allows 1s)"
         );
         assert_eq!(ui.retries.len(), 1);
@@ -1884,7 +1883,7 @@ by {after} (ID: {after}) until a later change."
         let failed = agent.turn("Again?", &mut ui, &AtomicBool::new(false));
         assert!(
             matches!(&failed, Err(AgentError::Provider(message))
-                if message == "not logged in to GitHub Copilot (/login)"),
+                if message == "github-copilot/gpt-6-luna: not logged in to GitHub Copilot (/login)"),
             "{failed:?}"
         );
     }
@@ -1980,7 +1979,8 @@ by {after} (ID: {after}) until a later change."
         let failed = agent.turn("Again", &mut ui, &AtomicBool::new(false));
         assert!(
             matches!(&failed, Err(AgentError::Provider(message)) if message
-                == "HTTP 429 Too Many Requests: You have hit your ChatGPT usage limit (pro plan)."),
+                == "openai-codex/gpt-6-luna: HTTP 429 Too Many Requests: You have hit your \
+                    ChatGPT usage limit (pro plan)."),
             "{failed:?}"
         );
         assert!(ui.retries.is_empty());
@@ -2067,7 +2067,7 @@ by {after} (ID: {after}) until a later change."
         assert_eq!(events.len(), 4, "{events:?}");
         assert!(
             events[1].starts_with("retry 1 in ")
-                && events[1].contains("s: cannot connect to 127.0.0.1:1 ")
+                && events[1].contains("s: openai-codex/gpt-6-luna: cannot connect to 127.0.0.1:1 ")
                 && events[1].ends_with(" (renewing the ChatGPT token; /login if it goes on)"),
             "{events:?}"
         );
@@ -2082,7 +2082,8 @@ by {after} (ID: {after}) until a later change."
         let failed = send_it(&AtomicBool::new(false), &mut events);
         assert!(
             matches!(&failed, Err(AgentError::Provider(message))
-                if message == "the ChatGPT login keeps no refresh token: /login again"),
+                if message == "openai-codex/gpt-6-luna: the ChatGPT login keeps no refresh token: \
+                    /login again"),
             "{:?}",
             failed.err()
         );
@@ -2259,7 +2260,7 @@ by {after} (ID: {after}) until a later change."
             .to_string();
         assert_eq!(
             error,
-            "provider: local: apiKey: its command `echo sk-secret; exit 4` exited with 4"
+            "provider: local/qwen3: apiKey: its command `echo sk-secret; exit 4` exited with 4"
         );
         assert!(ui.retries.is_empty());
     }
@@ -2324,7 +2325,7 @@ reached the output token limit (max_tokens); the tool call it was making did not
         let error = agent.turn("Say it", &mut ui, &cancel).unwrap_err();
         assert!(
             matches!(&error, AgentError::Refusal(message)
-                if message == "response incomplete: content_filter"),
+                if message == "test/m: response incomplete: content_filter"),
             "{error:?}"
         );
         assert_eq!(server.join().unwrap().len(), 1);

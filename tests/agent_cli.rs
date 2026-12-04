@@ -365,9 +365,12 @@ fn scramjet_1s_provider_option_and_others_are_taken_or_refused_saying_why() {
             .unwrap();
         String::from_utf8(output.stderr).unwrap()
     };
-    let reached = |port: u16, provider: &str| format!("127.0.0.1:{port} (provider {provider})");
+    let reached = |said: &str, port: u16, provider: &str| {
+        said.contains(&format!("provider: {provider}/"))
+            && said.contains(&format!("cannot connect to 127.0.0.1:{port}:"))
+    };
     let said = run(&["--model", "gpt-6-luna"]);
-    assert!(said.contains(&reached(9, "test")), "{said}");
+    assert!(reached(&said, 9, "test"), "{said}");
     for given in [
         &["--provider", "remote", "--model", "gpt-6-luna"][..],
         &["--provider", "REMOTE", "--model", "remote/fa"],
@@ -390,7 +393,7 @@ fn scramjet_1s_provider_option_and_others_are_taken_or_refused_saying_why() {
         ],
     ] {
         let said = run(given);
-        assert!(said.contains(&reached(7, "remote")), "{given:?}: {said}");
+        assert!(reached(&said, 7, "remote"), "{given:?}: {said}");
     }
     let said = run(&["--provider", "test"]);
     assert!(
@@ -936,7 +939,7 @@ fn https_providers_are_reached_over_tls_and_untrusted_certificates_refused_once(
     assert_eq!(
         stderr.lines().last().unwrap_or_default(),
         format!(
-            "scramjet: provider: TLS handshake with localhost:{port} (provider test) failed: \
+            "scramjet: provider: test/claude-test: TLS handshake with localhost:{port} failed: \
 invalid peer certificate: UnknownIssuer; HTTPS trusts the system's certificates, or those \
 SSL_CERT_FILE and SSL_CERT_DIR name"
         ),
@@ -1106,7 +1109,7 @@ continues it in a new session of this one"
     assert_eq!(listed(), 1);
 
     // The requests fail (nothing listens), after the prompt is saved in the session.
-    let refused = "scramjet: provider: cannot connect to 127.0.0.1:9";
+    let refused = "scramjet: provider: test/gpt-6-luna: cannot connect to 127.0.0.1:9";
     let said = run(&["--session", "16", "-p", "again"]);
     assert!(said.starts_with(refused), "{said}");
     let saved = std::fs::read_to_string(&ours).unwrap();
@@ -1234,7 +1237,7 @@ fn session_dir_saves_and_finds_sessions_there_whatever_their_project() {
             .collect()
     };
     let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
-    let refused = "scramjet: provider: cannot connect to 127.0.0.1:9";
+    let refused = "scramjet: provider: test/gpt-6-luna: cannot connect to 127.0.0.1:9";
     let projects = scratch.0.join("state/scramjet/sessions");
 
     // Relative to the current directory, as Scramjet's.

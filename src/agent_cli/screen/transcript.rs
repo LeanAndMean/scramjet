@@ -510,13 +510,13 @@ fn spined(lines: &mut [Line]) {
 }
 
 /// `events` as `Terminal` renders them at the look's width, with the lines each reply takes
-/// and its markdown.
+/// and its markdown, and each error shown other than it came.
 fn captured(
     events: &[Event],
     look: Look,
     hide_thinking: Arc<AtomicBool>,
     now: Instant,
-) -> (String, selection::Replies) {
+) -> (String, selection::Sources) {
     let mut ui = Terminal::capture_shown(look.width, hide_thinking, look.whole);
     ui.markdown_reads = look.markdown_reads;
     ui.design = look.design;
@@ -901,6 +901,35 @@ mod tests {
             let (from, whole) = transcript.reply(first + 2);
             assert_eq!((from, whole.len()), (first, 3));
             assert_eq!(transcript.reply(first - 1).1.len(), first);
+        }
+    }
+
+    #[test]
+    fn a_providers_error_shows_its_message_and_its_lines_keep_the_body_as_it_came() {
+        let hide = Arc::new(AtomicBool::new(false));
+        let error = "provider: anthropic/claude-haiku-5-5: HTTP 529 <unknown status code>: \
+            {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}";
+        let mut transcript = Transcript::default();
+        transcript.push(Event::UserPrompt("go".into()));
+        transcript.push(Event::Stopped(Some(error.into())));
+        transcript.push(Event::UserPrompt("next".into()));
+        let original = format!("Error: {error}");
+        let readable = "Error: provider: anthropic/claude-haiku-5-5: HTTP 529 <unknown status code>: \
+            Overloaded (overloaded_error)";
+        // Shown whole (Ctrl+O), the body is as it came.
+        for (whole, shown) in [(false, readable), (true, original.as_str())] {
+            transcript.render(look(40, whole), &hide);
+            let lines = transcript.window(0, 100);
+            let error_lines: Vec<&Line> = (lines.iter())
+                .filter(|line| line.band.is_none() && !line.shown.is_empty())
+                .collect();
+            assert!(error_lines.len() > 1, "{lines:?}");
+            let text = selection::text(&lines, 0, usize::MAX);
+            assert!(text.contains(&format!("go\n\n{shown}\n\nnext")), "{text}");
+            let kept = (error_lines.iter()).all(|line| line.original.as_deref() == Some(&original));
+            assert_eq!(kept, !whole, "{lines:?}");
+            let others = lines.iter().filter(|line| line.original.is_some()).count();
+            assert_eq!(others, if whole { 0 } else { error_lines.len() });
         }
     }
 

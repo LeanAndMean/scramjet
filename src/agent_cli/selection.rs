@@ -27,6 +27,9 @@ pub(super) struct Line {
     pub(super) band: Option<Band>,
     /// The markdown of the reply it shows, which its other lines share.
     pub(super) source: Option<Arc<str>>,
+    /// The error it shows other than it came, as it came, which its other lines share and a
+    /// copy of any of them holds.
+    pub(super) original: Option<Arc<str>>,
 }
 
 impl Line {
@@ -59,21 +62,33 @@ impl Line {
     }
 }
 
-/// The lines each reply of a rendering takes, and the reply's markdown.
-pub(super) type Replies = Vec<(Range<usize>, Arc<str>)>;
+/// The lines each reply of a rendering takes, with the reply's markdown, and those each error
+/// shown other than it came takes, with the error as it came.
+#[derive(Debug, Default)]
+pub(super) struct Sources {
+    pub(super) replies: Vec<(Range<usize>, Arc<str>)>,
+    pub(super) originals: Vec<(Range<usize>, Arc<str>)>,
+}
 
-/// Gives the lines of `lines` in each of `replies`' ranges that reply's markdown.
-pub(super) fn sourced(lines: &mut [Line], replies: &Replies) {
-    for (range, source) in replies {
-        let end = range.end.min(lines.len());
-        for line in lines
-            .get_mut(range.start.min(end)..end)
-            .into_iter()
-            .flatten()
-        {
-            line.source = Some(source.clone());
+/// Gives the lines of `lines` in each of the ranges of `sources` what a copy of them takes.
+pub(super) fn sourced(lines: &mut [Line], sources: &Sources) {
+    let mut give = |ranges: &[(Range<usize>, Arc<str>)], original: bool| {
+        for (range, source) in ranges {
+            let end = range.end.min(lines.len());
+            for line in lines
+                .get_mut(range.start.min(end)..end)
+                .into_iter()
+                .flatten()
+            {
+                match original {
+                    true => line.original = Some(source.clone()),
+                    false => line.source = Some(source.clone()),
+                }
+            }
         }
-    }
+    };
+    give(&sources.replies, false);
+    give(&sources.originals, true);
 }
 
 /// The lines of rendered text, each ending its styles and starting with those still on from the
@@ -183,6 +198,7 @@ fn split_open<'a>(rows: impl Iterator<Item = &'a str>) -> (Vec<Line>, String) {
             rule,
             band,
             source: None,
+            original: None,
         });
     }
     (lines, active)

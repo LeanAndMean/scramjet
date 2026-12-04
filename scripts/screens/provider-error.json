@@ -1,0 +1,92 @@
+{
+  "size": "100x40",
+  "config": {
+    "agents/scout.md": "---\nname: scout\ndescription: Looks around\ntools: read, ls\n---\n\nLook and report.\n"
+  },
+  "prompt": "Ask the scout",
+  "replies": [
+    [
+      {
+        "call": "subagent",
+        "arguments": {
+          "agent": "scout",
+          "task": "Read the README"
+        }
+      }
+    ],
+    {
+      "status": 400,
+      "body": {
+        "error": {
+          "message": "Unsupported parameter: 'temperature' is not supported with this model.",
+          "type": "invalid_request_error",
+          "param": "temperature",
+          "code": "unsupported_parameter"
+        }
+      }
+    },
+    [
+      {
+        "text": "The scout failed."
+      }
+    ],
+    {
+      "status": 400,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "invalid_request_error",
+          "message": "prompt is too long: 210000 tokens > 200000 maximum"
+        },
+        "request_id": "req_011CV1"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "until": "The scout failed."
+    },
+    {
+      "type": "Again.\r"
+    },
+    {
+      "until": "prompt is too long"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "shot": "provider-error"
+    },
+    {
+      "type": "\u000f"
+    },
+    {
+      "until": "request_id"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "shot": "provider-error-whole"
+    },
+    {
+      "type": "\u000f"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "\u001b[<0;5;28M\u001b[<32;30;29M\u001b[<0;30;29m"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "type": "\u001b[<2;30;29M\u001b[<2;30;29m"
+    },
+    {
+      "copied": "provider-error"
+    }
+  ]
+}

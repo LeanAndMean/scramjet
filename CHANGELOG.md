@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.482.0 — Errors that say where they came from
+
+### Changed
+
+- A provider's error names the provider and model that answered, as `--model` names them (`Error: provider: anthropic/claude-sonnet-5: HTTP 529 …`), on the error line, in a retry's notice and in a failed subagent's card; a connection's error no longer adds `(provider NAME)` after the host.
+- Where the body is a provider's usual JSON error (Anthropic's, OpenAI's, Google's), its message shows with its type and code after it (`prompt is too long: … (invalid_request_error)`), and any other field it held stays as JSON (`{"request_id":"req_…"}`); a body of any other shape shows as it came. Ctrl+O shows the body as it came, and copying the error on the full screen copies it so.
+
 ## 2.481.0 — Subagent cards
 
 ### Changed

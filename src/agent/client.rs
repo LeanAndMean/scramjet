@@ -351,7 +351,8 @@ async fn exchange(
         shown(update)
     };
     let authority = &route.authority;
-    let (mut sender, driver) = connect(route).await?;
+    // The request's failure names its provider and model (`request::send`).
+    let (mut sender, driver) = connect_for(route, "").await?;
     let mut request = match protocol {
         Protocol::Responses => Request::builder().uri(format!("{}/responses", route.path)),
         Protocol::Codex => Request::builder().uri(super::codex::path(&route.path)),
@@ -374,8 +375,7 @@ async fn exchange(
         .header("Content-Length", body.len())
         .body(Full::new(Bytes::from(body)))
         .map_err(|e| Failure::new(e.to_string(), false))?;
-    let to = format!("{authority} (provider {})", route.provider);
-    let response = match answer(&mut sender, request, &to, INACTIVITY).await {
+    let response = match answer(&mut sender, request, authority, INACTIVITY).await {
         Ok(response) => response,
         Err(failure) => {
             driver.abort();
