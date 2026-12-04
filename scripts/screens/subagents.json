@@ -1,0 +1,31 @@
+{
+  "size": "100x60",
+  "config": {
+    "agents/scout.md": "---\nname: scout\ndescription: Looks around\ntools: read, ls, grep, bash\nmodel: gpt-6-luna\nthinking: medium\n---\n\nLook and report.\n"
+  },
+  "files": {
+    "README.md": "Project\n",
+    "src/main.rs": "fn main() {}\n"
+  },
+  "prompt": "Look at the project",
+  "replies": [
+    [{"call": "subagent", "arguments": {"agent": "scout", "task": "Find the entry point and say what it does"}}],
+    [{"call": "ls", "arguments": {"path": "."}}],
+    [{"call": "read", "arguments": {"path": "src/main.rs"}}],
+    [{"call": "bash", "arguments": {"command": "wc -l src/main.rs"}}],
+    [{"text": "The entry point is `src/main.rs`; its `main` does **nothing** yet.\nIt has one line."}],
+    [{"call": "subagent", "arguments": {"chain": [{"agent": "scout", "task": "List the files"}, {"agent": "scout", "task": "Summarize {previous}"}]}}],
+    [{"text": "README.md and src/main.rs."}],
+    [{"text": "Two files: a README and an empty main."}],
+    [{"text": "The project is a stub."}]
+  ],
+  "steps": [
+    {"until": "is a stub"},
+    {"sleep": 0.3},
+    {"shot": "cut"},
+    {"type": "\u000f"},
+    {"sleep": 0.3},
+    {"shot": "expanded"},
+    {"type": "\u0004"}
+  ]
+}

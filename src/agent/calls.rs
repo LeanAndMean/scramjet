@@ -1150,13 +1150,14 @@ here (sandbox.subagents.mode)\n\nkept.txt says original";
             (started.state.clone(), started.items.len()),
             (ChildState::Running, 0)
         );
-        let call = |name: &str, summary: &str| ChildItem::Call {
+        let call = |name: &str, summary: &str, failed| ChildItem::Call {
             name: name.into(),
             summary: summary.into(),
+            failed: Some(failed),
         };
         let items = vec![
-            call("bash", "cat kept.txt; echo changed > kept.txt"),
-            call("write", "kept.txt"),
+            call("bash", "cat kept.txt; echo changed > kept.txt", true),
+            call("write", "kept.txt", true),
             ChildItem::Text("kept.txt says original".into()),
         ];
         let ToolDetail::Subagents(ended) = &ui.details[0] else {
@@ -1199,7 +1200,8 @@ here (sandbox.subagents.mode)\n\nkept.txt says original";
             ["write: left out, as subagents run read-only here (sandbox.subagents.mode)"]
         );
         assert_eq!(ui.children.last(), Some(ended));
-        assert_eq!(ui.children.len(), 1 + 3 + 3 + 1);
+        // As it started, after each response, call, call's outcome and text, and as it ended.
+        assert_eq!(ui.children.len(), 1 + 3 + 2 + 2 + 1 + 1);
         // Stored with the result, so that a resumed conversation shows them.
         let mut resumed = Recorder::default();
         show_items(agent.conversation(), None, &mut resumed);

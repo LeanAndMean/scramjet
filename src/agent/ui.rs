@@ -452,6 +452,9 @@ pub struct ChildRun {
     /// removed with what git ignores; a chain's, which its steps share, on its last step run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// How long it ran, once it ended; `None` while it runs or when it never started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -475,6 +478,10 @@ pub enum ChildItem {
     Call {
         name: String,
         summary: String,
+        /// Whether it failed, once it ran; `None` while it runs, or in sessions saved before
+        /// outcomes were.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<bool>,
     },
 }
 

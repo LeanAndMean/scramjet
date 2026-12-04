@@ -476,7 +476,7 @@ fn child_html(run: &ChildRun) -> String {
     }
     for item in &run.items {
         body += &match item {
-            ChildItem::Call { name, summary } => {
+            ChildItem::Call { name, summary, .. } => {
                 format!(
                     "<div class=\"lines\">→ {}</div>",
                     text(&call(name, summary))
@@ -896,7 +896,7 @@ mod tests {
             at("<div class=\"result\"><div class=\"text\">Answer: Yes</div>"),
             at("<b>subagent</b>"),
             at(
-                "<summary>✓ <b>scout</b> (user) gpt-6-luna [Effort:low] · 2 turns ↑1.5k ↓40</summary>",
+                "<summary>✓ <b>scout</b> (user) gpt-6-luna [Effort:low] · 2 turns · 1.5k in · 40 out</summary>",
             ),
             at("<div class=\"text\">Find &lt;it&gt;</div>"),
             at("<div class=\"lines\">→ $ rg it</div>"),

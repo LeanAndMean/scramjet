@@ -1055,6 +1055,7 @@ impl<'a> Job<'a> {
             responses: Vec::new(),
             warnings: self.warnings.clone(),
             worktree: None,
+            seconds: None,
         }
     }
 }
@@ -1422,7 +1423,10 @@ is added or changed.",
 
 /// What a running child reports.
 enum Event {
+    Started,
     Item(ChildItem),
+    /// Whether its latest call failed.
+    Ran(bool),
     /// Its usage so far, after each response.
     Usage(ChildUsage),
     /// For the user: what its instructions loaded, or a problem with them.
@@ -1447,6 +1451,7 @@ fn run_jobs(
     let mut runs: Vec<Option<Run>> = jobs.iter().map(|_| None).collect();
     let next = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel::<(usize, Event)>();
+    let mut started: Vec<Option<std::time::Instant>> = jobs.iter().map(|_| None).collect();
     std::thread::scope(|scope| {
         for _ in 0..jobs.len().min(MAX_CONCURRENCY) {
             let (sender, next) = (sender.clone(), &next);
@@ -1457,6 +1462,7 @@ fn run_jobs(
                         break;
                     }
                     let job = &jobs[index];
+                    let _ = sender.send((index, Event::Started));
                     let mut run = match (&job.failure, job.agent) {
                         (Some(failure), _) => Run::failed(job.name, Some("error"), failure.clone()),
                         (None, Some(agent)) => {
@@ -1480,7 +1486,20 @@ fn run_jobs(
         for (index, event) in receiver {
             let child = &mut shown.runs[first + index];
             match event {
+                Event::Started => {
+                    started[index] = Some(std::time::Instant::now());
+                    continue;
+                }
                 Event::Item(item) => child.items.push(item),
+                Event::Ran(failed) => {
+                    let last = child.items.iter_mut().rev().find_map(|item| match item {
+                        ChildItem::Call { failed, .. } => Some(failed),
+                        ChildItem::Text(_) => None,
+                    });
+                    if let Some(last) = last {
+                        *last = Some(failed);
+                    }
+                }
                 Event::Usage(usage) => child.usage = usage,
                 Event::Notice(text) => ui.notice(&text),
                 Event::Done(run) => {
@@ -1488,6 +1507,7 @@ fn run_jobs(
                     child.usage = run.shown_usage();
                     child.responses = run.responses.clone();
                     child.worktree = run.kept.clone();
+                    child.seconds = started[index].map(|at| at.elapsed().as_secs_f64());
                     runs[index] = Some(run);
                 }
             }
@@ -1781,6 +1801,7 @@ uncommitted.",
                     report(Event::Item(ChildItem::Call {
                         name: call.name.to_owned(),
                         summary: call.summary(),
+                        failed: None,
                     }));
                     let ran = match (tools.contains(&call.name), writer) {
                         (false, _) => Ok(Output::failure(tools::not_found(call.name, tools))),
@@ -1809,6 +1830,7 @@ uncommitted.",
                         }
                         output
                     });
+                    report(Event::Ran(!matches!(&ran, Ok(output) if !output.failed)));
                     ran.map(|output| output.sent())
                         .unwrap_or_else(|error| json!(format!("Error: {error}")))
                 }

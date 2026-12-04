@@ -1,0 +1,97 @@
+{
+ "size": "100x50",
+ "config": {
+  "agents/scout.md": "---\nname: scout\ndescription: Looks around\ntools: read, ls, grep, bash\n---\n\nLook and report.\n"
+ },
+ "files": {
+  "README.md": "Project\n"
+ },
+ "prompt": "Look in parallel",
+ "replies": [
+  [
+   {
+    "call": "subagent",
+    "arguments": {
+     "tasks": [
+      {
+       "agent": "scout",
+       "task": "Read the README and say what the project is about, at length"
+      },
+      {
+       "agent": "nope",
+       "task": "Do nothing"
+      }
+     ]
+    }
+   }
+  ],
+  [
+   {
+    "call": "read",
+    "arguments": {
+     "path": "README.md"
+    }
+   }
+  ],
+  [
+   {
+    "text": "The README says only Project, so there is little to say about it at all.",
+    "pace": 0.6
+   }
+  ],
+  [
+   {
+    "call": "subagent",
+    "arguments": {
+     "agent": "scout",
+     "task": "Look once more"
+    }
+   }
+  ],
+  [
+   {
+    "call": "ls",
+    "arguments": {
+     "path": "."
+    }
+   }
+  ],
+  {
+   "status": 400,
+   "body": {
+    "error": {
+     "message": "Bad request: too long",
+     "type": "invalid_request_error"
+    }
+   }
+  },
+  [
+   {
+    "text": "Done."
+   }
+  ]
+ ],
+ "steps": [
+  {
+   "until": "at length"
+  },
+  {
+   "sleep": 1.5
+  },
+  {
+   "shot": "running"
+  },
+  {
+   "until": "Done."
+  },
+  {
+   "sleep": 0.3
+  },
+  {
+   "shot": "ended"
+  },
+  {
+   "type": "\u0004"
+  }
+ ]
+}

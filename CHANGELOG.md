@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.481.0 — Subagent cards
+
+### Changed
+
+- A subagent call's card names the agent once, as its title, with its model, effort and running time at the right, muted; the task follows once, then the child's latest calls drawn as calls are (how each went, its tool and what it acted on), its reply rendered as a reply, and its usage in words (`3 turns · 4.4k in · 1.2k out · 16k cached`, and the cost where it is known). Ctrl+O shows every call, the texts between them and the whole reply.
+- Parallel tasks are a row each while they run (how each goes, its agent, its task and its time or state), each shown whole once all have ended; a chain's steps are numbered, its heading saying which step runs of how many. A failed child says why in the error color under its task, with what it did before under "Before it failed:".
+
 ## 2.480.0 — The working animation
 
 ### Added

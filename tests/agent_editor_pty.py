@@ -5623,9 +5623,10 @@ def fullscreen_subagent(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'go\r')
-    # The child's row while it runs: how it goes, its model, and what it did so far.
-    rows = on_screen('\u2192 ls .')
-    assert '\u23f3 scout (user) gpt-6-luna' in '\n'.join(rows), rows
+    # While it runs: the agent with its model and effort, its task, and its calls so far.
+    rows = on_screen('\u2713 ls .')
+    text = '\n'.join(rows)
+    assert re.search(r' scout +gpt-6-luna \u00b7 medium', text) and 'Look around the project.' in text, text
     # The footer counts what the child spent so far after the parent's reply.
     footer_spent(read, output, '$0.045')
     subagent_gate.set()
@@ -5633,17 +5634,17 @@ def fullscreen_subagent(read, until, send, output):
     # Once the call's result is in, the session's cost counts the child's once.
     footer_spent(read, output, '$0.100')
     text = '\n'.join(rows)
-    assert ' subagent  scout' in text and '[user]' not in text, text
-    for expected in ['\u2713 scout (user) gpt-6-luna', ' \u2192 ls .\n Found a.txt.',
-                     ' Line 3\n \u2026 (2 more lines, Ctrl+O to expand)\n 2 turns']:
+    assert re.search(r' scout +gpt-6-luna \u00b7 medium', text) and '(user)' not in text, text
+    assert text.count('Look around the project.') == 1 and 'subagent' not in text, text
+    for expected in ['\u2713 ls .\n\n Found a.txt.',
+                     ' Line 6\n \u2026 (2 more lines, Ctrl+O to expand)\n 2 turns \u00b7 ']:
         assert expected in text, (expected, text)
-    assert 'Line 4' not in text, text
-    # Ctrl+O shows it whole, its task and result; again, cut.
+    assert 'Line 7' not in text, text
+    # Ctrl+O shows its reply whole; again, cut.
     send(b'\x0f')
-    rows = on_screen('Line 5')
-    assert '\u2500\u2500\u2500 Task \u2500\u2500\u2500\n Look around the project.' in '\n'.join(rows), rows
+    on_screen('Line 8')
     send(b'\x0f')
-    on_screen('Line 5', gone=True)
+    on_screen('Line 8', gone=True)
     send(b'\x04')
 
 
@@ -5651,9 +5652,9 @@ def fullscreen_subagent_resumed(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     rows = on_screen('Scouted.')
     footer_spent(read, output, '$0.100')
-    assert ' Line 3\n \u2026 (2 more lines, Ctrl+O to expand)' in '\n'.join(rows), rows
+    assert ' Line 6\n \u2026 (2 more lines, Ctrl+O to expand)' in '\n'.join(rows), rows
     send(b'\x0f')
-    on_screen('Line 5')
+    on_screen('Line 8')
     send(b'\x04')
 
 
@@ -5875,7 +5876,7 @@ def priced(input_tokens, output_tokens):
 run(['--model', 'gpt-6-luna'], fullscreen_subagent, serve_items([
     [tool_call('call_1', 'subagent', {'agent': 'scout', 'task': 'Look around the project.'})],
     [tool_call('call_2', 'ls', {'path': '.'})],
-    [message('Found a.txt.\nLine 2\nLine 3\nLine 4\nLine 5')],
+    [message('Found a.txt.\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8')],
     [message('Scouted.')],
 ], gate=subagent_gate, gated=2, models=luna,
     usages=[priced(10_000, 1_000), priced(20_000, 2_000), priced(30_000, 2_000), priced(10_000, 1_000)]))

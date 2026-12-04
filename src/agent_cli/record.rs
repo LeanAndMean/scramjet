@@ -201,6 +201,35 @@ fn scan(
     }
 }
 
+/// The children of each `subagent` call among `events` as they are shown last, in the order of
+/// `outcomes`, `None` for other calls: its heading names them before they show.
+pub(super) fn delegated(events: &[Event]) -> Vec<Option<Children>> {
+    let mut found = Vec::new();
+    delegations(events, &mut found);
+    found
+}
+
+fn delegations(events: &[Event], found: &mut Vec<Option<Children>>) {
+    for (index, event) in events.iter().enumerate() {
+        match event {
+            Event::ToolCall(..) => {
+                let rest = &events[index + 1..];
+                let end = (rest.iter())
+                    .position(|event| matches!(event, Event::ToolCall(..)))
+                    .unwrap_or(rest.len());
+                let shown = rest[..end].iter().rev().find_map(|event| match event {
+                    Event::ToolResult(_, _, Some(ToolDetail::Subagents(children)), ..)
+                    | Event::Subagents(children) => Some(children.clone()),
+                    _ => None,
+                });
+                found.push(shown);
+            }
+            Event::Calls(calls) => calls.iter().for_each(|call| delegations(call, found)),
+            _ => {}
+        }
+    }
+}
+
 /// Whether the events of a call include its result.
 pub(super) fn ended(events: &[Event]) -> bool {
     events

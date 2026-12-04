@@ -305,6 +305,9 @@ pub(super) struct Terminal {
     /// How each call still to be shown went, in turn, and how long it ran (`record::outcomes`),
     /// for a look whose headings say it.
     pub(super) outcomes: VecDeque<(Outcome, Option<Duration>)>,
+    /// The children each `subagent` call still to be shown names in its heading
+    /// (`record::delegated`), in turn with `outcomes`.
+    pub(super) delegated: VecDeque<Option<Children>>,
     /// How the call shown last went, and how long it ran where its heading says it.
     outcome: Outcome,
     took: Option<String>,
@@ -813,6 +816,7 @@ impl Terminal {
             design: Design::Classic,
             banner: Banner::Plain,
             outcomes: VecDeque::new(),
+            delegated: VecDeque::new(),
             outcome: Outcome::Running,
             took: None,
             asked: false,
@@ -1197,8 +1201,20 @@ impl AgentUi for Terminal {
             }
             None => (name, summary.to_owned(), String::new()),
         };
+        // A subagent call's heading names the agent, its model and effort, once they are known.
+        let delegated = self.delegated.pop_front().flatten();
+        let delegated = (delegated
+            .filter(|_| tool == scramjet::agent::SUBAGENT && compact.is_none()))
+        .map(|children| children::heading(&children, &summary));
+        let (name, summary, right) = match &delegated {
+            Some((title, right)) => (title.as_str(), String::new(), right.clone()),
+            None => (name, summary, String::new()),
+        };
         let command = scramjet::agent::is_shell(tool);
-        let shown = |hint: &str| call_line(name, &summary, hint, command, width, self.marked);
+        let shown = |hint: &str| match delegated.is_some() && !right.is_empty() {
+            true => call_line(name, &right, hint, false, width, self.marked),
+            false => call_line(name, &summary, hint, command, width, self.marked),
+        };
         let summary = summary.clone() + &hint;
         let known = self.outcomes.pop_front();
         let (outcome, took) = known.unwrap_or((Outcome::Running, None));
@@ -1224,16 +1240,27 @@ impl AgentUi for Terminal {
                 )
             }
             design => {
-                let took = (took.filter(|took| {
-                    scramjet::agent::is_shell(tool) && *took >= Duration::from_secs(1)
-                }))
-                .map(|took| match outcome {
-                    // Whole seconds while it runs, so that its heading changes once a second.
-                    Outcome::Running => format!("{}s", took.as_secs()),
-                    _ => format!("{:.1}s", took.as_secs_f64()),
-                });
+                let timed = scramjet::agent::is_shell(tool) || tool == scramjet::agent::SUBAGENT;
+                let took =
+                    (took.filter(|took| timed && *took >= Duration::from_secs(1))).map(|took| {
+                        match outcome {
+                            // Whole seconds while it runs, so that its heading changes once a second.
+                            Outcome::Running => format!("{}s", took.as_secs()),
+                            _ => format!("{:.1}s", took.as_secs_f64()),
+                        }
+                    });
                 self.took = took.clone();
-                design.heading(name, &summary, outcome, took.as_deref(), width, self.marked)
+                let right = [Some(right), took].into_iter().flatten();
+                let right: Vec<String> = right.filter(|part| !part.is_empty()).collect();
+                let right = (!right.is_empty()).then(|| right.join(" · "));
+                design.heading(
+                    name,
+                    &summary,
+                    outcome,
+                    right.as_deref(),
+                    width,
+                    self.marked,
+                )
             }
         };
         let pad = self.pad(outcome);
@@ -1809,11 +1836,14 @@ impl Terminal {
         if self.full {
             let outcomes = record::outcomes(&earlier.events, Instant::now()).into();
             let outcomes = std::mem::replace(&mut self.outcomes, outcomes);
+            let delegated = record::delegated(&earlier.events).into();
+            let delegated = std::mem::replace(&mut self.delegated, delegated);
             for event in &earlier.events {
                 record::replay(event, self);
             }
             self.clear();
             self.outcomes = outcomes;
+            self.delegated = delegated;
         }
     }
     /// How the look frames a message labeled `label`; none without color.

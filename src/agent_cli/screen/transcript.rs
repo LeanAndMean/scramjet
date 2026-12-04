@@ -522,6 +522,7 @@ fn captured(
     ui.design = look.design;
     ui.banner = look.banner;
     ui.outcomes = record::outcomes(events, now).into();
+    ui.delegated = record::delegated(events).into();
     for (index, event) in events.iter().enumerate() {
         record::replay(event, &mut ui);
         // Calls still running end their block before what was said under them.
@@ -1490,6 +1491,88 @@ mod tests {
                 ),
                 "{design:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_subagent_call_s_heading_names_the_agent_its_model_effort_and_time() {
+        use scramjet::agent::{ChildRun, ChildState, ChildUsage, Children, Delegation, ToolDetail};
+        let started = Instant::now();
+        let children = |state| Children {
+            mode: Delegation::Single,
+            runs: vec![ChildRun {
+                agent: "scout".into(),
+                source: "user".into(),
+                model: "gpt-6-luna".into(),
+                effort: Some("low".into()),
+                task: "Look around".into(),
+                state,
+                items: Vec::new(),
+                usage: ChildUsage::default(),
+                responses: Vec::new(),
+                warnings: Vec::new(),
+                worktree: None,
+                seconds: None,
+            }],
+        };
+        let call = Event::ToolCall("subagent".into(), "scout\nLook around".into(), None);
+        let running = [
+            call,
+            Event::ToolRunning(started),
+            Event::Subagents(children(ChildState::Running)),
+        ];
+        let at = started + Duration::from_secs(3);
+        let done = Event::ToolResult(
+            "subagent".into(),
+            "Found.".into(),
+            Some(ToolDetail::Subagents(children(ChildState::Done))),
+            false,
+            at,
+        );
+        let ended = vec![
+            Event::ToolCall("bash".into(), "ls".into(), None),
+            Event::ToolCall("subagent".into(), "scout\nLook around".into(), None),
+            Event::ToolRunning(started),
+            done,
+        ];
+        assert_eq!(
+            record::delegated(&ended)
+                .iter()
+                .map(|found| found
+                    .as_ref()
+                    .map(|children| children.runs[0].state.clone()))
+                .collect::<Vec<_>>(),
+            [None, Some(ChildState::Done)]
+        );
+        let look = Look {
+            design: Design::Tinted,
+            ..look(60, false)
+        };
+        let hide = Arc::new(AtomicBool::new(false));
+        let rows = |events: &[Event]| -> Vec<String> {
+            let lines = render(events, look, hide.clone(), at);
+            lines
+                .iter()
+                .map(|line| plain(&line.shown).trim_end().to_owned())
+                .collect()
+        };
+        let (running, ended) = (rows(&running), rows(&ended[1..]));
+        for (rows, took) in [(running, "3s"), (ended, "3.0s")] {
+            assert!(
+                rows[0].contains("○ scout ") || rows[0].contains("✓ scout "),
+                "{rows:?}"
+            );
+            assert!(
+                rows[0].contains(&format!("gpt-6-luna · low · {took}")),
+                "{rows:?}"
+            );
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| row.contains("Look around"))
+                    .count(),
+                1
+            );
+            assert!(!rows.iter().any(|row| row.contains("subagent")), "{rows:?}");
         }
     }
 

@@ -919,7 +919,7 @@ pub(super) enum Outcome {
 }
 
 impl Outcome {
-    fn glyph(self) -> char {
+    pub(super) fn glyph(self) -> char {
         match self {
             Self::Running => '○',
             Self::Done => '✓',

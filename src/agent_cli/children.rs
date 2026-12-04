@@ -1,22 +1,22 @@
-//! Shows the children of a `subagent` call as Scramjet's tool renders them: a row per child with
-//! how it is going, its model and effort, then its latest tool calls and texts and its usage;
-//! whole, with its task and its result as markdown, once Ctrl+O expands results.
+//! Shows the children of a `subagent` call under its heading, which names the agent with its
+//! model and effort (`heading`): the task, the child's latest calls drawn as the look draws
+//! calls, then its reply and its usage; everything once Ctrl+O expands results. Parallel tasks
+//! are a row each while they run; a chain's steps are numbered.
 
-use super::design::Design;
+use super::design::{Design, Outcome};
 use super::markdown::Markdown;
 use super::style::{
     self, MUTED, SUBAGENT_DONE, SUBAGENT_FAILED, SUBAGENT_NAME, SUBAGENT_RUNNING, Style,
-    TOOL_FAILED, TOOL_OUTPUT, WARNING,
+    TOOL_FAILED, TOOL_NAME, TOOL_OUTPUT, WARNING,
 };
-use super::text::{Wrap, clip, printable, visible};
+use super::text::{Wrap, clip, columns, printable, visible};
 use scramjet::agent::{ChildItem, ChildRun, ChildState, ChildUsage, Children, Delegation};
 
-/// Items shown of a child while results are cut: Scramjet's `COLLAPSED_ITEM_COUNT` for one
-/// child, 5 for each of several.
-const ITEMS: usize = 10;
-const EACH_ITEMS: usize = 5;
-/// Lines shown of each text while results are cut.
-const TEXT_LINES: usize = 3;
+/// Calls shown of a child while results are cut.
+const CALLS: usize = 5;
+/// Rows shown of a task, and of a reply, while results are cut.
+const TASK_LINES: usize = 3;
+const REPLY_LINES: usize = 6;
 
 /// How the rows are laid out: `width` columns, styled with `color`, wrapped lines marked for the
 /// full screen's copy with `marked`, everything shown with `full`, and `hint` ending the notes
@@ -31,6 +31,68 @@ pub(super) struct Look {
     pub(super) design: Design,
 }
 
+/// The title of a `subagent` call's heading and what its right shows, muted, before the time:
+/// one agent's name with its model and effort, else `parallel` or `chain` and how far they
+/// got. `summary` is the call's (`subagent::summary`), whose first line counts a chain's steps.
+pub(super) fn heading(children: &Children, summary: &str) -> (String, String) {
+    let runs = &children.runs;
+    let ended = runs.iter().filter(|run| run.state != ChildState::Running);
+    let ended = ended.count();
+    match (children.mode, &runs[..]) {
+        (Delegation::Single, [run]) => (visible(&run.agent), model(run)),
+        (Delegation::Chain, _) => {
+            let first = summary.lines().next().unwrap_or_default();
+            let total = (first
+                .strip_prefix("chain (")
+                .and_then(|rest| rest.split(' ').next()))
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(runs.len())
+            .max(runs.len());
+            let failed = runs
+                .iter()
+                .any(|run| matches!(run.state, ChildState::Failed { .. }));
+            let status = match (failed, ended == runs.len()) {
+                (true, _) => format!("stopped at step {} of {total}", runs.len()),
+                (false, true) if runs.len() == total => format!("{total} steps"),
+                (false, _) => format!("step {} of {total}", runs.len().max(1)),
+            };
+            ("chain".to_owned(), status)
+        }
+        (_, runs) => {
+            let status = match ended == runs.len() {
+                true => format!("{} tasks", runs.len()),
+                false => format!("{ended} of {} done", runs.len()),
+            };
+            ("parallel".to_owned(), status)
+        }
+    }
+}
+
+/// A child's model and effort, as its heading shows them.
+fn model(run: &ChildRun) -> String {
+    let parts = [
+        Some(visible(&run.model)),
+        run.effort.as_deref().map(visible),
+    ];
+    let parts: Vec<String> = parts
+        .into_iter()
+        .flatten()
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.join(" · ")
+}
+
+/// How long `seconds` is, as a call's heading says it.
+fn took(seconds: f64) -> String {
+    match seconds {
+        ..60.0 => format!("{seconds:.1}s"),
+        _ => {
+            let whole = seconds.round() as u64;
+            format!("{}m {}s", whole / 60, whole % 60)
+        }
+    }
+}
+
 /// The rows showing `children`, running or ended.
 pub(super) fn rows(children: &Children, look: &Look) -> Vec<String> {
     let mut rows = Rows {
@@ -39,7 +101,7 @@ pub(super) fn rows(children: &Children, look: &Look) -> Vec<String> {
     };
     match (children.mode, &children.runs[..]) {
         (_, []) => {}
-        (Delegation::Single, [run]) => rows.single(run),
+        (Delegation::Single, [run]) => rows.body(run),
         (mode, runs) => rows.several(mode, runs),
     }
     rows.rows
@@ -50,7 +112,7 @@ pub(super) fn rows(children: &Children, look: &Look) -> Vec<String> {
 pub(super) fn activity(children: &Children, width: usize) -> Vec<String> {
     let lines = children.runs.iter().map(|run| {
         let last = match run.items.last() {
-            Some(ChildItem::Call { name, summary }) => format!("→ {}", call(name, summary)),
+            Some(ChildItem::Call { name, summary, .. }) => format!("→ {}", call(name, summary)),
             Some(ChildItem::Text(text)) => text.lines().next().unwrap_or_default().to_owned(),
             None => String::new(),
         };
@@ -73,27 +135,36 @@ impl Rows<'_> {
         }
     }
 
-    /// `text`, already styled, wrapped to the width.
-    fn wrapped(&mut self, text: &str) {
-        let wrap = Wrap::new(self.look.width).marking(self.look.marked);
-        self.wrapped_with(wrap, text);
-    }
-
-    fn wrapped_with(&mut self, mut wrap: Wrap, text: &str) {
-        let text = wrap.push(text) + &wrap.finish();
-        self.rows.extend(text.split('\n').map(str::to_owned));
-    }
-
-    /// Each line of `text`, wrapped, each row in `style`.
-    fn text(&mut self, style: Style, text: &str) {
-        for line in visible(text.trim_end()).lines() {
+    /// Each line of `text`, wrapped, each row in `style` (none when `None`); while results are
+    /// cut, at most `limit` rows, then a note of how many more lines there are.
+    fn text(&mut self, style: Option<Style>, text: &str, limit: Option<usize>) {
+        let lines: Vec<String> = visible(text.trim_end())
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let mut shown = 0;
+        for (index, line) in lines.iter().enumerate() {
             let mut wrap = Wrap::new(self.look.width).marking(self.look.marked);
             let rows = wrap.push(line) + &wrap.finish();
             for row in rows.split('\n') {
-                let row = self.paint(style, row);
+                if limit.is_some_and(|limit| shown == limit) && !self.look.full {
+                    return self.more(lines.len() - index);
+                }
+                let row = match style {
+                    Some(style) => self.paint(style, row),
+                    None => row.to_owned(),
+                };
                 self.rows.push(row);
+                shown += 1;
             }
         }
+    }
+
+    /// The note that `count` more lines are left out.
+    fn more(&mut self, count: usize) {
+        let lines = if count == 1 { "line" } else { "lines" };
+        let note = format!("… ({count} more {lines}{})", self.look.hint);
+        self.clipped(MUTED, &note);
     }
 
     /// One row, cut to the width.
@@ -102,216 +173,206 @@ impl Rows<'_> {
         self.rows.push(row);
     }
 
+    /// A blank row, unless the rows are empty or end with one.
     fn blank(&mut self) {
-        self.rows.push(String::new());
+        if self.rows.last().is_some_and(|row| !row.is_empty()) {
+            self.rows.push(String::new());
+        }
     }
 
-    /// The agent's name, after `before`, and its icon, model and effort.
-    fn header(&mut self, before: &str, run: &ChildRun, single: bool) {
-        let (glyph, glyph_style) = icon(&run.state);
-        let glyph = self.paint(glyph_style, glyph);
-        let mut text = match single {
-            true => format!(
-                "{glyph} {}{}",
-                self.paint(SUBAGENT_NAME, &visible(&run.agent)),
-                self.paint(MUTED, &format!(" ({})", run.source))
-            ),
-            false => format!(
-                "{}{} {glyph}",
-                self.paint(MUTED, before),
-                self.paint(SUBAGENT_NAME, &visible(&run.agent))
-            ),
+    /// A child's call as the look draws one: how it went, its name and what it acts on, indented.
+    fn call(&mut self, run: &ChildRun, name: &str, summary: &str, failed: Option<bool>) {
+        let (glyph, glyph_style) = match failed {
+            Some(false) => (Outcome::Done.glyph(), Outcome::Done.style()),
+            Some(true) => (Outcome::Failed.glyph(), Outcome::Failed.style()),
+            None if run.state == ChildState::Running => {
+                (Outcome::Running.glyph(), Outcome::Running.style())
+            }
+            // Saved before calls' outcomes were.
+            None => ('·', MUTED),
         };
-        if !run.model.is_empty() {
-            text += &format!(" {}", self.paint(MUTED, &visible(&run.model)));
-        }
-        if let Some(effort) = &run.effort {
-            text += &format!(" {}", self.paint(MUTED, &format!("[Effort:{effort}]")));
-        }
-        if let (
-            true,
-            ChildState::Failed {
-                reason: Some(reason),
-                ..
-            },
-        ) = (single, &run.state)
-        {
-            text += &format!(" {}", self.paint(SUBAGENT_FAILED, &format!("[{reason}]")));
-        }
-        self.wrapped(&text);
+        let first = printable(summary.lines().next().unwrap_or_default());
+        let row = format!(
+            "  {} {} {first}",
+            self.paint(glyph_style, &glyph.to_string()),
+            self.paint(TOOL_NAME, &printable(name)),
+        );
+        self.rows.push(clip(row.trim_end(), self.look.width));
     }
 
-    fn warnings(&mut self, run: &ChildRun) {
-        if run.warnings.is_empty() {
-            return;
-        }
-        let mut text = "Agent invocation warnings:".to_owned();
-        for warning in &run.warnings {
-            text += &format!("\n- {warning}");
-        }
-        self.text(WARNING, &text);
-    }
-
-    /// What became of its worktree, which the user may have to merge or remove.
-    fn worktree(&mut self, run: &ChildRun) {
-        if let Some(note) = &run.worktree {
-            self.text(WARNING, note);
-        }
-    }
-
-    /// Nothing when it has no counts, rather than the model alone.
-    fn usage(&mut self, usage: &ChildUsage, model: Option<&str>, prefix: &str) {
-        if usage_line(usage, None).is_empty() {
-            return;
-        }
-        let line = usage_line(usage, model.filter(|model| !model.is_empty()));
-        self.text(MUTED, &format!("{prefix}{line}"));
-    }
-
-    /// The child's latest items, at most `limit` of them, each text cut to its first lines.
-    fn latest(&mut self, run: &ChildRun, limit: usize) {
-        let skipped = run.items.len().saturating_sub(limit);
-        if skipped > 0 {
-            let note = format!("… ({skipped} earlier items{})", self.look.hint);
-            self.clipped(MUTED, &note);
-        }
-        for item in &run.items[skipped..] {
-            match item {
-                ChildItem::Call { name, summary } => {
-                    self.clipped(TOOL_OUTPUT, &format!("→ {}", call(name, summary)))
-                }
-                ChildItem::Text(text) => {
-                    let lines: Vec<&str> = text.trim_end().lines().collect();
-                    for line in lines.iter().take(TEXT_LINES) {
-                        self.clipped(TOOL_OUTPUT, line);
-                    }
-                    if lines.len() > TEXT_LINES {
-                        let more = lines.len() - TEXT_LINES;
-                        let note = format!("… ({more} more lines{})", self.look.hint);
-                        self.clipped(MUTED, &note);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Every item but the result, which follows them.
-    fn every_item(&mut self, run: &ChildRun) {
-        let last_text = run
-            .items
-            .iter()
-            .rposition(|item| matches!(item, ChildItem::Text(_)));
-        for (index, item) in run.items.iter().enumerate() {
-            match item {
-                ChildItem::Call { name, summary } => {
-                    self.text(TOOL_OUTPUT, &format!("→ {}", call(name, summary)))
-                }
-                ChildItem::Text(_) if Some(index) == last_text => {}
-                ChildItem::Text(text) => self.text(TOOL_OUTPUT, text),
-            }
-        }
-    }
-
-    /// The child's result, rendered as a reply is.
-    fn result(&mut self, text: &str) {
+    /// The child's reply, rendered as a reply is; its first rows while results are cut.
+    fn reply(&mut self, text: &str) {
         let mut markdown =
             Markdown::new(self.look.color, "", self.look.width).marking(self.look.marked);
         let text = markdown.push(visible(text).trim_end()) + &markdown.finish();
-        let wrap = Wrap::new(self.look.width).marking(self.look.marked);
-        self.wrapped_with(wrap.keeping_gutters(), &text);
-    }
-
-    /// When nothing else shows how it went.
-    fn status(&mut self, run: &ChildRun) {
-        let text = match run.state {
-            ChildState::Running => "(running...)",
-            _ => "(no output)",
+        let mut wrap = Wrap::new(self.look.width)
+            .marking(self.look.marked)
+            .keeping_gutters();
+        let text = wrap.push(&text) + &wrap.finish();
+        let rows: Vec<&str> = text.split('\n').collect();
+        let shown = match self.look.full {
+            true => rows.len(),
+            false => rows.len().min(REPLY_LINES),
         };
-        self.text(MUTED, text);
+        self.rows
+            .extend(rows[..shown].iter().map(|row| row.to_string()));
+        if shown < rows.len() {
+            self.more(rows.len() - shown);
+        }
     }
 
-    fn single(&mut self, run: &ChildRun) {
-        self.header("", run, true);
+    /// Under its heading: the task once, how it failed, the latest calls, the reply and the
+    /// usage.
+    fn body(&mut self, run: &ChildRun) {
+        self.text(None, &run.task, Some(TASK_LINES));
         let failure = match &run.state {
-            ChildState::Failed { message, .. } => Some(message.as_str()),
+            ChildState::Failed { message, .. } => Some(message.trim()),
             _ => None,
         };
-        if !self.look.full {
-            self.warnings(run);
-            match failure {
-                Some(message) => self.text(TOOL_FAILED, &format!("Error: {message}")),
-                None if run.items.is_empty() => self.status(run),
-                None => self.latest(run, ITEMS),
-            }
-            self.worktree(run);
-            self.usage(&run.usage, Some(&run.model), "");
-            return;
-        }
         if let Some(message) = failure {
-            self.text(TOOL_FAILED, &format!("Error: {message}"));
+            self.text(Some(TOOL_FAILED), message, None);
         }
-        self.warnings(run);
-        self.blank();
-        self.text(MUTED, "─── Task ───");
-        self.text(MUTED, &run.task);
-        self.blank();
-        self.text(MUTED, "─── Output ───");
-        match run.output() {
-            None if run.items.is_empty() && failure.is_none() => self.status(run),
-            None if run.items.is_empty() => {}
-            output => {
-                self.every_item(run);
-                if let Some(output) = output {
-                    self.blank();
-                    self.result(output);
+        if !run.warnings.is_empty() {
+            let mut text = "Agent invocation warnings:".to_owned();
+            for warning in &run.warnings {
+                text += &format!("\n- {warning}");
+            }
+            self.text(Some(WARNING), &text, None);
+        }
+        let reply = run.output().filter(|reply| Some(reply.trim()) != failure);
+        let reply_at = (run.items.iter()).rposition(|item| matches!(item, ChildItem::Text(_)));
+        let calls = run
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(index, item)| match item {
+                ChildItem::Call { .. } => true,
+                ChildItem::Text(_) => self.look.full && Some(*index) != reply_at,
+            });
+        let calls: Vec<_> = calls.map(|(_, item)| item).collect();
+        let before = failure.is_some() && (reply.is_some() || !calls.is_empty());
+        if before {
+            self.blank();
+            self.clipped(MUTED, "Before it failed:");
+        }
+        if !calls.is_empty() {
+            if !before {
+                self.blank();
+            }
+            let count = calls
+                .iter()
+                .filter(|item| matches!(item, ChildItem::Call { .. }));
+            let skipped = match self.look.full {
+                true => 0,
+                false => count.count().saturating_sub(CALLS),
+            };
+            if skipped > 0 {
+                let what = if skipped == 1 { "call" } else { "calls" };
+                let note = format!("  … {skipped} earlier {what}{}", self.look.hint);
+                self.clipped(MUTED, &note);
+            }
+            for item in &calls[skipped..] {
+                match item {
+                    ChildItem::Call {
+                        name,
+                        summary,
+                        failed,
+                    } => self.call(run, name, summary, *failed),
+                    ChildItem::Text(text) => self.text(Some(TOOL_OUTPUT), text, None),
                 }
             }
         }
-        if run.worktree.is_some() {
-            self.blank();
-            self.worktree(run);
+        match reply {
+            Some(reply) => {
+                if !before || !calls.is_empty() {
+                    self.blank();
+                }
+                self.reply(reply);
+            }
+            None if failure.is_none() && run.state == ChildState::Done => {
+                self.blank();
+                self.clipped(MUTED, "No reply");
+            }
+            None => {}
         }
-        if !usage_line(&run.usage, None).is_empty() {
+        if let Some(note) = &run.worktree {
             self.blank();
+            self.text(Some(WARNING), note, None);
         }
-        self.usage(&run.usage, Some(&run.model), "");
+        let usage = usage_line(&run.usage, None);
+        self.text(Some(MUTED), &usage, None);
+    }
+
+    /// A child's heading among several: how it went, its step's number in a chain, its name,
+    /// and its model, effort and time, muted.
+    fn child_heading(&mut self, run: &ChildRun, step: Option<usize>) {
+        let (glyph, glyph_style) = icon(&run.state);
+        let number = step.map_or(String::new(), |step| format!("{step}. "));
+        let mut right = model(run);
+        if let Some(seconds) = run.seconds.filter(|seconds| *seconds >= 1.0) {
+            right += &match right.is_empty() {
+                true => took(seconds),
+                false => format!(" · {}", took(seconds)),
+            };
+        }
+        let row = format!(
+            "{} {number}{} {}",
+            self.paint(glyph_style, glyph),
+            self.paint(SUBAGENT_NAME, &visible(&run.agent)),
+            self.paint(MUTED, &right)
+        );
+        self.rows.push(clip(row.trim_end(), self.look.width));
+    }
+
+    /// While parallel tasks run, a row each: how it went, its name, the task's first line, and
+    /// its time or state, in columns.
+    fn running_rows(&mut self, runs: &[ChildRun]) {
+        let rows: Vec<(&ChildRun, String, String, (String, Style))> = (runs.iter())
+            .map(|run| {
+                let state = match (&run.state, run.seconds) {
+                    (ChildState::Running, _) => ("running".to_owned(), MUTED),
+                    (ChildState::Failed { .. }, _) => ("failed".to_owned(), TOOL_FAILED),
+                    (ChildState::Done, Some(seconds)) if seconds >= 1.0 => (took(seconds), MUTED),
+                    (ChildState::Done, _) => ("done".to_owned(), MUTED),
+                };
+                let task = printable(run.task.lines().next().unwrap_or_default());
+                (run, visible(&run.agent), task, state)
+            })
+            .collect();
+        let widest = |column: &dyn Fn(&str, &str, &str) -> usize| {
+            let widths = rows
+                .iter()
+                .map(|(_, agent, task, (state, _))| column(agent, task, state));
+            widths.max().unwrap_or(0)
+        };
+        let names = widest(&|agent, _, _| columns(agent));
+        let states = widest(&|_, _, state| columns(state));
+        let room = (self.look.width)
+            .saturating_sub(2 + names + 2 + 2 + states)
+            .max(1);
+        let tasks = widest(&|_, task, _| columns(task)).min(room);
+        for (run, agent, task, (state, state_style)) in &rows {
+            let (glyph, glyph_style) = icon(&run.state);
+            let task = clip(task, tasks);
+            let pad = |text: &str, width: usize| " ".repeat(width.saturating_sub(columns(text)));
+            let row = format!(
+                "{} {}{}  {}{}  {}",
+                self.paint(glyph_style, glyph),
+                self.paint(SUBAGENT_NAME, agent),
+                pad(agent, names),
+                self.paint(TOOL_OUTPUT, &task),
+                pad(&task, tasks),
+                self.paint(*state_style, state)
+            );
+            self.rows.push(clip(&row, self.look.width));
+        }
     }
 
     fn several(&mut self, mode: Delegation, runs: &[ChildRun]) {
-        let count =
-            |state: fn(&ChildState) -> bool| runs.iter().filter(|r| state(&r.state)).count();
-        let running = count(|state| *state == ChildState::Running);
-        let failed = count(|state| matches!(state, ChildState::Failed { .. }));
-        let done = runs.len() - running - failed;
-        let (glyph, glyph_style, title, status) = match mode {
-            Delegation::Chain => {
-                let (glyph, glyph_style) = match (running, failed) {
-                    (0, 0) => ("✓", SUBAGENT_DONE),
-                    (0, _) => ("✗", SUBAGENT_FAILED),
-                    _ => ("⏳", SUBAGENT_RUNNING),
-                };
-                let status = format!("{done}/{} steps", runs.len());
-                (glyph, glyph_style, "chain", status)
-            }
-            _ => {
-                let (glyph, glyph_style) = match (running, failed) {
-                    (0, 0) => ("✓", SUBAGENT_DONE),
-                    (0, _) => ("◐", SUBAGENT_RUNNING),
-                    _ => ("⏳", SUBAGENT_RUNNING),
-                };
-                let status = match running {
-                    0 => format!("{done}/{} tasks", runs.len()),
-                    _ => format!("{}/{} done, {running} running", done + failed, runs.len()),
-                };
-                (glyph, glyph_style, "parallel", status)
-            }
-        };
-        let header = format!(
-            "{} {} {status}",
-            self.paint(glyph_style, glyph),
-            self.paint(SUBAGENT_NAME, title)
-        );
-        self.wrapped(&header);
+        let running = runs.iter().any(|run| run.state == ChildState::Running);
+        if mode == Delegation::Parallel && running && !self.look.full {
+            return self.running_rows(runs);
+        }
         let mut total = ChildUsage {
             cost: Some(0.0),
             ..ChildUsage::default()
@@ -327,51 +388,15 @@ impl Rows<'_> {
                 (total, _) if run.usage.turns == 0 => total,
                 _ => None,
             };
-            let before = match mode {
-                Delegation::Chain => format!("─── Step {}: ", index + 1),
-                _ => "─── ".to_owned(),
-            };
+            let step = (mode == Delegation::Chain).then_some(index + 1);
             self.blank();
-            self.header(&before, run, false);
-            let failure = match &run.state {
-                ChildState::Failed { message, .. } => Some(message.as_str()),
-                _ => None,
-            };
-            if !self.look.full {
-                self.warnings(run);
-                match failure {
-                    Some(message) => self.text(TOOL_FAILED, message),
-                    None if run.items.is_empty() => self.status(run),
-                    None => self.latest(run, EACH_ITEMS),
-                }
-                self.worktree(run);
-                self.usage(&run.usage, None, "");
-                continue;
-            }
-            self.text(MUTED, &format!("Task: {}", run.task));
-            self.warnings(run);
-            self.every_item(run);
-            match (failure, run.output()) {
-                (Some(message), output) => {
-                    self.blank();
-                    self.text(TOOL_FAILED, message);
-                    if let Some(output) = output.filter(|output| output.trim() != message.trim()) {
-                        self.text(MUTED, "Pre-error child output:");
-                        self.text(TOOL_OUTPUT, output);
-                    }
-                }
-                (None, Some(output)) => {
-                    self.blank();
-                    self.result(output);
-                }
-                (None, None) => {}
-            }
-            self.worktree(run);
-            self.usage(&run.usage, Some(&run.model), "");
+            self.child_heading(run, step);
+            self.body(run);
         }
-        if !usage_line(&total, None).is_empty() {
+        let usage = usage_line(&total, None);
+        if !usage.is_empty() && runs.len() > 1 {
             self.blank();
-            self.usage(&total, None, "Total: ");
+            self.text(Some(MUTED), &format!("Total: {usage}"), None);
         }
     }
 }
@@ -379,7 +404,7 @@ impl Rows<'_> {
 /// The glyph showing how a child is going, and its style.
 pub(super) fn icon(state: &ChildState) -> (&'static str, Style) {
     match state {
-        ChildState::Running => ("⏳", SUBAGENT_RUNNING),
+        ChildState::Running => ("○", SUBAGENT_RUNNING),
         ChildState::Done => ("✓", SUBAGENT_DONE),
         ChildState::Failed { .. } => ("✗", SUBAGENT_FAILED),
     }
@@ -395,15 +420,10 @@ pub(super) fn call(name: &str, summary: &str) -> String {
     }
 }
 
-/// As Scramjet's `formatUsageStats`: turns, input neither read from the cache nor written to it,
-/// output, cache reads and writes, the cost when it is known and the model.
+/// What a child used, in words: its turns, input neither read from the cache nor written to
+/// it, output, cache reads and writes, the cost when it is known, and `model`.
 pub(super) fn usage_line(usage: &ChildUsage, model: Option<&str>) -> String {
-    let count = |n: u64| match n {
-        0..1_000 => n.to_string(),
-        1_000..10_000 => format!("{:.1}k", n as f64 / 1e3),
-        10_000..1_000_000 => format!("{}k", (n as f64 / 1e3).round()),
-        _ => format!("{:.1}M", n as f64 / 1e6),
-    };
+    let count = super::terminal::tokens;
     let mut parts = Vec::new();
     if usage.turns > 0 {
         let plural = if usage.turns > 1 { "s" } else { "" };
@@ -412,22 +432,25 @@ pub(super) fn usage_line(usage: &ChildUsage, model: Option<&str>) -> String {
     let cache = usage.cached_input_tokens + usage.cache_write_tokens;
     let uncached = usage.input_tokens.saturating_sub(cache);
     if uncached > 0 {
-        parts.push(format!("↑{}", count(uncached)));
+        parts.push(format!("{} in", count(uncached)));
     }
     if usage.output_tokens > 0 {
-        parts.push(format!("↓{}", count(usage.output_tokens)));
+        parts.push(format!("{} out", count(usage.output_tokens)));
     }
     if usage.cached_input_tokens > 0 {
-        parts.push(format!("R{}", count(usage.cached_input_tokens)));
+        parts.push(format!("{} cached", count(usage.cached_input_tokens)));
     }
     if usage.cache_write_tokens > 0 {
-        parts.push(format!("W{}", count(usage.cache_write_tokens)));
+        parts.push(format!(
+            "{} written to cache",
+            count(usage.cache_write_tokens)
+        ));
     }
     if let Some(cost) = usage.cost.filter(|cost| *cost > 0.0) {
         parts.push(format!("${cost:.4}"));
     }
     parts.extend(model.map(str::to_owned));
-    parts.join(" ")
+    parts.join(" · ")
 }
 
 #[cfg(test)]
@@ -454,13 +477,19 @@ mod tests {
             responses: Vec::new(),
             warnings: Vec::new(),
             worktree: None,
+            seconds: Some(4.25),
         }
     }
 
     fn call(name: &str, summary: &str) -> ChildItem {
+        ran(name, summary, Some(false))
+    }
+
+    fn ran(name: &str, summary: &str, failed: Option<bool>) -> ChildItem {
         ChildItem::Call {
             name: name.into(),
             summary: summary.into(),
+            failed,
         }
     }
 
@@ -476,8 +505,15 @@ mod tests {
         rows(children, &look)
     }
 
+    fn single(run: ChildRun) -> Children {
+        Children {
+            mode: Delegation::Single,
+            runs: vec![run],
+        }
+    }
+
     #[test]
-    fn usage_shows_cache_writes_and_the_cost_when_it_is_known() {
+    fn usage_is_said_in_words_with_the_cost_when_it_is_known() {
         let usage = ChildUsage {
             turns: 2,
             input_tokens: 12_400,
@@ -488,7 +524,8 @@ mod tests {
         };
         assert_eq!(
             usage_line(&usage, Some("claude-haiku-5-5")),
-            "2 turns ↑2.0k ↓950 R8.0k W2.4k $0.0123 claude-haiku-5-5"
+            "2 turns · 2.0k in · 950 out · 8.0k cached · 2.4k written to cache · $0.0123 · \
+             claude-haiku-5-5"
         );
         let priced = |cost| ChildRun {
             usage: ChildUsage { cost, ..usage },
@@ -499,16 +536,67 @@ mod tests {
                 mode: Delegation::Parallel,
                 runs,
             };
-            shown(&children, false).last().unwrap().clone()
+            let rows = shown(&children, false);
+            let at = rows
+                .iter()
+                .position(|row| row.starts_with("Total: "))
+                .unwrap();
+            rows[at..].join(" ")
         };
         assert_eq!(
             total(vec![priced(Some(0.01)), priced(Some(0.02))]),
-            "Total: 4 turns ↑4.0k ↓1.9k R16k W4.8k $0.0300"
+            "Total: 4 turns · 4.0k in · 1.9k out · 16k cached · 4.8k written to cache · $0.0300"
         );
         // A child whose cost is not known leaves the total's out.
+        assert!(!total(vec![priced(Some(0.01)), priced(None)]).contains('$'));
+    }
+
+    #[test]
+    fn the_heading_names_the_agent_its_model_and_effort_or_how_far_several_got() {
+        let done = run("scout", ChildState::Done, Vec::new());
+        let heading = |mode, runs, summary| heading(&Children { mode, runs }, summary);
         assert_eq!(
-            total(vec![priced(Some(0.01)), priced(None)]),
-            "Total: 4 turns ↑4.0k ↓1.9k R16k W4.8k"
+            heading(Delegation::Single, vec![done.clone()], ""),
+            ("scout".into(), "gpt-6-luna · low".into())
+        );
+        let unknown = ChildRun {
+            model: String::new(),
+            effort: None,
+            ..done.clone()
+        };
+        assert_eq!(
+            heading(Delegation::Single, vec![unknown], "").1,
+            String::new()
+        );
+        let running = run("critic", ChildState::Running, Vec::new());
+        let both = vec![done.clone(), running.clone()];
+        assert_eq!(
+            heading(Delegation::Parallel, both.clone(), ""),
+            ("parallel".into(), "1 of 2 done".into())
+        );
+        assert_eq!(
+            heading(Delegation::Parallel, vec![done.clone(), done.clone()], "").1,
+            "2 tasks"
+        );
+        let chain = "chain (3 steps)\n1. scout one\n2. critic two\n3. scout three";
+        assert_eq!(
+            heading(Delegation::Chain, both, chain),
+            ("chain".into(), "step 2 of 3".into())
+        );
+        let failed = ChildRun {
+            state: ChildState::Failed {
+                reason: None,
+                message: "No".into(),
+            },
+            ..running
+        };
+        assert_eq!(
+            heading(Delegation::Chain, vec![done.clone(), failed], chain).1,
+            "stopped at step 2 of 3"
+        );
+        assert_eq!(
+            heading(Delegation::Chain, vec![done; 3], chain).1,
+            "3 steps"
         );
     }
 
@@ -517,75 +605,69 @@ mod tests {
             call("read", "src/parser.rs:1-40"),
             ChildItem::Text("First look.".into()),
             call("bash", "rg -n parse src\n| head"),
-            ChildItem::Text("**Tabs** break it.\nLine 2\nLine 3\nLine 4\nLine 5".into()),
+            ChildItem::Text(
+                "**Tabs** break it.\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7".into(),
+            ),
         ]
     }
 
     #[test]
-    fn a_child_shows_its_latest_items_until_expanded() {
-        let mut items: Vec<ChildItem> = (1..=8).map(|n| call("ls", &format!("d{n}"))).collect();
+    fn a_child_shows_its_task_latest_calls_and_reply_until_expanded() {
+        let mut items: Vec<ChildItem> = (1..=4).map(|n| call("ls", &format!("d{n}"))).collect();
         items.extend(found());
-        let single = Children {
-            mode: Delegation::Single,
-            runs: vec![run("scout", ChildState::Done, items)],
-        };
-        let rows = shown(&single, false);
+        let child = single(run("scout", ChildState::Done, items));
         assert_eq!(
-            rows[..3],
+            shown(&child, false),
             [
-                "✓ scout (user) gpt-6-luna [Effort:low]",
-                "… (2 earlier items, Ctrl+O to expand)",
-                "→ ls d3"
-            ]
-        );
-        assert_eq!(
-            rows[8..],
-            [
-                "→ read src/parser.rs:1-40",
-                "First look.",
-                "→ $ rg -n parse src",
-                "**Tabs** break it.",
-                "Line 2",
-                "Line 3",
-                "… (2 more lines, Ctrl+O to expand)",
-                "3 turns ↑4.4k ↓950 R8.0k gpt-6-luna"
-            ]
-        );
-        let rows = shown(&single, true);
-        assert_eq!(
-            rows[..7],
-            [
-                "✓ scout (user) gpt-6-luna [Effort:low]",
-                "",
-                "─── Task ───",
                 "Look at the parser",
                 "and say what breaks.",
                 "",
-                "─── Output ───"
-            ]
-        );
-        assert_eq!(rows[7], "→ ls d1");
-        // The result follows the other items, whole.
-        assert_eq!(
-            rows[15..],
-            [
-                "→ read src/parser.rs:1-40",
-                "First look.",
-                "→ $ rg -n parse src",
+                "  … 1 earlier call, Ctrl+O to expand",
+                "  ✓ ls d2",
+                "  ✓ ls d3",
+                "  ✓ ls d4",
+                "  ✓ read src/parser.rs:1-40",
+                "  ✓ bash rg -n parse src",
                 "",
                 "**Tabs** break it.",
                 "Line 2",
                 "Line 3",
                 "Line 4",
                 "Line 5",
-                "",
-                "3 turns ↑4.4k ↓950 R8.0k gpt-6-luna"
+                "Line 6",
+                "… (1 more line, Ctrl+O to expand)",
+                "3 turns · 4.4k in · 950 out · 8.0k cached",
             ]
+        );
+        // Expanded: every call and the texts between them, then the whole reply.
+        let rows = shown(&child, true);
+        assert_eq!(
+            rows[2..11],
+            [
+                "",
+                "  ✓ ls d1",
+                "  ✓ ls d2",
+                "  ✓ ls d3",
+                "  ✓ ls d4",
+                "  ✓ read src/parser.rs:1-40",
+                "First look.",
+                "  ✓ bash rg -n parse src",
+                ""
+            ]
+        );
+        assert_eq!(rows[rows.len() - 2], "Line 7");
+        let long = ChildRun {
+            task: "1\n2\n3\n4\n5".into(),
+            ..run("scout", ChildState::Done, Vec::new())
+        };
+        assert_eq!(
+            shown(&single(long), false)[..4],
+            ["1", "2", "3", "… (2 more lines, Ctrl+O to expand)"]
         );
     }
 
     #[test]
-    fn a_failed_or_running_child_says_so() {
+    fn a_failed_running_or_silent_child_says_so() {
         let mut failed = run(
             "scout",
             ChildState::Failed {
@@ -596,29 +678,35 @@ mod tests {
         );
         failed.warnings = vec!["write: left out".into()];
         failed.usage = ChildUsage::default();
-        let single = |run: ChildRun| Children {
-            mode: Delegation::Single,
-            runs: vec![run],
-        };
         assert_eq!(
             shown(&single(failed.clone()), false),
             [
-                "✓ scout (user) gpt-6-luna [Effort:low] [aborted]".replace('✓', "✗"),
-                "Agent invocation warnings:".into(),
-                "- write: left out".into(),
-                "Error: Subagent was aborted".into()
+                "Look at the parser",
+                "and say what breaks.",
+                "Subagent was aborted",
+                "Agent invocation warnings:",
+                "- write: left out",
             ]
         );
+        // What came before the failure follows it.
+        failed.items = vec![
+            ran("bash", "make", Some(true)),
+            ChildItem::Text("Half done.".into()),
+        ];
         assert_eq!(
-            shown(&single(failed), true)[1],
-            "Error: Subagent was aborted"
+            shown(&single(failed), false)[5..],
+            ["", "Before it failed:", "  ✗ bash make", "", "Half done."]
         );
-        let running = run("scout", ChildState::Running, Vec::new());
-        assert_eq!(
-            shown(&single(running.clone()), false)[..2],
-            ["⏳ scout (user) gpt-6-luna [Effort:low]", "(running...)"]
-        );
-        assert_eq!(shown(&single(running), true)[7], "(running...)");
+        let running = ChildRun {
+            usage: ChildUsage::default(),
+            ..run("scout", ChildState::Running, vec![ran("ls", ".", None)])
+        };
+        assert_eq!(shown(&single(running), false)[2..], ["", "  ○ ls ."]);
+        let silent = ChildRun {
+            usage: ChildUsage::default(),
+            ..run("scout", ChildState::Done, Vec::new())
+        };
+        assert_eq!(shown(&single(silent), false)[2..], ["", "No reply"]);
     }
 
     #[test]
@@ -633,17 +721,16 @@ mod tests {
                 vec![ChildItem::Text("Done.".into())],
             )
         };
-        let single = Children {
-            mode: Delegation::Single,
-            runs: vec![kept.clone()],
-        };
         let tail = [
             "Worktree kept with 1 commits: /s/wt/a, branch",
             "worktree-a from 0123abcd.",
         ];
-        assert_eq!(shown(&single, false)[1..], ["Done.", tail[0], tail[1]]);
-        let full = shown(&single, true);
-        assert_eq!(full[full.len() - 3..], ["", tail[0], tail[1]]);
+        for full in [false, true] {
+            assert_eq!(
+                shown(&single(kept.clone()), full)[2..],
+                ["", "Done.", "", tail[0], tail[1]]
+            );
+        }
         let chain = Children {
             mode: Delegation::Chain,
             runs: vec![run("scout", ChildState::Done, Vec::new()), kept],
@@ -651,65 +738,66 @@ mod tests {
         // A chain's shared worktree shows once, under the step that ran last.
         for full in [false, true] {
             let rows = shown(&chain, full);
-            let step = rows.iter().position(|row| row.starts_with("─── Step 2"));
+            let step = rows.iter().position(|row| row.starts_with("✓ 2. writer"));
             let at = rows.iter().position(|row| row == tail[0]);
-            assert!(step < at && at.is_some(), "{rows:?}");
+            assert!(step < at && step.is_some(), "{rows:?}");
             assert_eq!(rows.iter().filter(|row| *row == tail[0]).count(), 1);
         }
     }
 
     #[test]
-    fn several_children_each_show_how_they_went() {
+    fn parallel_tasks_are_a_row_each_while_they_run_then_whole() {
         let unknown = ChildRun {
             source: "unknown".into(),
             model: String::new(),
             effort: None,
             usage: ChildUsage::default(),
+            seconds: Some(0.01),
+            task: "Do nothing".into(),
             ..run(
                 "nope",
                 ChildState::Failed {
                     reason: None,
-                    message: "Unknown agent: \"nope\". Available agents: \"scout\", \"critic\"."
-                        .into(),
+                    message: "Unknown agent: \"nope\".".into(),
                 },
                 Vec::new(),
             )
         };
+        let done = ChildRun {
+            agent: "critic".into(),
+            task: "Say what is wrong with the parser at great length".into(),
+            ..run("critic", ChildState::Done, Vec::new())
+        };
+        let running = ChildRun {
+            seconds: None,
+            ..run("scout", ChildState::Running, found())
+        };
         let parallel = Children {
             mode: Delegation::Parallel,
-            runs: vec![run("scout", ChildState::Running, found()), unknown.clone()],
+            runs: vec![running, unknown.clone(), done],
         };
         assert_eq!(
             shown(&parallel, false),
             [
-                "⏳ parallel 1/2 done, 1 running",
-                "",
-                "─── scout ⏳ gpt-6-luna [Effort:low]",
-                "→ read src/parser.rs:1-40",
-                "First look.",
-                "→ $ rg -n parse src",
-                "**Tabs** break it.",
-                "Line 2",
-                "Line 3",
-                "… (2 more lines, Ctrl+O to expand)",
-                "3 turns ↑4.4k ↓950 R8.0k",
-                "",
-                "─── nope ✗",
-                "Unknown agent: \"nope\". Available agents: \"scout\",",
-                "\"critic\".",
-                "",
-                "Total: 3 turns ↑4.4k ↓950 R8.0k"
+                "○ scout   Look at the parser               running",
+                "✗ nope    Do nothing                       failed",
+                "✓ critic  Say what is wrong with the par…  4.2s",
             ]
         );
+        // Expanded, or once all ended, each child whole under a heading of its own.
         let expanded = shown(&parallel, true);
         assert_eq!(
-            expanded[3..5],
-            ["Task: Look at the parser", "and say what breaks."]
+            expanded[..3],
+            [
+                "○ scout gpt-6-luna · low",
+                "Look at the parser",
+                "and say what breaks."
+            ]
         );
-        let unknown_at = expanded.iter().position(|row| row == "─── nope ✗").unwrap();
+        let at = expanded.iter().position(|row| row == "✗ nope").unwrap();
         assert_eq!(
-            expanded[unknown_at + 1..unknown_at + 4],
-            ["Task: Look at the parser", "and say what breaks.", ""]
+            expanded[at..at + 4],
+            ["✗ nope", "Do nothing", "Unknown agent: \"nope\".", ""]
         );
         let chain = Children {
             mode: Delegation::Chain,
@@ -722,40 +810,17 @@ mod tests {
             ],
         };
         let rows = shown(&chain, false);
-        assert_eq!(
-            rows[..3],
-            [
-                "✗ chain 1/2 steps",
-                "",
-                "─── Step 1: scout ✓ gpt-6-luna [Effort:low]"
-            ]
-        );
-        assert_eq!(rows[12], "─── Step 2: critic ✗");
-        let done = Children {
-            mode: Delegation::Parallel,
-            runs: vec![run("scout", ChildState::Done, Vec::new())],
-        };
-        assert_eq!(
-            shown(&done, false)[..4],
-            [
-                "✓ parallel 1/1 tasks",
-                "",
-                "─── scout ✓ gpt-6-luna [Effort:low]",
-                "(no output)"
-            ]
-        );
+        assert_eq!(rows[0], "✓ 1. scout gpt-6-luna · low · 4.2s");
+        assert!(rows.contains(&"✗ 2. critic".to_owned()), "{rows:?}");
         assert_eq!(
             activity(&parallel, 30),
-            ["⏳ scout **Tabs** break it.", "✗ nope"]
+            ["○ scout **Tabs** break it.", "✗ nope", "✓ critic"]
         );
     }
 
     #[test]
     fn rows_are_styled_and_marked_for_the_full_screen() {
-        let single = Children {
-            mode: Delegation::Single,
-            runs: vec![run("scout", ChildState::Done, found())],
-        };
+        let child = single(run("scout", ChildState::Done, found()));
         let look = Look {
             width: 12,
             color: true,
@@ -764,9 +829,10 @@ mod tests {
             hint: String::new(),
             design: Design::default(),
         };
-        let rows = rows(&single, &look);
+        let rows = rows(&child, &look);
         assert!(
-            rows[0].starts_with("\x1b[32m✓\x1b[0m \x1b[1mscout\x1b[0m"),
+            rows.iter()
+                .any(|row| row.starts_with("  \x1b[32m✓\x1b[0m \x1b[1mread")),
             "{rows:?}"
         );
         // A wrapped row is marked as joined to the one before.
@@ -780,13 +846,10 @@ mod tests {
             "{rows:?}"
         );
         // Each row of a wrapped note keeps its style.
-        let kept = Children {
-            mode: Delegation::Single,
-            runs: vec![ChildRun {
-                worktree: Some("Worktree kept with uncommitted changes".into()),
-                ..run("scout", ChildState::Done, found())
-            }],
-        };
+        let kept = single(ChildRun {
+            worktree: Some("Worktree kept with uncommitted changes".into()),
+            ..run("scout", ChildState::Done, found())
+        });
         let warning = Design::default().tone(WARNING).to_string();
         let kept = super::rows(&kept, &look);
         let noted: Vec<&String> = (kept.iter())
