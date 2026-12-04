@@ -1063,9 +1063,10 @@ mod tests {
                 "",
             ]
         );
-        // Cards frame prompts in the accent and calls in the color of how they went.
+        // Tinted cards, where the theme paints no backgrounds, as these tests', frame prompts in
+        // the accent and calls in the color of how they went.
         assert_eq!(
-            rows(&shown_in(Design::Cards)),
+            rows(&shown_in(Design::Tinted)),
             [
                 "╭──────────────────────────────────────╮",
                 "│ › fix the test                       │",
@@ -1090,9 +1091,35 @@ mod tests {
                 "",
             ]
         );
-        // Tinted cards show as cards where the theme paints no backgrounds, as these tests'.
-        assert_eq!(styled_in(Design::Tinted), styled_in(Design::Cards));
-        assert_eq!(styled_in(Design::Ribbons), styled_in(Design::Cards));
+        assert_eq!(styled_in(Design::Ribbons), styled_in(Design::Tinted));
+        // Cards put a prompt after `>`, a call's heading inside its card and a row before its
+        // output, reasoning beside a rail.
+        assert_eq!(
+            rows(&shown_in(Design::Cards)),
+            [
+                "▎> fix the test",
+                "",
+                " │ Looking at it.",
+                "",
+                "╭──────────────────────────────────────╮",
+                "│ ✗  bash cargo test              2.0s │",
+                "│                                      │",
+                "│ 1 failed                             │",
+                "│ Command exited with code 101         │",
+                "╰──────────────────────────────────────╯",
+                "",
+                "✦ It fails.",
+                "",
+                "▎> again",
+                "",
+                "╭──────────────────────────────────────╮",
+                "│ ○  bash make                         │",
+                "│                                      │",
+                "│ building                             │",
+                "╰──────────────────────────────────────╯",
+                "",
+            ]
+        );
         // Outline puts `$` before a command and its output at the edge, how it went under it
         // once it ended, and says how long a turn worked once it ends; no other look shows that.
         assert_eq!(
@@ -1304,7 +1331,9 @@ mod tests {
         assert_eq!(
             shown(&mut transcript),
             [
-                "╭─ ○ get_scramjet_user_input ──────╮",
+                "╭──────────────────────────────────╮",
+                "│ ○  get_scramjet_user_input       │",
+                "│                                  │",
                 "│ Delete it?                       │",
                 "│                                  │",
                 "╰──────────────────────────────────╯",
@@ -1317,7 +1346,9 @@ mod tests {
         assert_eq!(
             shown(&mut transcript),
             [
-                "╭─ ✓ get_scramjet_user_input ──────╮",
+                "╭──────────────────────────────────╮",
+                "│ ✓  get_scramjet_user_input       │",
+                "│                                  │",
                 "│ Delete it?                       │",
                 "│                                  │",
                 "│ Answer: Yes                      │",

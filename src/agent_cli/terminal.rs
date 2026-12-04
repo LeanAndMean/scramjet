@@ -669,10 +669,23 @@ impl Terminal {
         };
         format!("{}{rule}\n", design::pad_row(outcome.band()))
     }
+    /// What parts a call's heading from the rows under it: in panels its pad, in cards a row of
+    /// the card alone, as Gemini CLI's; a copy leaves it out.
+    fn gap(&self, outcome: Outcome) -> String {
+        if self.design != Design::Cards || !self.color {
+            return self.pad(outcome);
+        }
+        let rule = if self.marked {
+            RULE.to_string()
+        } else {
+            String::new()
+        };
+        format!("{}{rule}\n", self.output_gutter(outcome).blank)
+    }
     /// A call's `rows` under its heading, then its bottom pad: in panels, a pad between the
     /// heading and any rows.
     fn padded(&mut self, outcome: Outcome, gutter: &Gutter, rows: &[String]) {
-        let pad = self.pad(outcome);
+        let pad = self.gap(outcome);
         let asked = std::mem::take(&mut self.asked);
         let mut block = match rows.is_empty() || asked {
             true => String::new(),
@@ -1425,8 +1438,8 @@ impl AgentUi for Terminal {
             true => self.width().saturating_sub(gutter.columns).max(20),
             false => 0,
         };
-        // In panels, pads part the question from its heading and from its answer.
-        let pad = self.pad(self.outcome);
+        // In panels and cards, pads part the question from its heading and from its answer.
+        let pad = self.gap(self.outcome);
         let mut block = pad.clone();
         for (index, line) in self.markdown_rows(message, width).iter().enumerate() {
             block += &gutter.row(index == 0, line);
@@ -2614,6 +2627,20 @@ to expand\n(exit 2)"
     }
 
     #[test]
+    fn a_copy_of_a_card_holds_its_call_and_output_without_its_edges_gap_or_sides() {
+        let mut ui = Terminal::capture_shown(30, Arc::new(AtomicBool::new(false)), true);
+        ui.design = Design::Cards;
+        ui.tool_call("bash", "seq 1 2", None);
+        ui.tool_result("bash", "1\n2\n", None, false);
+        let lines = selection::lines(&ui.captured());
+        let rows: Vec<String> = lines.iter().map(|line| plain(&line.shown)).collect();
+        assert_eq!(rows[0], format!("╭{}╮", "─".repeat(28)));
+        assert_eq!(rows[1], "│ ○  bash seq 1 2            │");
+        assert_eq!(rows[2], format!("│{}│", " ".repeat(28)));
+        assert_eq!(selection::text(&lines, 0, usize::MAX), "seq 1 2\n1\n2");
+    }
+
+    #[test]
     fn each_look_frames_the_harnesss_messages_and_a_copy_holds_their_text_alone() {
         let shown = |design| {
             let mut ui = Terminal::capture_shown(30, Arc::new(AtomicBool::new(false)), true);
@@ -2625,7 +2652,7 @@ to expand\n(exit 2)"
             (rows, copy)
         };
         let heading = "The earlier conversation";
-        // The terminal's colors paint no fills, so tinted cards and ribbons are drawn as cards.
+        // The terminal's colors paint no fills, so tinted cards and ribbons frame it as cards do.
         for design in [Design::Cards, Design::Tinted, Design::Ribbons] {
             let (rows, copy) = shown(design);
             assert_eq!(rows[0], "╭─ compaction ───────────────╮", "{design:?}");

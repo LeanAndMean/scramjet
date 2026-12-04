@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.475.0 — The cards look after Gemini CLI's
+
+### Changed
+
+- The `cards` look follows Gemini CLI's: each prompt after a `>` on its band, with half a row of the band above and below; a call's glyph, tool and time on the first row inside its card, a blank row before its output, the border neutral once it ended and in the warning color while it runs, a failure in its bold `✗`; reasoning beside a `│`; notices after `✕`, `⚠` or `ℹ`. `tinted` and `ribbons` keep the earlier cards where a theme paints no backgrounds.
+
 ## 2.474.0 — The classic look after Claude Code's
 
 ### Changed

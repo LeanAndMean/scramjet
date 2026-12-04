@@ -99,6 +99,8 @@ styles! {
     OUTCOME_RUNNING: [] Warning;
     OUTCOME_DONE: [] Success;
     OUTCOME_FAILED: [] Error;
+    /// The border of a card around a call in the cards look once the call ended.
+    CARD_BORDER: [] BorderMuted;
     LABEL_RUNNING: [BOLD] Warning;
     LABEL_DONE: [BOLD] Success;
     LABEL_FAILED: [BOLD] Error;

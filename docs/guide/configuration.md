@@ -177,12 +177,12 @@ Enter names the theme and saves it in `~/.config/scramjet/themes/`; once it is i
 
 The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, tool calls and replies are drawn:
 
-- `tinted`, the default: each prompt and call filled with the theme's background for a prompt and for how the call went, without sides, a rule above carrying the call and one below, inset a column, in the fill's state color (as `cards` in a theme without backgrounds).
+- `tinted`, the default: each prompt and call filled with the theme's background for a prompt and for how the call went, without sides, a rule above carrying the call and one below, inset a column, in the fill's state color (in a theme without backgrounds, a rounded card in the state's color, the call on its top edge).
 - `panels`: each prompt and call on the theme's backgrounds (the default before 2.290.0).
 - `classic`: after Claude Code's transcript: a `❯` before each prompt on its band, a `●` before each call in the color of how it went, `name(arguments)`, its output under a `⎿`, and a `●` before each reply.
 - `rails`: a rail beside each block, a call's in the color of how it went.
 - `margin`: a column of labels down the left: who speaks, a call's tool in the color of how it went, the kind of notice.
-- `cards`: a rounded card around each prompt, and around each call in the color of how it went, its tool, glyph and time on the top edge.
+- `cards`: after Gemini CLI's: a `>` before each prompt on its band, a rounded card around each call with its glyph, tool and time on the first row inside, a neutral border once it ended (the warning color while it runs), reasoning beside a `│`, and a `✦` before each reply.
 - `ribbons`: as `tinted`, its rules the fill's full width.
 - `outline`: a log of actions, as Codex shows them: each prompt on a band, a command after a `$` (another tool after a bold verb) with its output under it at the left edge, then `✓` or `✗` in the color of how it went and how long it ran, a `•` before each reply, and a line saying how long a turn worked.
 - `timeline`: one spine down the conversation, as `git log --graph` draws it, with a node on it for each prompt, reply and call, a call's `○`, `●` or `✗` in the color of how it went.

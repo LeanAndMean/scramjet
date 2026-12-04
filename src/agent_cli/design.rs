@@ -3,7 +3,7 @@
 //! (`-p`) keeps the classic look.
 
 use super::style::{self, Band, Style};
-use super::text::{FROM, UNTIL, Wrap, columns, plain, visible};
+use super::text::{FROM, RULE, UNTIL, Wrap, columns, plain, visible};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Design {
@@ -23,12 +23,14 @@ pub(super) enum Design {
     /// went, or the kind of notice; a rule above each prompt, and a call's output under a thin
     /// rail at the left edge, so that it keeps its width.
     Margin,
-    /// Rounded cards: one around each prompt in the accent, and around each call in the color
-    /// of how it went, its tool, glyph and time on the top edge; a `✦` before each reply.
+    /// After Gemini CLI: a prompt after `>` on its band, a rounded card around each call, its
+    /// glyph, tool and time on the first row inside, a neutral border once it ended and the
+    /// warning's while it runs; reasoning beside a `│`, a `✦` before each reply.
     Cards,
     /// Cards filled with the background of what they hold, a prompt's and a call's for how it
     /// went, without sides: a rule above carrying the call, inset a column, and one below, in the
-    /// color of what the fill holds; where the theme paints no such backgrounds, as cards.
+    /// color of what the fill holds; where the theme paints no such backgrounds, rounded cards in
+    /// the color of how a call went, its tool, glyph and time on the top edge.
     Tinted,
     /// As tinted, its rules running the fill's full width.
     Ribbons,
@@ -108,7 +110,14 @@ impl Design {
                 None,
                 marked,
             )),
-            Self::Cards | Self::Tinted | Self::Ribbons => {
+            Self::Cards => Some(Gutter::new(
+                &format!(" {} ", mark(">")),
+                "   ",
+                3,
+                Some(Band::Prompt),
+                marked,
+            )),
+            Self::Tinted | Self::Ribbons => {
                 let side = self.side(Band::Prompt, style::PROMPT_MARK);
                 let first = format!("{side} {} ", mark("›"));
                 // Its side at the right takes 2 of the 6 columns.
@@ -155,7 +164,19 @@ impl Design {
                 let rule = format!("{}{}{}", style::RAIL, "─".repeat(width), style::RESET);
                 (Some(rule), None)
             }
-            Self::Cards | Self::Tinted | Self::Ribbons => {
+            // Half a row of the band above and below where its color is exact, else a whole one.
+            Self::Cards => match ink(Band::Prompt) {
+                Some(ink) => {
+                    let half = |half: &str| format!("{ink}{}{}", half.repeat(width), style::RESET);
+                    (Some(half("▄")), Some(half("▀")))
+                }
+                None if Band::Prompt.painted() => {
+                    let band = pad_row(Band::Prompt);
+                    (Some(band.clone()), Some(band))
+                }
+                None => (None, None),
+            },
+            Self::Tinted | Self::Ribbons => {
                 let tint = self.tint(Band::Prompt);
                 let edge = |left, right| {
                     let (left, right) = (
@@ -170,10 +191,11 @@ impl Design {
         }
     }
 
-    /// The style a sent prompt's text is in: bold but on classic's and outline's band, which
-    /// tells it apart.
+    /// The style a sent prompt's text is in: bold but on classic's, cards' and outline's band,
+    /// which tells it apart.
     pub(super) fn prompt_text(self) -> Style {
-        match matches!(self, Self::Classic | Self::Outline) && Band::Prompt.painted() {
+        let banded = matches!(self, Self::Classic | Self::Cards | Self::Outline);
+        match banded && Band::Prompt.painted() {
             true => style::PROMPT_PLAIN,
             false => style::PROMPT_TEXT,
         }
@@ -203,7 +225,7 @@ impl Design {
         let band = outcome.band();
         let (left, right) = (self.corner(band, '╰'), self.corner(band, '╯'));
         self.carded()
-            .then(|| card_edge(self.tint(band), outcome.style(), left, right, width))
+            .then(|| card_edge(self.tint(band), self.border(outcome), left, right, width))
     }
 
     /// What goes before each row of reasoning; `None`: nothing.
@@ -214,12 +236,13 @@ impl Design {
                 Some(Gutter::same(&rail, 2, None, marked))
             }
             Self::Panels => Some(Gutter::same(" ", 1, None, marked)),
-            Self::Classic
-            | Self::Cards
-            | Self::Tinted
-            | Self::Ribbons
-            | Self::Outline
-            | Self::Mono => Some(Gutter::same("  ", 2, None, marked)),
+            Self::Cards => {
+                let rail = format!(" {}│{} ", style::MUTED, style::RESET);
+                Some(Gutter::same(&rail, 3, None, marked))
+            }
+            Self::Classic | Self::Tinted | Self::Ribbons | Self::Outline | Self::Mono => {
+                Some(Gutter::same("  ", 2, None, marked))
+            }
             Self::Margin => Some(Gutter::new(
                 &label("think", style::THOUGHT_LABEL),
                 MARGIN_BLANK,
@@ -274,7 +297,23 @@ impl Design {
     /// text is in `style`, of the kind `kind` names in a word; `None`: nothing.
     pub(super) fn notice(self, kind: &str, style: Style, marked: bool) -> Option<Gutter> {
         match self {
-            Self::Rails | Self::Cards | Self::Tinted | Self::Ribbons => {
+            Self::Cards => {
+                // `⚠` takes three columns, as Gemini CLI gives it room should it show wide.
+                let (mark, columns) = match kind {
+                    "error" => ("✕ ", 2),
+                    "retry" => ("⚠  ", 3),
+                    _ => ("ℹ ", 2),
+                };
+                let mark = format!("{style}{mark}{}", style::RESET);
+                Some(Gutter::new(
+                    &mark,
+                    &" ".repeat(columns),
+                    columns,
+                    None,
+                    marked,
+                ))
+            }
+            Self::Rails | Self::Tinted | Self::Ribbons => {
                 let mark = format!("{style}!{} ", style::RESET);
                 Some(Gutter::new(&mark, "  ", 2, None, marked))
             }
@@ -409,7 +448,7 @@ impl Design {
             Self::Panels => Gutter::same(" ", 1, Some(outcome.band()), marked),
             Self::Margin => rail("▏"),
             Self::Cards | Self::Tinted | Self::Ribbons => {
-                let side = self.side(outcome.band(), outcome.style());
+                let side = self.side(outcome.band(), self.border(outcome));
                 let gutter = Gutter::same(&format!("{side} "), 4, None, marked);
                 gutter.closed(&format!(" {side}"), width, self.tint(outcome.band()))
             }
@@ -436,12 +475,11 @@ impl Design {
         marked: bool,
     ) -> String {
         let name_shown = format!("{}{name}{}", style::TOOL_NAME, style::RESET);
-        let glyph = format!(
-            "{}{}{}",
-            self.tone(outcome.style()),
-            outcome.glyph(),
-            style::RESET
-        );
+        let glyph_style = match (self, outcome) {
+            (Self::Cards, Outcome::Failed) => style::LABEL_FAILED,
+            _ => self.tone(outcome.style()),
+        };
+        let glyph = format!("{glyph_style}{}{}", outcome.glyph(), style::RESET);
         let took = took.map(|took| format!("{}{took}{}", style::MUTED, style::RESET));
         let (lead, lead_columns, right, band) = match self {
             Self::Classic | Self::Rails | Self::Mono => {
@@ -485,7 +523,16 @@ impl Design {
                 };
                 (lead, columns, Some(right), None)
             }
-            Self::Cards | Self::Tinted | Self::Ribbons => {
+            Self::Cards => {
+                let border = self.border(outcome);
+                let lead = format!("{border}│{} {glyph}  {name_shown} ", style::RESET);
+                let right = match took {
+                    Some(took) => format!("{took} {border}│{}", style::RESET),
+                    None => format!("{border}│{}", style::RESET),
+                };
+                (lead, name.chars().count() + 6, Some(right), None)
+            }
+            Self::Tinted | Self::Ribbons => {
                 let border = outcome.style();
                 let (left, end) = (
                     self.corner(outcome.band(), '╭'),
@@ -515,8 +562,8 @@ impl Design {
             }
         };
         // A card's top edge runs on to its right, and its sides down the rows under it.
-        let card = self.carded().then(|| outcome.style());
-        let side = self.side(outcome.band(), outcome.style());
+        let card = self.carded().then(|| self.border(outcome));
+        let side = self.side(outcome.band(), self.border(outcome));
         // Rows under the first keep a panel's edge.
         let below = match (band.and_then(edge), card) {
             (_, Some(_)) => format!("{side}{}", " ".repeat(indent_of(lead_columns, width) - 1)),
@@ -596,6 +643,7 @@ impl Design {
                                 let pad = width.saturating_sub(used + columns(right));
                                 // The lead's space parts the rule from a call without a summary.
                                 let fill = match (pad, row.is_empty()) {
+                                    _ if self == Self::Cards => " ".repeat(pad),
                                     (0, _) => String::new(),
                                     (_, true) => {
                                         format!("{border}{}{}", "─".repeat(pad), style::RESET)
@@ -628,7 +676,17 @@ impl Design {
             }
         }
         let tint = self.tint(outcome.band());
-        let rows: Vec<String> = rows.iter().map(|row| tinted(row, tint)).collect();
+        let mut rows: Vec<String> = rows.iter().map(|row| tinted(row, tint)).collect();
+        // Cards' heading is inside, under a top edge a copy leaves out.
+        if self == Self::Cards {
+            let rule = if marked {
+                RULE.to_string()
+            } else {
+                String::new()
+            };
+            let top = card_edge(None, self.border(outcome), '╭', '╮', width);
+            rows.insert(0, top + &rule);
+        }
         rows.join("\n")
     }
 }
@@ -653,6 +711,15 @@ impl Design {
             (false, _) => corner,
             (true, Self::Ribbons) => '─',
             (true, _) => ' ',
+        }
+    }
+    /// The color of a card's border around a call: in cards, the warning's while it runs and
+    /// a neutral one once it ended, its glyph saying how; in tinted cards, how it went.
+    fn border(self, outcome: Outcome) -> Style {
+        match (self, outcome) {
+            (Self::Cards, Outcome::Running) => style::OUTCOME_RUNNING,
+            (Self::Cards, _) => style::CARD_BORDER,
+            (_, outcome) => outcome.style(),
         }
     }
     /// A card's side beside `band`'s rows, in `border`: in an open card, a space.
@@ -759,6 +826,31 @@ fn edge(band: Band) -> Option<String> {
         Band::Selected | Band::Message => return None,
     };
     (!band.painted()).then(|| format!("{style}▎{}", style::RESET))
+}
+
+/// The color of `band`'s background as text, to draw half a row of it with `▄` or `▀`: where the
+/// theme paints it in an exact color.
+fn ink(band: Band) -> Option<String> {
+    band.painted().then(|| foreground(band.get())).flatten()
+}
+
+/// The background an SGR `escape` sets in an exact color, as a text color.
+fn foreground(escape: &str) -> Option<String> {
+    let params = escape.strip_prefix("\x1b[")?.strip_suffix('m')?;
+    let params: Vec<&str> = params.split(';').collect();
+    let mut at = 0;
+    while at < params.len() {
+        match (params[at], params.get(at + 1)) {
+            ("48", Some(&"2")) => {
+                let rgb = params.get(at + 2..at + 5)?;
+                return Some(format!("\x1b[38;2;{}m", rgb.join(";")));
+            }
+            ("38", Some(&"2")) => at += 5,
+            ("38" | "48", Some(&"5")) => at += 3,
+            _ => at += 1,
+        }
+    }
+    None
 }
 
 /// A row of `band` alone, as panels pad their blocks.
@@ -1002,6 +1094,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_band_s_exact_background_is_taken_as_a_text_color_past_its_own_text_color() {
+        let shown = foreground("\x1b[38;2;148;2;3;48;2;16;20;28m");
+        assert_eq!(shown.as_deref(), Some("\x1b[38;2;16;20;28m"));
+        assert_eq!(foreground("\x1b[38;5;7;48;5;8m"), None);
+        assert_eq!(foreground("\x1b[44m"), None);
+    }
+
+    #[test]
     fn each_look_has_a_name() {
         for design in Design::ALL {
             assert_eq!(Design::named(design.name()), Some(design));
@@ -1046,8 +1146,65 @@ mod tests {
     }
 
     #[test]
-    fn a_card_has_its_call_on_the_top_edge_and_its_sides_down_each_row() {
+    fn a_card_has_its_call_inside_under_a_plain_top_edge_and_its_sides_down_each_row() {
         let heading = Design::Cards.heading("bash", "cd x\nmake", Outcome::Done, None, 24, true);
+        let rows: Vec<String> = heading.split('\n').map(plain).collect();
+        // A copy leaves the top edge out, and of each row holds the command alone.
+        assert_eq!(
+            rows,
+            [
+                format!("╭──────────────────────╮{RULE}"),
+                format!("│ ✓  bash {FROM}cd x{UNTIL}         │"),
+                format!("│         {FROM}make{UNTIL}         │"),
+            ]
+        );
+        // Once a call ended its border is neutral, and its glyph says how it went.
+        assert!(heading.contains(&format!("{}╭─", style::CARD_BORDER)));
+        assert!(heading.contains(&format!("{}✓", style::OUTCOME_DONE)));
+        let heading =
+            Design::Cards.heading("bash", "make", Outcome::Failed, Some("2.0s"), 24, false);
+        let rows: Vec<String> = heading.split('\n').map(plain).collect();
+        assert_eq!(rows[1], "│ ✗  bash make    2.0s │");
+        assert!(heading.contains(&format!("{}✗", style::LABEL_FAILED)));
+        let heading = Design::Cards.heading("bash", "make", Outcome::Running, None, 24, false);
+        assert!(heading.contains(&format!("{}╭─", style::OUTCOME_RUNNING)));
+        let output = Design::Cards.output(Outcome::Done, 12, true);
+        assert_eq!(
+            plain(&output.row(true, "ab")),
+            format!("│ {FROM}ab{UNTIL}       │")
+        );
+        assert!(output.first.contains(&format!("{}│", style::CARD_BORDER)));
+        let bottom = Design::Cards.bottom(Outcome::Failed, None, 6).unwrap();
+        assert!(bottom.starts_with(&format!("{}╰────╯", style::CARD_BORDER)));
+        // A prompt after `>`, on its band, or beside its edge where the theme paints none.
+        let prompt = Design::Cards.prompt(12, false).unwrap();
+        assert_eq!(
+            (plain(&prompt.row(true, "hi")), prompt.columns),
+            ("\u{11}▎> hi".into(), 3)
+        );
+        assert_eq!(Design::Cards.prompt_pads(6), (None, None));
+        let reasoning = Design::Cards.reasoning(false).unwrap();
+        assert_eq!(
+            (plain(&reasoning.rest), reasoning.columns),
+            (" │ ".into(), 3)
+        );
+        let notice = |kind| {
+            plain(
+                &Design::Cards
+                    .notice(kind, style::ERROR, false)
+                    .unwrap()
+                    .first,
+            )
+        };
+        assert_eq!(
+            [notice("error"), notice("retry"), notice("note")],
+            ["✕ ", "⚠  ", "ℹ "]
+        );
+    }
+
+    #[test]
+    fn a_tinted_card_unpainted_has_its_call_on_the_top_edge_and_its_sides_down_each_row() {
+        let heading = Design::Tinted.heading("bash", "cd x\nmake", Outcome::Done, None, 24, true);
         let rows: Vec<String> = heading.split('\n').map(plain).collect();
         // A copy of each row holds the command alone, without the edge or the side.
         assert_eq!(
@@ -1059,9 +1216,9 @@ mod tests {
         );
         assert!(heading.contains(&format!("{}╭─", style::OUTCOME_DONE)));
         let heading =
-            Design::Cards.heading("bash", "make", Outcome::Failed, Some("2.0s"), 24, false);
+            Design::Tinted.heading("bash", "make", Outcome::Failed, Some("2.0s"), 24, false);
         assert_eq!(plain(&heading), "╭─ ✗ bash make ─ 2.0s ─╮");
-        let output = Design::Cards.output(Outcome::Running, 12, true);
+        let output = Design::Tinted.output(Outcome::Running, 12, true);
         assert_eq!(
             plain(&output.row(true, "ab")),
             format!("│ {FROM}ab{UNTIL}       │")
@@ -1077,18 +1234,18 @@ mod tests {
             plain(&output.row(false, "abcdefghij")),
             format!("│ {FROM}abcdefghij{UNTIL} │")
         );
-        let prompt = Design::Cards.prompt(12, false).unwrap();
+        let prompt = Design::Tinted.prompt(12, false).unwrap();
         assert_eq!(
             (plain(&prompt.row(true, "hi")), prompt.columns),
             ("│ › hi     │".into(), 6)
         );
-        let (above, below) = Design::Cards.prompt_pads(6);
+        let (above, below) = Design::Tinted.prompt_pads(6);
         assert_eq!(
             (above.as_deref().map(plain), below.as_deref().map(plain)),
             (Some("╭────╮".into()), Some("╰────╯".into()))
         );
         assert_eq!(Design::Panels.bottom(Outcome::Done, None, 6), None);
-        let bottom = Design::Cards.bottom(Outcome::Failed, None, 6).unwrap();
+        let bottom = Design::Tinted.bottom(Outcome::Failed, None, 6).unwrap();
         assert!(bottom.starts_with(&format!("{}╰────╯", style::OUTCOME_FAILED)));
     }
 
