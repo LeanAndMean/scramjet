@@ -1674,9 +1674,9 @@ def logins(read, until, send, output):
     assert listed_heads[-1].startswith('GET /v1/models HTTP/1.1\r\n'), listed_heads
     assert '\r\nauthorization: Bearer sk-listed\r\n' in listed_heads[-1], listed_heads
     send(b'/model\r')
-    rows = on_screen('    llama-chat')
+    rows = on_screen('    qwen-coder')
     at = rows.index('  listed')
-    assert rows[at:at + 3] == ['  listed', '    qwen-coder', '    llama-chat'], rows
+    assert rows[at:at + 3] == ['  listed', '    llama-chat', '    qwen-coder'], rows
     send(b'\x1b')
     on_screen('Select model', gone=True)
     send(b'\x04')

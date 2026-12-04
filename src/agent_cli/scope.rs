@@ -821,7 +821,7 @@ enum Row<'a> {
 }
 
 /// `models` under a heading for each provider, the provider of the `current` model (a reference)
-/// first, the others in their order.
+/// first, the others in their order, each provider's models by ID from A to Z, case aside.
 fn grouped<'a>(models: &'a [ModelOption], current: &str) -> Vec<Row<'a>> {
     let provider = |model: &'a ModelOption| model.provider.as_deref().unwrap_or_default();
     let mut providers: Vec<&str> = Vec::new();
@@ -839,8 +839,12 @@ fn grouped<'a>(models: &'a [ModelOption], current: &str) -> Vec<Row<'a>> {
     let mut rows = Vec::new();
     for name in providers {
         rows.push(Row::Provider(name));
-        let theirs = models.iter().filter(|model| provider(model) == name);
-        rows.extend(theirs.map(Row::Model));
+        let mut theirs: Vec<_> = models.iter().filter(|m| provider(m) == name).collect();
+        theirs.sort_by(|a, b| {
+            let key = |model: &ModelOption| model.id.to_lowercase();
+            key(a).cmp(&key(b)).then_with(|| a.id.cmp(&b.id))
+        });
+        rows.extend(theirs.into_iter().map(Row::Model));
     }
     rows
 }
@@ -896,10 +900,11 @@ mod tests {
     }
 
     #[test]
-    fn the_models_are_grouped_by_provider_the_current_ones_first() {
+    fn the_models_are_grouped_by_provider_the_current_ones_first_a_to_z() {
         let models = [
             model("claude-sonnet-5", None, Some("anthropic")),
             model("gpt-6-luna", None, Some("openai")),
+            model("Claude-Opus-5-5", None, Some("anthropic")),
             model("claude-haiku-5-5", None, Some("anthropic")),
             model("claude-sonnet-5", None, Some("github-copilot")),
         ];
@@ -911,19 +916,25 @@ mod tests {
                 })
                 .collect()
         };
-        let copilot = [
-            "# github-copilot",
-            "claude-sonnet-5",
+        let copilot = ["# github-copilot", "claude-sonnet-5"];
+        let rest = [
             "# anthropic",
+            "claude-haiku-5-5",
+            "Claude-Opus-5-5",
             "claude-sonnet-5",
         ];
-        let rest = ["claude-haiku-5-5", "# openai", "gpt-6-luna"];
+        let rest = [&rest[..], &["# openai", "gpt-6-luna"]].concat();
         assert_eq!(
             shown("github-copilot/claude-sonnet-5"),
             [&copilot[..], &rest[..]].concat()
         );
         // A model no provider offers leaves them in their order.
-        let anthropic = ["# anthropic", "claude-sonnet-5", "claude-haiku-5-5"];
+        let anthropic = [
+            "# anthropic",
+            "claude-haiku-5-5",
+            "Claude-Opus-5-5",
+            "claude-sonnet-5",
+        ];
         let others = [
             "# openai",
             "gpt-6-luna",

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.470.0 — The model list from A to Z
+
+### Changed
+
+- `/model`'s list of all models lists each provider's models by ID from A to Z, ignoring case; the current model's provider still comes first and the others keep their order. A scope's list and Ctrl+P keep the scope's order.
+
 ## 2.469.0 — The old tool names go
 
 ### Changed
