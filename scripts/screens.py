@@ -322,6 +322,11 @@ def png(screen, path):
                 draw.line([left + width // 2, top, left + width // 2, top + height - 1], fill=fg)
             elif cell.data == '─':
                 draw.line([left, top + height // 2, left + width - 1, top + height // 2], fill=fg)
+            elif cell.data == '⎿':
+                # Not in the font: a corner from the cell's top to near its bottom.
+                bottom = top + height - 4
+                draw.line([left + width // 2, top, left + width // 2, bottom], fill=fg)
+                draw.line([left + width // 2, bottom, left + width - 1, bottom], fill=fg)
             elif '\u2800' <= cell.data <= '\u28ff':
                 draw.text((left, top + 1), cell.data, font=BRAILLE, fill=fg)
             elif cell.data != ' ':

@@ -287,27 +287,40 @@ pub(super) fn printable(line: &str) -> String {
     visible(&terminal_line(line)).replace('\t', "    ")
 }
 
-/// As Scramjet shows a call, with every line of a command, wrapped to `width` (zero: not
-/// wrapped); later lines go under the first, the two columns before them a gutter (`FROM`) if
-/// `marked`, so that a copy holds the command as written.
-pub(super) fn call_line(name: &str, summary: &str, width: usize, marked: bool) -> String {
+/// A call as `name(summary)`, then `after`, wrapped to `width` (zero: not wrapped): every line
+/// of a `command` inside the parentheses, of another call only the first. Later lines go under
+/// the first, the two columns before them a gutter (`FROM`) if `marked`, so that a copy holds
+/// the command as written.
+pub(super) fn call_line(
+    name: &str,
+    summary: &str,
+    after: &str,
+    command: bool,
+    width: usize,
+    marked: bool,
+) -> String {
     let wrapped = |text: &str, width| {
         let mut wrap = Wrap::new(width).marking(marked);
         wrap.push(text) + &wrap.finish()
     };
     let summary = visible(summary.trim_end_matches('\n'));
-    let mut lines = summary.split('\n');
-    let mut shown = match lines.next() {
-        Some(first) if !summary.is_empty() => wrapped(&format!("● {name} {first}"), width),
-        _ => format!("● {name}"),
+    if summary.is_empty() {
+        return wrapped(&format!("● {name}{after}"), width);
+    }
+    let lines: Vec<&str> = summary.split('\n').collect();
+    let last = if command { lines.len() - 1 } else { 0 };
+    let line = |index: usize| match index == last {
+        true => format!("{})", lines[index]) + after,
+        false => lines[index].to_owned(),
     };
+    let mut shown = wrapped(&format!("● {name}({}", line(0)), width);
     let gutter = if marked {
         format!("  {FROM}")
     } else {
         "  ".into()
     };
-    for line in lines {
-        for row in wrapped(line, width.saturating_sub(2)).split('\n') {
+    for index in 1..lines.len() {
+        for row in wrapped(&line(index), width.saturating_sub(2)).split('\n') {
             shown += &format!("\n{gutter}{row}");
         }
     }
@@ -514,19 +527,41 @@ mod tests {
         );
         let script = "python3 - <<'EOF'\nif x:\n    y()\r\nEOF\n";
         assert_eq!(
-            call_line("bash", script, 0, false),
-            "● bash python3 - <<'EOF'\n  if x:\n      y()\\r\n  EOF"
+            call_line("bash", script, "", true, 0, false),
+            "● bash(python3 - <<'EOF'\n  if x:\n      y()\\r\n  EOF)"
         );
         assert_eq!(
-            call_line("bash", script, 16, false),
-            "● bash python3 -\n  <<'EOF'\n  if x:\n      y()\\r\n  EOF"
+            call_line("bash", script, "", true, 16, false),
+            "● bash(python3 -\n  <<'EOF'\n  if x:\n      y()\\r\n  EOF)"
         );
-        assert_eq!(call_line("read", "", 16, false), "● read");
+        assert_eq!(call_line("read", "", "", false, 16, false), "● read");
+        assert_eq!(
+            call_line("[skill]", "tidy", " (Ctrl+O to expand)", false, 0, false),
+            "● [skill](tidy) (Ctrl+O to expand)"
+        );
+        assert_eq!(
+            call_line(
+                "subagent",
+                "explore\nFind the callers.",
+                "",
+                false,
+                0,
+                false
+            ),
+            "● subagent(explore)\n  Find the callers."
+        );
         // Marked, the copy leaves out the columns that put later lines under the first.
         assert_eq!(
-            call_line("bash", "echo one two\n  echo three four", 14, true),
+            call_line(
+                "bash",
+                "echo one two\n  echo three four",
+                "",
+                true,
+                14,
+                true
+            ),
             format!(
-                "● bash echo\n  {JOINED}{SPACE}one two\n  {FROM}  echo three\n  {FROM}  {JOINED}{SPACE}four"
+                "● bash(echo\n  {JOINED}{SPACE}one two\n  {FROM}  echo three\n  {FROM}  {JOINED}{SPACE}four)"
             )
         );
         // Lines wrapped from a quote start with its borders, styled as on its first line.

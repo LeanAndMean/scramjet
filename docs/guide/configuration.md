@@ -179,7 +179,7 @@ The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, 
 
 - `tinted`, the default: each prompt and call filled with the theme's background for a prompt and for how the call went, without sides, a rule above carrying the call and one below, inset a column, in the fill's state color (as `cards` in a theme without backgrounds).
 - `panels`: each prompt and call on the theme's backgrounds (the default before 2.290.0).
-- `classic`: a `●` before each call in the color of how it went, little else.
+- `classic`: after Claude Code's transcript: a `❯` before each prompt on its band, a `●` before each call in the color of how it went, `name(arguments)`, its output under a `⎿`, and a `●` before each reply.
 - `rails`: a rail beside each block, a call's in the color of how it went.
 - `margin`: a column of labels down the left: who speaks, a call's tool in the color of how it went, the kind of notice.
 - `cards`: a rounded card around each prompt, and around each call in the color of how it went, its tool, glyph and time on the top edge.

@@ -328,8 +328,9 @@ pub(super) struct Terminal {
     /// How the call shown last went, and how long it ran where its heading says it.
     outcome: Outcome,
     took: Option<String>,
-    /// A question ended with a pad, which the call's rows after it take as their own.
-    padded_above: bool,
+    /// A question opened the call's block (in panels, ending with a pad), which its rows after
+    /// it go on.
+    asked: bool,
     /// What goes before each row of the block streamed now.
     lead: Option<Lead>,
 }
@@ -409,7 +410,7 @@ impl Terminal {
             true => Outcome::Failed,
             false => Outcome::Done,
         };
-        let gutter = self.design.output(outcome, self.width(), self.marked);
+        let gutter = self.output_gutter(outcome);
         let width = self.width().saturating_sub(gutter.columns).max(20);
         let full = self.full;
         let compact = std::mem::take(&mut self.compact);
@@ -672,13 +673,13 @@ impl Terminal {
     /// heading and any rows.
     fn padded(&mut self, outcome: Outcome, gutter: &Gutter, rows: &[String]) {
         let pad = self.pad(outcome);
-        let above = std::mem::take(&mut self.padded_above);
-        let mut block = match rows.is_empty() || above {
+        let asked = std::mem::take(&mut self.asked);
+        let mut block = match rows.is_empty() || asked {
             true => String::new(),
             false => pad.clone(),
         };
         for (index, row) in rows.iter().enumerate() {
-            block += &gutter.row(index == 0, row);
+            block += &gutter.row(index == 0 && !asked, row);
             block.push('\n');
         }
         block += &self.bottom(outcome);
@@ -696,10 +697,23 @@ impl Terminal {
             None => self.pad(outcome),
         }
     }
-    /// In the outline look, the line a turn that ran calls ends with, saying how long it worked;
-    /// a copy leaves it out.
+    /// What goes before each row of a call's output in the look; without color, unstyled.
+    fn output_gutter(&self, outcome: Outcome) -> Gutter {
+        let gutter = self.design.output(outcome, self.width(), self.marked);
+        match self.color {
+            true => gutter,
+            false => gutter.plain(),
+        }
+    }
+    /// In the classic and outline looks, the line a turn that ran calls ends with, saying how
+    /// long it worked; a copy leaves it out.
     pub(super) fn worked(&mut self, took: Duration) {
-        if self.design != Design::Outline || !self.color {
+        let lead = match self.design {
+            Design::Classic => format!("{}✻{} ", style::MUTED, style::RESET),
+            Design::Outline => "  ".to_owned(),
+            _ => return,
+        };
+        if !self.color {
             return;
         }
         self.clear();
@@ -712,7 +726,7 @@ impl Terminal {
         } else {
             String::new()
         };
-        let line = self.styled(style::MUTED, &format!("  Worked for{seconds}"));
+        let line = lead + &self.styled(style::MUTED, &format!("Worked for{seconds}"));
         self.err(&format!("{line}{copied}\n"));
     }
     /// Ends the block of a call asking a question not yet answered, as its result will.
@@ -808,7 +822,7 @@ impl Terminal {
             outcomes: VecDeque::new(),
             outcome: Outcome::Running,
             took: None,
-            padded_above: false,
+            asked: false,
             lead: None,
         }
     }
@@ -971,7 +985,9 @@ impl Terminal {
                     true => format!("{}Thinking...{}", style::THINKING_HIDDEN, style::RESET),
                     false => "Thinking...".into(),
                 };
-                let lead = (self.design.reasoning(self.marked)).map_or(String::new(), |g| g.first);
+                let lead = (self.design.reasoning(self.marked))
+                    .filter(|_| self.color)
+                    .map_or(String::new(), |g| g.first);
                 self.err(&format!("{lead}{marker}\n\n"));
                 self.streaming = Streaming::Reasoning;
                 self.printed_newlines = 2;
@@ -1172,7 +1188,7 @@ impl AgentUi for Terminal {
         let compact = compact.filter(|_| !self.full);
         self.compact = compact.is_some();
         let tool = name;
-        let (name, summary) = match compact {
+        let (name, summary, hint) = match compact {
             // As Scramjet's compact reads: what was read, without its result until expanded.
             Some(compact) => {
                 let (name, read) = match compact {
@@ -1184,30 +1200,34 @@ impl AgentUi for Terminal {
                     Some(key) if self.expandable => format!(" ({key} to expand)"),
                     _ => String::new(),
                 };
-                (name, format!("{read}{hint}"))
+                (name, read.to_owned(), hint)
             }
-            None => (name, summary.to_owned()),
+            None => (name, summary.to_owned(), String::new()),
         };
+        let command = scramjet::agent::is_shell(tool);
+        let shown = |hint: &str| call_line(name, &summary, hint, command, width, self.marked);
+        let summary = summary.clone() + &hint;
         let known = self.outcomes.pop_front();
         let (outcome, took) = known.unwrap_or((Outcome::Running, None));
         self.outcome = outcome;
         self.took = None;
         let line = match self.design {
             // Printed output shows a call before it runs, so its mark tells nothing yet.
-            Design::Classic if known.is_none() || !self.color => {
-                self.dim(&call_line(name, &summary, width, self.marked))
-            }
+            Design::Classic if known.is_none() || !self.color => self.dim(&shown(&hint)),
             Design::Classic => {
-                let line = call_line(name, &summary, width, self.marked);
+                let hint = match hint.is_empty() {
+                    true => hint,
+                    false => self.dim(&hint),
+                };
+                let line = shown(&hint);
                 let rest = line.strip_prefix("● ").unwrap_or(&line);
                 let rest = rest.strip_prefix(name).unwrap_or(rest);
                 format!(
-                    "{}●{} {}{name}{}{}",
+                    "{}●{} {}{name}{}{rest}",
                     outcome.style(),
                     style::RESET,
                     style::TOOL_NAME,
                     style::RESET,
-                    self.dim(rest)
                 )
             }
             design => {
@@ -1224,7 +1244,7 @@ impl AgentUi for Terminal {
             }
         };
         let pad = self.pad(outcome);
-        self.padded_above = false;
+        self.asked = false;
         self.err(&format!("{pad}{line}\n"));
     }
     fn tool_running(&mut self, since: Instant) {
@@ -1400,7 +1420,7 @@ impl AgentUi for Terminal {
     /// As Scramjet shows the message in the tool's row: markdown, under the call line.
     fn question(&mut self, message: &str) {
         self.clear();
-        let gutter = self.design.output(self.outcome, self.width(), self.marked);
+        let gutter = self.output_gutter(self.outcome);
         let width = match self.color {
             true => self.width().saturating_sub(gutter.columns).max(20),
             false => 0,
@@ -1408,8 +1428,8 @@ impl AgentUi for Terminal {
         // In panels, pads part the question from its heading and from its answer.
         let pad = self.pad(self.outcome);
         let mut block = pad.clone();
-        for line in self.markdown_rows(message, width) {
-            block += &gutter.row(false, &line);
+        for (index, line) in self.markdown_rows(message, width).iter().enumerate() {
+            block += &gutter.row(index == 0, line);
             block.push('\n');
         }
         block += match pad.is_empty() {
@@ -1417,7 +1437,7 @@ impl AgentUi for Terminal {
             false => pad,
         }
         .as_str();
-        self.padded_above = self.design == Design::Panels;
+        self.asked = true;
         self.err(&block);
     }
     fn choose(
@@ -1594,7 +1614,7 @@ impl Terminal {
     /// when the results are shown whole.
     /// The rows of a running `subagent` call's children, as its result shows them.
     pub(super) fn running_subagents(&mut self, shown: &Children) {
-        let gutter = self.design.output(self.outcome, self.width(), self.marked);
+        let gutter = self.output_gutter(self.outcome);
         let width = self.width().saturating_sub(gutter.columns).max(20);
         let rows = children::rows(shown, &self.look(width));
         self.padded(self.outcome, &gutter, &rows);
@@ -1622,7 +1642,7 @@ impl Terminal {
         if let Some((command, include)) = self.command.take() {
             return self.command_block(&command, include, output, None);
         }
-        let gutter = self.design.output(self.outcome, self.width(), self.marked);
+        let gutter = self.output_gutter(self.outcome);
         let width = self.width().saturating_sub(gutter.columns).max(20);
         let shown = match self.full {
             true => Shown::All,
@@ -1849,7 +1869,8 @@ impl Terminal {
             true => self.width(),
             false => usize::MAX,
         };
-        let Some(gutter) = self.design.prompt(self.width(), self.marked) else {
+        let gutter = (self.design.prompt(self.width(), self.marked)).filter(|_| self.color);
+        let Some(gutter) = gutter else {
             // The editor's rows, its `>` in the accent and the text bold, unlike a draft's.
             for row in editor::prompt_rows(prompt, width, self.marked) {
                 let (mark, text) = row.split_at(row.len().min(2));
@@ -2288,16 +2309,16 @@ to expand\n(exit 2)"
         };
         let lines: Vec<String> = text.lines().map(plain).collect();
         let at = |line: &str| lines.iter().position(|shown| shown == line);
-        let first = at("  1").expect("the first output line");
-        let numbers: Vec<_> = (1..=12).map(|n| format!("  {n}")).collect();
-        assert_eq!(lines[first..first + 12], numbers);
+        let first = at("  ⎿  1").expect("the first output line");
+        let numbers: Vec<_> = (2..=12).map(|n| format!("     {n}")).collect();
+        assert_eq!(lines[first + 1..first + 12], numbers);
         // A long line wraps instead of being cut.
-        let read = at("● read a.txt").unwrap();
-        assert_eq!(lines[read + 1], "  word word word word word");
-        assert_eq!(lines[read + 2], "  word word word word word");
-        assert!(at("  +50 line 50").is_some(), "{lines:?}");
+        let read = at("● read(a.txt)").unwrap();
+        assert_eq!(lines[read + 1], "  ⎿  word word word word word");
+        assert_eq!(lines[read + 2], "     word word word word word");
+        assert!(at("     +50 line 50").is_some(), "{lines:?}");
         assert!(!text.contains("more lines") && !text.contains("earlier lines"));
-        assert!(at("Counted to 12.").is_some(), "{lines:?}");
+        assert!(at("● Counted to 12.").is_some(), "{lines:?}");
         assert!(text.contains(style::REASONING.get()));
     }
 
@@ -2327,25 +2348,38 @@ to expand\n(exit 2)"
         let text = ui.captured().replace(FROM, "");
         let lines: Vec<&str> = text.lines().collect();
         let dim = |text: &str| format!("{}{text}{RESET}", style::TOOL_OUTPUT);
-        let print = |n| format!("  {SYNTAX_TYPE}print{RESET}({SYNTAX_STRING}'{n}'{RESET})");
-        let mut expected = vec![
-            format!("  {SYNTAX_KEYWORD}fn{RESET} {SYNTAX_FUNCTION}a{RESET}() {{}}"),
-            format!("  {SYNTAX_COMMENT}// x{RESET}"),
-            format!("  {}", dim("")),
+        let corner = format!("  {}⎿{RESET}  ", style::MUTED);
+        let lead = |n| {
+            if n == 1 {
+                corner.clone()
+            } else {
+                "     ".into()
+            }
+        };
+        let print = |n| {
             format!(
-                "  {}",
+                "{}{SYNTAX_TYPE}print{RESET}({SYNTAX_STRING}'{n}'{RESET})",
+                lead(n)
+            )
+        };
+        let mut expected = vec![
+            format!("{corner}{SYNTAX_KEYWORD}fn{RESET} {SYNTAX_FUNCTION}a{RESET}() {{}}"),
+            format!("     {SYNTAX_COMMENT}// x{RESET}"),
+            format!("     {}", dim("")),
+            format!(
+                "     {}",
                 dim("[Showing lines 1-2 of 9. Use offset=3 to continue.]")
             ),
             String::new(),
         ];
         expected.extend((1..=10).map(print));
         expected.push(format!(
-            "  {}",
+            "     {}",
             dim("… (2 more lines, 12 total, Ctrl+O to expand)")
         ));
         expected.extend([
             String::new(),
-            format!("  {}", dim("fn a() {}")),
+            format!("{corner}{}", dim("fn a() {}")),
             String::new(),
         ]);
         assert_eq!(lines, expected);
@@ -2358,7 +2392,7 @@ to expand\n(exit 2)"
             Some(&ToolDetail::Read("a.rs".into())),
             false,
         );
-        assert_eq!(ui.captured(), "  fn a() {}\n\n");
+        assert_eq!(ui.captured(), "  ⎿  fn a() {}\n\n");
     }
 
     #[test]
@@ -2375,13 +2409,13 @@ to expand\n(exit 2)"
             ui.tool_result("read", &read, Some(&detail), false);
             ui.captured().replace(FROM, "")
         };
-        let dim = |text: &str| format!("  {}{text}{RESET}", style::TOOL_OUTPUT);
-        let bullet = |n| format!("  {}-{RESET} item {n}", style::LIST_BULLET);
+        let dim = |text: &str| format!("     {}{text}{RESET}", style::TOOL_OUTPUT);
+        let bullet = |n| format!("     {}-{RESET} item {n}", style::LIST_BULLET);
         let note = dim("[Showing lines 1-12 of 30. Use offset=13 to continue.]");
         let mut cut = vec![
-            format!("  {TITLE}Title{RESET}"),
+            format!("  {}⎿{RESET}  {TITLE}Title{RESET}", style::MUTED),
             String::new(),
-            format!("  Some {STRONG}bold{RESET} text."),
+            format!("     Some {STRONG}bold{RESET} text."),
         ];
         cut.extend((4..=10).map(bullet));
         let mut whole = cut.clone();
@@ -2404,11 +2438,14 @@ to expand\n(exit 2)"
             .map(String::from)
             .into();
         source.extend((4..=10).map(|n| format!("- item {n}")));
-        let mut expected: Vec<String> = (source.iter())
-            .map(|line| format!("  {line}").trim_end().to_owned())
+        let mut expected: Vec<String> = (source.iter().enumerate())
+            .map(|(index, line)| match index {
+                0 => format!("  ⎿  {line}"),
+                _ => format!("     {line}").trim_end().to_owned(),
+            })
             .collect();
         expected.extend([
-            "  … (4 more lines, 14 total, Ctrl+O to expand)".into(),
+            "     … (4 more lines, 14 total, Ctrl+O to expand)".into(),
             String::new(),
         ]);
         assert_eq!(plain.lines().collect::<Vec<_>>(), expected);
@@ -2416,7 +2453,7 @@ to expand\n(exit 2)"
         let mut ui = Terminal::new(Arc::new(AtomicBool::new(false)), false);
         ui.capture = Some((String::new(), 80));
         ui.tool_result("read", "# Title", Some(&detail), false);
-        assert_eq!(ui.captured(), "  # Title\n\n");
+        assert_eq!(ui.captured(), "  ⎿  # Title\n\n");
     }
 
     #[test]
@@ -2447,15 +2484,15 @@ to expand\n(exit 2)"
         assert_eq!(
             shown(false, &skill, false),
             [
-                format!("● [skill] release-notes:1-40{expand}"),
+                format!("● [skill](release-notes:1-40){expand}"),
                 String::new()
             ]
         );
         assert_eq!(
             shown(true, &skill, false),
             [
-                "● read ~/skills/release-notes/SKILL.md:1-40",
-                "  Release notes",
+                "● read(~/skills/release-notes/SKILL.md:1-40)",
+                "  ⎿  Release notes",
                 ""
             ]
         );
@@ -2463,8 +2500,8 @@ to expand\n(exit 2)"
         assert_eq!(
             shown(false, &resource, true),
             [
-                format!("● read resource CLAUDE.md{expand}"),
-                "  Error: no such file".into(),
+                format!("● read resource(CLAUDE.md){expand}"),
+                "  ⎿  Error: no such file".into(),
                 String::new()
             ]
         );
@@ -2476,7 +2513,13 @@ to expand\n(exit 2)"
         printed.tool_result("read", "text", None, false);
         assert_eq!(
             lines(printed),
-            ["● read docs README.md", "", "● read a.txt", "  text", ""]
+            [
+                "● read docs(README.md)",
+                "",
+                "● read(a.txt)",
+                "  ⎿  text",
+                ""
+            ]
         );
     }
 
@@ -2504,7 +2547,7 @@ to expand\n(exit 2)"
             let text = ui.captured();
             let mut plain = String::new();
             let mut escape = Escape::None;
-            let marker = |c| [FROM, JOINED, SPACE].contains(&c);
+            let marker = |c| [FROM, JOINED, SPACE, style::Band::Prompt.mark()].contains(&c);
             plain.extend(text.chars().filter(|&c| !escape.step(c) && !marker(c)));
             plain
         };
@@ -2513,9 +2556,9 @@ to expand\n(exit 2)"
         let points: String = (1..=10).map(|n| format!("Point {n}\n")).collect();
         assert!(
             cut.starts_with(
-                "> /rs:loop\n[command] rs:loop, sent as 3 lines (Ctrl+O to expand)\n\n\
-                 > /skill:pdf form.pdf\n[skill] pdf, sent as 3 lines (Ctrl+O to expand)\n\n\
-                 > @notes.md What?\n… (sent as 4 lines, Ctrl+O to expand)\n\n\
+                "❯ /rs:loop\n[command] rs:loop, sent as 3 lines (Ctrl+O to expand)\n\n\
+                 ❯ /skill:pdf form.pdf\n[skill] pdf, sent as 3 lines (Ctrl+O to expand)\n\n\
+                 ❯ @notes.md What?\n… (sent as 4 lines, Ctrl+O to expand)\n\n\
                  [compaction] The earlier conversation is summarized\n\n"
             ),
             "{cut:?}"
@@ -2537,9 +2580,9 @@ to expand\n(exit 2)"
         let whole = shown(true);
         assert!(
             whole.starts_with(
-                "> /rs:loop\n[command] rs:loop\n\nBuild\n\nGo.\n\n> /skill:pdf form.pdf\n\
+                "❯ /rs:loop\n[command] rs:loop\n\nBuild\n\nGo.\n\n❯ /skill:pdf form.pdf\n\
                  [skill] pdf\n\nReferences are relative to /s/pdf.\n\nFill forms.\n\n\
-                 > @notes.md What?\n\n"
+                 ❯ @notes.md What?\n\n"
             ),
             "{whole:?}"
         );
@@ -2660,15 +2703,15 @@ to expand\n(exit 2)"
         };
         assert_eq!(
             shown(false),
-            "● get_command /rs:read 42\n  … (3 lines, Ctrl+O to expand)\n\n● get_command \
-/rs:edit\n  … (1 line, Ctrl+O to expand)\n\n● get_command /rs:nope\n  ERROR: unknown command \
-'rs:nope'.\n\n"
+            "● get_command(/rs:read 42)\n  ⎿  … (3 lines, Ctrl+O to expand)\n\n● \
+get_command(/rs:edit)\n  ⎿  … (1 line, Ctrl+O to expand)\n\n● get_command(/rs:nope)\n  ⎿  \
+ERROR: unknown command 'rs:nope'.\n\n"
         );
         let whole = shown(true);
         assert!(
             whole.starts_with(
-                "● get_command /rs:read 42\n  Read issue 42.\n  \n  Then stop.\n\n● \
-get_command /rs:edit\n  Edit\n\n"
+                "● get_command(/rs:read 42)\n  ⎿  Read issue 42.\n     \n     Then stop.\n\n● \
+get_command(/rs:edit)\n  ⎿  Edit\n\n"
             ),
             "{whole:?}"
         );
@@ -2690,26 +2733,26 @@ Target\n![a](https://x.example/a.png) <!-- hid -->\n```\n````";
             plain.extend(text.chars().filter(|&c| !escape.step(c) && !marker(c)));
             plain
         };
-        let result = "  Create issue publication verified:\n  https://github.com/o/r/issues/5\n";
+        let result =
+            "  ⎿  Create issue publication verified:\n     https://github.com/o/r/issues/5\n";
         assert_eq!(
             shown(false, None),
-            format!("● create_issue Fix it\n{result}\n")
+            format!("● create_issue(Fix it)\n{result}\n")
         );
         let detail = ToolDetail::Publication(payload.into());
         assert_eq!(
             shown(false, Some(&detail)),
             format!(
-                "● create_issue Fix it\n{result}  … (the issue, 14 lines, Ctrl+O to \
+                "● create_issue(Fix it)\n{result}     … (the issue, 14 lines, Ctrl+O to \
 expand)\n\n"
             )
         );
         assert_eq!(
             shown(true, Some(&detail)),
-            format!(
-                "● create_issue Fix it\n  Title\n\n  ```\n    Fix it\n  ```\n\n  Body\n\n  ```\n    \
-It **breaks**\\u{{1b}}[2J.\n    ## Target\n    ![a](https://x.example/a.png) <!--\n    hid -->\n    \
-```\n  ```\n\n{result}\n"
-            )
+            "● create_issue(Fix it)\n  ⎿  Title\n\n     ```\n       Fix it\n     ```\n\n     \
+Body\n\n     ```\n       It **breaks**\\u{1b}[2J.\n       ## Target\n       \
+![a](https://x.example/a.png)\n       <!-- hid -->\n       ```\n     ```\n\n     Create issue \
+publication verified:\n     https://github.com/o/r/issues/5\n\n"
         );
     }
 
@@ -2746,7 +2789,7 @@ It **breaks**\\u{{1b}}[2J.\n    ## Target\n    ![a](https://x.example/a.png) <!-
         ui.assistant("The start of the reply that\nwraps.");
         assert_eq!(
             plain(&ui.captured()),
-            "> go\n\nThe start of the reply that\nwraps.\n\n"
+            "\u{11}❯ go\n\n● The start of the reply that\n  wraps.\n\n"
         );
     }
 

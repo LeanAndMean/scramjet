@@ -1112,14 +1112,14 @@ def screen_idle(read, until, send, output):
 
 def printed_command(command):
     def script(read, until, send, output):
-        until(b'bash ' + command.encode())
+        until(b'bash(' + command.encode())
         started(command)
     return script
 
 
 def printed_running(command):
     def script(read, until, send, output):
-        until(b'bash ' + command.encode())
+        until(b'bash(' + command.encode())
         started(command)
         until('Running'.encode())
     return script
@@ -1133,7 +1133,7 @@ def status_line_removed(output):
 
 
 def printed_cancelled_twice(read, until, send, output):
-    until(b'bash setsid')
+    until(b'bash(setsid')
     read(.3)
     # The first cancels the turn, the second exits while the cancellation waits for the output.
     send(b'\x03')

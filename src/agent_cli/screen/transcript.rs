@@ -602,7 +602,7 @@ mod tests {
             .collect();
         assert_eq!(
             shown,
-            ["First line.", "", "Second.", "", "Autopilot is on", ""]
+            ["● First line.", "", "Second.", "", "Autopilot is on", ""]
         );
         assert_eq!(text(&transcript.parts[0]), ["First line.\n\nSecond."]);
         // The next reply starts under it all.
@@ -654,8 +654,8 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "● bash make",
-                "building",
+                "● bash(make)",
+                "⎿  building",
                 "built",
                 "",
                 "Autopilot is on",
@@ -715,17 +715,31 @@ mod tests {
                 .collect()
         };
         // The third call has not started: it shows nothing yet.
-        let running = ["● bash seq 1 2", "1", "2", "", "● bash seq 3 4", "3", ""];
+        let running = [
+            "● bash(seq 1 2)",
+            "⎿  1",
+            "2",
+            "",
+            "● bash(seq 3 4)",
+            "⎿  3",
+            "",
+        ];
         assert_eq!(shown(&mut transcript)[2..], running);
         let result = Event::ToolResult("bash".into(), "1\n2\n".into(), None, false, ago(3));
         transcript.push_call(0, result);
         let ended = shown(&mut transcript);
         // It took what it took when it ended, however late it renders.
-        assert_eq!(ended[2..6], ["● bash seq 1 2", "1", "2", "Took 2.0s"]);
-        assert_eq!(ended[ended.len() - 4..], ["", "● bash seq 3 4", "3", ""]);
+        assert_eq!(ended[2..6], ["● bash(seq 1 2)", "⎿  1", "2", "Took 2.0s"]);
+        assert_eq!(
+            ended[ended.len() - 4..],
+            ["", "● bash(seq 3 4)", "⎿  3", ""]
+        );
         // What follows the calls comes after them all, a running one's block ended first.
         transcript.push(Event::Assistant("Done.".into()));
-        assert_eq!(shown(&mut transcript)[ended.len() - 1..], ["", "Done.", ""]);
+        assert_eq!(
+            shown(&mut transcript)[ended.len() - 1..],
+            ["", "● Done.", ""]
+        );
     }
 
     #[test]
@@ -755,7 +769,10 @@ mod tests {
                 .any(|line| line.contains("earlier lines, Ctrl+O to expand")),
             "{cut:?}"
         );
-        assert_eq!(cut[cut.len() - 2..], ["✓ done", ""]);
+        assert_eq!(
+            cut[cut.len() - 2..],
+            [format!("{}  ✓ done", style::RESET), "".into()]
+        );
         let kept = std::mem::take(&mut transcript.parts[0].lines);
         transcript.render(look(40, false), &hide);
         assert!(transcript.parts[0].lines.is_empty());
@@ -771,7 +788,8 @@ mod tests {
         assert_eq!(transcript.line(done), whole.len() - 2);
         transcript.render(look(40, false), &hide);
         assert_eq!(transcript.line(done), cut.len() - 2);
-        assert_eq!(window(&transcript, transcript.line(done), 1), ["✓ done"]);
+        let done_row = format!("{}  ✓ done", style::RESET);
+        assert_eq!(window(&transcript, transcript.line(done), 1), [done_row]);
     }
 
     /// Turns as a resumed session shows them, each with a result `lines` long.
@@ -854,7 +872,7 @@ mod tests {
             transcript
                 .window(0, usize::MAX)
                 .iter()
-                .any(|line| line.shown == "more")
+                .any(|line| plain(&line.shown) == "  more")
         );
     }
 
@@ -876,7 +894,7 @@ mod tests {
                 .filter(|line| line.source.as_deref() == Some(reply))
                 .map(|line| plain(&line.shown))
                 .collect();
-            assert_eq!(sourced, ["Use bold text.", "", "- one"], "{lines:?}");
+            assert_eq!(sourced, ["● Use bold text.", "  ", "  - one"], "{lines:?}");
             let first = lines.iter().position(|line| line.source.is_some()).unwrap();
             let (from, whole) = transcript.reply(first + 2);
             assert_eq!((from, whole.len()), (first, 3));
@@ -910,7 +928,7 @@ mod tests {
             selection::text(&lines[..lines.len() - 1], 0, usize::MAX),
             format!(
                 "{prompt}\n\nRun cargo test --offline --no-fail-fast to see:\n\n\
-                - every failing test with its output\n\n● bash {command}\n{output}"
+                - every failing test with its output\n\n● bash({command})\n{output}"
             )
         );
         // Previews wrap long lines too, and a copy joins them again.
@@ -918,7 +936,7 @@ mod tests {
         let lines = transcript.window(0, 100);
         let first = lines
             .iter()
-            .position(|line| plain(&line.shown) == "  test a ... ok");
+            .position(|line| plain(&line.shown) == "  ⎿  test a ... ok");
         let first = first.unwrap_or_else(|| panic!("{lines:?}"));
         let end = lines
             .iter()
@@ -977,25 +995,28 @@ mod tests {
         assert_eq!(
             rows(&classic),
             [
-                "> fix the test",
+                "❯ fix the test",
                 "",
-                "Looking at it.",
+                "  Looking at it.",
                 "",
-                "● bash cargo test",
-                "  1 failed",
-                "  Command exited with code 101",
-                "  Took 2.0s",
+                "● bash(cargo test)",
+                "  ⎿  1 failed",
+                "     Command exited with code 101",
+                "     Took 2.0s",
                 "",
-                "It fails.",
+                "● It fails.",
                 "",
-                "> again",
+                "✻ Worked for 1m 15s",
                 "",
-                "● bash make",
-                "  building",
+                "❯ again",
+                "",
+                "● bash(make)",
+                "  ⎿  building",
                 "",
             ]
         );
-        assert!(classic.iter().all(|(_, band)| band.is_none()));
+        let mut banded = classic.iter().filter(|(_, band)| band.is_some());
+        assert!(banded.all(|(row, _)| plain(row).starts_with('❯')));
         assert_eq!(
             rows(&shown_in(Design::Rails)),
             [
@@ -1236,6 +1257,33 @@ mod tests {
     }
 
     #[test]
+    fn in_classic_a_question_opens_its_calls_block_and_the_answer_goes_on_under_it() {
+        let hide = Arc::new(AtomicBool::new(false));
+        let mut transcript = Transcript::default();
+        let call = Event::ToolCall("get_scramjet_user_input".into(), String::new(), None);
+        transcript.push(call);
+        transcript.push(Event::ToolRunning(Instant::now()));
+        transcript.push(Event::Question("Delete it?".into()));
+        let at = Instant::now();
+        let answer = "Answer: Yes".into();
+        let result = Event::ToolResult("get_scramjet_user_input".into(), answer, None, false, at);
+        transcript.push(result);
+        transcript.render(look(40, false), &hide);
+        let lines = transcript.window(0, 100).into_iter();
+        let rows: Vec<_> = lines.map(|line| plain(&line.shown)).collect();
+        assert_eq!(
+            rows,
+            [
+                "● get_scramjet_user_input",
+                "  ⎿  Delete it?",
+                "",
+                "     Answer: Yes",
+                "",
+            ]
+        );
+    }
+
+    #[test]
     fn a_card_is_closed_while_its_question_is_asked_and_holds_the_answer_once_given() {
         let hide = Arc::new(AtomicBool::new(false));
         let mut transcript = Transcript::default();
@@ -1317,14 +1365,11 @@ mod tests {
                 .clone()
         };
         let mark = |outcome: Outcome| format!("{}●{}", outcome.style(), style::RESET);
-        assert!(row("● bash cargo").contains(&mark(Outcome::Failed)));
-        assert!(row("● bash make").contains(&mark(Outcome::Running)));
-        assert!(row("● bash make").contains(style::TOOL_NAME.get()));
-        let prompt = row("> again");
-        assert!(
-            prompt.contains(&format!("{}>", style::PROMPT_MARK)),
-            "{prompt:?}"
-        );
+        assert!(row("● bash(cargo").contains(&mark(Outcome::Failed)));
+        assert!(row("● bash(make").contains(&mark(Outcome::Running)));
+        assert!(row("● bash(make").contains(style::TOOL_NAME.get()));
+        let prompt = row("❯ again");
+        assert!(prompt.contains(&format!("{}❯", style::MUTED)), "{prompt:?}");
         assert!(prompt.contains(style::PROMPT_TEXT.get()), "{prompt:?}");
     }
 

@@ -7,7 +7,9 @@ use super::text::{FROM, UNTIL, Wrap, columns, plain, visible};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Design {
-    /// `>` before prompts, a `●` line for each call in the color of how it went, dim reasoning.
+    /// After Claude Code: a prompt after `❯` on its band, a `●` line for each call in the color
+    /// of how it went, `name(arguments)`, its output under a `⎿`, a `●` before each reply, dim
+    /// reasoning, and a line saying how long a turn worked once it ends.
     #[default]
     Classic,
     /// A rail down the left of each block: the accent's beside prompts, a row above and below,
@@ -84,7 +86,13 @@ impl Design {
     pub(super) fn prompt(self, width: usize, marked: bool) -> Option<Gutter> {
         let mark = |text: &str| format!("{}{text}{}", style::PROMPT_MARK, style::RESET);
         match self {
-            Self::Classic => None,
+            Self::Classic => Some(Gutter::new(
+                &format!("{}❯{} ", style::MUTED, style::RESET),
+                "  ",
+                2,
+                Some(Band::Prompt),
+                marked,
+            )),
             Self::Rails => Some(Gutter::same(&format!("{} ", mark("▌")), 2, None, marked)),
             Self::Panels => Some(Gutter::new(
                 &format!(" {} ", mark("›")),
@@ -162,9 +170,10 @@ impl Design {
         }
     }
 
-    /// The style a sent prompt's text is in: bold but on outline's band, which tells it apart.
+    /// The style a sent prompt's text is in: bold but on classic's and outline's band, which
+    /// tells it apart.
     pub(super) fn prompt_text(self) -> Style {
-        match self == Self::Outline && Band::Prompt.painted() {
+        match matches!(self, Self::Classic | Self::Outline) && Band::Prompt.painted() {
             true => style::PROMPT_PLAIN,
             false => style::PROMPT_TEXT,
         }
@@ -200,15 +209,17 @@ impl Design {
     /// What goes before each row of reasoning; `None`: nothing.
     pub(super) fn reasoning(self, marked: bool) -> Option<Gutter> {
         match self {
-            Self::Classic => None,
             Self::Rails | Self::Timeline => {
                 let rail = format!("{}┊{} ", style::RAIL, style::RESET);
                 Some(Gutter::same(&rail, 2, None, marked))
             }
             Self::Panels => Some(Gutter::same(" ", 1, None, marked)),
-            Self::Cards | Self::Tinted | Self::Ribbons | Self::Outline | Self::Mono => {
-                Some(Gutter::same("  ", 2, None, marked))
-            }
+            Self::Classic
+            | Self::Cards
+            | Self::Tinted
+            | Self::Ribbons
+            | Self::Outline
+            | Self::Mono => Some(Gutter::same("  ", 2, None, marked)),
             Self::Margin => Some(Gutter::new(
                 &label("think", style::THOUGHT_LABEL),
                 MARGIN_BLANK,
@@ -255,7 +266,7 @@ impl Design {
                 Some(Gutter::new(&node, &spine_gutter(), 2, None, marked))
             }
             Self::Mono => Some(Gutter::same("  ", 2, None, marked)),
-            Self::Classic => None,
+            Self::Classic => Some(Gutter::new("● ", "  ", 2, None, marked)),
         }
     }
 
@@ -284,7 +295,7 @@ impl Design {
                 Some(Gutter::new(&mark, "  ", 2, None, marked))
             }
             Self::Panels => Some(Gutter::same(" ", 1, None, marked)),
-            Self::Classic => None,
+            Self::Classic => Some(Gutter::same("  ", 2, None, marked)),
         }
     }
 
@@ -292,9 +303,9 @@ impl Design {
     /// `(cancelled)`): nothing but the room that brings it to the replies' left edge.
     pub(super) fn message(self, marked: bool) -> Option<Gutter> {
         match self {
-            Self::Classic => None,
             Self::Panels => Some(Gutter::same(" ", 1, None, marked)),
-            Self::Rails
+            Self::Classic
+            | Self::Rails
             | Self::Cards
             | Self::Tinted
             | Self::Ribbons
@@ -386,7 +397,13 @@ impl Design {
         match self {
             Self::Classic => Gutter {
                 blank: String::new(),
-                ..Gutter::same("  ", 2, None, marked)
+                ..Gutter::new(
+                    &format!("  {}⎿{}  ", style::MUTED, style::RESET),
+                    "     ",
+                    5,
+                    None,
+                    marked,
+                )
             },
             Self::Rails | Self::Timeline => rail("│"),
             Self::Panels => Gutter::same(" ", 1, Some(outcome.band()), marked),
@@ -919,6 +936,15 @@ impl Gutter {
     pub(super) fn boxed(band: Band, marked: bool) -> Self {
         Self::same(" ", 1, Some(band), marked)
     }
+    /// As it is, its styles left out.
+    pub(super) fn plain(self) -> Self {
+        Self {
+            first: plain(&self.first),
+            rest: plain(&self.rest),
+            blank: plain(&self.blank),
+            ..self
+        }
+    }
     /// Row `row` of the block, the first if `first`.
     pub(super) fn row(&self, first: bool, row: &str) -> String {
         let lead = match (row.is_empty(), first) {
@@ -1291,7 +1317,8 @@ mod tests {
             (Some("─".repeat(5)), None)
         );
         let classic = Design::Classic.output(Outcome::Done, 40, true);
-        assert_eq!(classic.row(false, "x"), format!("  {FROM}x"));
+        assert_eq!(plain(&classic.row(true, "x")), format!("  ⎿  {FROM}x"));
+        assert_eq!(classic.row(false, "x"), format!("     {FROM}x"));
         assert_eq!(classic.row(false, ""), "");
         let panels = Design::Panels.prompt(40, false).unwrap();
         // In 16 colors, as here, an edge in the accent stands for the prompt's band.

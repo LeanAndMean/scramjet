@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.474.0 — The classic look after Claude Code's
+
+### Changed
+
+- The `classic` look follows Claude Code's transcript: each prompt after a `❯` on a band, a call as `name(arguments)` with its output under a `⎿`, a `●` before each reply, reasoning and notices two columns in, and a quiet `✻ Worked for` line where a turn that ran calls ends. Printed output (`-p`) shows calls the same way, and its prompts with `>` as before when not on a terminal.
+
 ## 2.473.0 — The composer bottom after Codex's
 
 ### Changed
