@@ -226,6 +226,15 @@ Users without access to a private package's GitHub repository (the private provi
 
 Item 142, after the release that holds 141: a model that reasons but takes no effort setting (the proxy's Ergo) gets a form of its own in Scramjet, where today `reasoning: true` with no levels means "any level" (`src/agent/providers.rs`), and the catalog reader handles an empty effort list (`src/agent/catalog.rs`).
 
+### Old tool names, the model list's order and others' files (steer of 2026-12-04)
+
+Agreed:
+
+1. **Item 143, the old tool names go.** `report_scramjet_command_status`, `suggest_scramjet_next_steps` and `delegate`, which item 120 kept accepted beside `handoff` and `get_command`, are no longer offered or accepted as tools: from 2026-11-30 to 2026-12-04 about 340 sessions in 9 projects (Opus, Sonnet, GPT-6.2-astra, Ergo) called the new names, and only two processes started before 2.440.0 the old ones. What reads them where they are history stays: the lint's warning on command files naming them, and the prior-session hint for journals written with them. `delegate-only: true` in a command's frontmatter is a key, not the tool, and stays read.
+2. **Item 144, `/model`'s all-models list sorted** (`LeanAndMean/scramjet#20`): within each provider the model IDs are listed A to Z, ignoring case; the current model's provider stays first and the other providers keep their order; the scoped list and Ctrl+P keep theirs. Written by the loop, not taken from the issue's diff.
+3. **Item 145, another user's files narrowed** (b000687, 0.99.0): a file or directory another user owns is still left out above the project and where the project's directory is writable by others (`/tmp`), but within a project the user chose it loads, so a colleague's shared project keeps its `CLAUDE.md`, commands and agents. The loop decides the details, each a `Choice:`.
+4. Kept: 63cb8f6's question before a write a symlink leads out of the project (only under `--ask`, making that check say what it does) and 19a1967's project agents' approval the model cannot skip (it serves the user's default). A project's `autonomy.yaml` may loosen the user's edges, as in Scramjet 1: it is the repository's own workflow; not built.
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
