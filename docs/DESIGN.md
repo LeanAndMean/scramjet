@@ -235,6 +235,14 @@ Agreed:
 3. **Item 145, another user's files narrowed** (b000687, 0.99.0): a file or directory another user owns is still left out above the project and where the project's directory is writable by others (`/tmp`), but within a project the user chose it loads, so a colleague's shared project keeps its `CLAUDE.md`, commands and agents. The loop decides the details, each a `Choice:`.
 4. Kept: 63cb8f6's question before a write a symlink leads out of the project (only under `--ask`, making that check say what it does) and 19a1967's project agents' approval the model cannot skip (it serves the user's default). A project's `autonomy.yaml` may loosen the user's edges, as in Scramjet 1: it is the repository's own workflow; not built.
 
+### The looks kept, and the defaults made clear (fourth steer of 2026-12-04)
+
+Agreed, after the user tried 2.476.0's build and found the looks after their models (2.472.0–2.476.0) bland and little changed:
+
+1. **Items 83 and 86 settled:** every look, bottom and banner stays, under its name today, for now: nothing dropped or renamed (the names are neutral by the trademark research, [THEMES.md](THEMES.md)). The five after their models stay as the pass left them: no color given back, no calls folded as their models' main views fold them.
+2. **No other look in Flightdeck for the time being:** its page keeps drawing `tinted` (and `panels`), any other look as `tinted`, as it does since its steer of 2026-11-30.
+3. **Item 146, the defaults made clear:** a user who tries other looks should not lose track of the recommended one. Where the look, bottom and banner are chosen (`/settings`' rows and their descriptions, which list the choices naming none the default today, `src/agent_cli/settings.rs`), and the theme where it has one, the default is marked as the one recommended, so the user can go back to it; the guides say it too. The loop decides the details, each a `Choice:`.
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
