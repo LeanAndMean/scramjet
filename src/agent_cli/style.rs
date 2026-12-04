@@ -365,7 +365,51 @@ pub(super) fn trail() -> &'static [String] {
     let table = *TABLE
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    &table[SPECS.len() + 1 + BANDS.len()..]
+    let start = SPECS.len() + 1 + BANDS.len();
+    &table[start..start + TRAIL]
+}
+
+/// The steps of a fade from the muted color, for the working animations.
+pub(super) const FADE: usize = 6;
+
+/// The escape sequence of `step` of `FADE` from the muted color to the accent, or with `text`
+/// to the text's color, in the theme in use.
+pub(super) fn fade(text: bool, step: usize) -> &'static str {
+    let table = *TABLE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let start = SPECS.len() + 1 + BANDS.len() + TRAIL + FADE * usize::from(text);
+    &table[start + step.min(FADE - 1)]
+}
+
+/// The fades from the muted color to the accent, then to the text's color: blended in OKLab
+/// where both are exact, else the muted color's half way and the other's after it.
+fn fade_table(theme: &Theme, mode: Mode, sequence: impl Fn(&Spec) -> String) -> Vec<String> {
+    let exact = |token| match theme.color(token) {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        _ => None,
+    };
+    let of = |token| {
+        sequence(&Spec {
+            attributes: &[],
+            color: Some(token),
+        })
+    };
+    [Token::Accent, Token::Text]
+        .into_iter()
+        .flat_map(|to| (0..FADE).map(move |step| (to, step as f64 / (FADE - 1) as f64)))
+        .map(|(to, along)| match (exact(Token::Muted), exact(to)) {
+            (Some(from), Some(to)) => {
+                let (r, g, b) = super::palette::mix(from, to, along);
+                match Color::Rgb(r, g, b).foreground(mode) {
+                    Some(parameter) => format!("\x1b[{parameter}m"),
+                    None => String::new(),
+                }
+            }
+            _ if along < 0.5 => of(Token::Muted),
+            _ => of(to),
+        })
+        .collect()
 }
 
 /// The trail's colors: from the background through the headings' color to the accent, blended
@@ -443,6 +487,7 @@ fn table(theme: &Theme, mode: Mode) -> Vec<String> {
     table.push(base);
     table.extend(bands);
     table.extend(trail_table(theme, mode));
+    table.extend(fade_table(theme, mode, sequence));
     table
 }
 
@@ -522,7 +567,8 @@ mod tests {
         let trail = |name| {
             let theme = Theme::built_in(name).unwrap();
             let table = table(&theme, Mode::TrueColor);
-            let trail = table[SPECS.len() + 1 + BANDS.len()..].to_vec();
+            let start = SPECS.len() + 1 + BANDS.len();
+            let trail = table[start..start + TRAIL].to_vec();
             (theme, trail)
         };
         let (theme, cells) = trail("scramjet-dark");

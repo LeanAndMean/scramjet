@@ -4,6 +4,7 @@
 
 use super::transcript::Look;
 use super::{App, Open, Shown};
+use crate::agent_cli::animation;
 use crate::agent_cli::bottom::{self, Bottom, Pads};
 use crate::agent_cli::design;
 use crate::agent_cli::editor::{Draft, Note, terminal_size};
@@ -12,7 +13,7 @@ use crate::agent_cli::record::Event;
 use crate::agent_cli::selection::{self, Line};
 use crate::agent_cli::settings::{Layout, scramjet_level};
 use crate::agent_cli::style::{self, Band};
-use crate::agent_cli::terminal::{COOLING, elapsed, retrying, spinner, waiting_for};
+use crate::agent_cli::terminal::{COOLING, elapsed, retrying, waiting_for};
 use crate::agent_cli::text::{Wrap, clip, columns, one_line, visible};
 use scramjet::agent::{Purpose, StreamProgress};
 use std::{
@@ -111,14 +112,7 @@ impl Activity {
             None => style::SPINNER,
         };
         match self.escape {
-            // Out of the status line's dim style, as Scramjet's accent color shows it.
-            Some(_) => format!(
-                "{}{}{} {}",
-                style::RESET,
-                spinner(color),
-                style::STATUS,
-                self.line(escape)
-            ),
+            Some(_) => animation::working(color, &self.line(escape), self.what.chars().count()),
             None => self.line(escape),
         }
     }
@@ -270,11 +264,12 @@ fn status_rows(
 impl App {
     /// The status line: what a running turn does and the note, and how far the view is from
     /// the end.
-    fn status(&self, width: usize) -> Vec<String> {
+    pub(super) fn status(&self, width: usize) -> Vec<String> {
         // Escape goes back to the end, lets a selection go or closes completion first.
         let escape = self.top.is_none() && self.selection.is_none() && !self.draft.completing();
         let handed = self.handed.as_ref().map(|(waiting, _)| waiting);
-        let activity = (self.activity.as_ref().or(handed)).map(|activity| activity.shown(escape));
+        let activity = (self.sampled.as_ref().or(self.activity.as_ref()).or(handed))
+            .map(|activity| activity.shown(escape));
         let below = self.last.saturating_sub(self.shown_top());
         // A list takes PgDn, and a dialog or the completion list Escape, but not from a selection.
         let page = !matches!(

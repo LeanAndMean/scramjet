@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.480.0 — The working animation
+
+### Added
+
+- An `animation` setting, the Appearance page's Animation row: what moves before the status row's text while the agent works. `braille`, Scramjet's spinner, stays the default; `contrail` flies a `━━▶` in the banner's trail colors, `pulse` fades a dot to the accent and back, `shimmer` sweeps a highlight over what the agent does, `scan` sweeps a short bar back and forth, and `still` does not move.
+- The Appearance page's sample session runs the chosen animation in its status row, as during its running call, so each can be seen before leaving `/settings`.
+
 ## 2.479.0 — An Appearance page
 
 ### Changed

@@ -156,7 +156,7 @@ For one run, as Claude Code's, `--mcp-config FILE` (or the JSON itself, `--mcp-c
 
 ## Themes, looks, banners and bottoms
 
-`/settings` → Display → Appearance holds the theme, the look, the bottom and the banner on a page of their own, with a sample session (a banner, a turn that fails a test, edits and passes it, a `!` command, a compaction, a notice and a running call) in the conversation's place: Enter or Left and Right step the look, the bottom and the banner, and the sample and the bottom show each at once; Enter on Theme opens the themes over the same sample. Escape goes back to the settings and the conversation, where it was.
+`/settings` → Display → Appearance holds the theme, the look, the bottom, the banner and the working animation on a page of their own, with a sample session (a banner, a turn that fails a test, edits and passes it, a `!` command, a compaction, a notice and a running call, its status row running the animation) in the conversation's place: Enter or Left and Right step the look, the bottom, the banner and the animation, and the sample and the bottom show each at once; Enter on Theme opens the themes over the same sample. Escape goes back to the settings and the conversation, where it was.
 
 The themes, chosen in `/settings` → Appearance or with `/theme` (`theme`; `/theme NAME` uses one by name):
 
@@ -200,3 +200,14 @@ The bottom of the screen (the status row, the prompt and the footer; the `bottom
 - `composer`: as Codex's, the prompt or a dialog on the prompt's background (between rules in a theme without backgrounds), the prompt after a bold `›` in the thinking level's color, the output rate, the context's fill, the cost and the model on the row under it, where the session is under them.
 
 All but `pi` leave out the session's token counts and `auto`, which `/usage` and `/status` show. Every bottom shows the branch's open pull request after the branch, as `PR #N`, when the project's `origin` is on GitHub and `gh pr list` finds exactly one open from the branch; nothing when `gh` is missing or signed out. It is looked up again at the start, when the branch changes and after each turn or command.
+
+The working animation (the `animation` setting, Appearance's Animation row) is what moves before the status row's text while the agent works, in the full screen and in line mode:
+
+- `braille`, the default and the one recommended: Scramjet's braille spinner.
+- `contrail`: a short `━━▶` in the header banner's trail colors, flying across five cells.
+- `pulse`: a dot fading between the muted color and the accent.
+- `shimmer`: a dot, and a highlight sweeping across what the agent does (`Running`, `Thinking`), not its seconds.
+- `scan`: a short bar sweeping back and forth on a muted track.
+- `still`: a dot that does not move, for no motion.
+
+The fades and the trail's colors blend where the theme's colors are exact; in the terminal's own palette a pulse and a shimmer step between the two colors. While a request waits to be retried, each moves in the warning color alone.

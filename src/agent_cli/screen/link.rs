@@ -2,6 +2,7 @@
 //! interface during a turn, and the `Handle` that starts the thread and reads the user's input.
 
 use super::{Answer, App, Dialog, Input, Queue, Sides, ToScreen, stops_turn};
+use crate::agent_cli::animation;
 use crate::agent_cli::completion::Completions;
 use crate::agent_cli::editor::{Editor, Note};
 use crate::agent_cli::footer;
@@ -180,6 +181,7 @@ impl Link {
     pub(in crate::agent_cli) fn reloaded(&mut self, completions: Completions, settings: &Settings) {
         self.modes = (settings.steering_mode, settings.follow_up_mode);
         spelling::configure(settings.spell_check, settings.words().as_deref());
+        animation::set(settings.animation);
         self.send(ToScreen::Reloaded {
             completions,
             double_escape: settings.double_escape != DoubleEscape::Nothing,
@@ -387,6 +389,7 @@ impl Handle {
     ) -> io::Result<Self> {
         let modes = (settings.steering_mode, settings.follow_up_mode);
         spelling::configure(settings.spell_check, settings.words().as_deref());
+        animation::set(settings.animation);
         let (markdown_reads, copy_on_select) = (settings.markdown_reads, settings.copy_on_select);
         let copy_markdown = settings.copy_markdown;
         let (layout, terminal_progress) = (settings.layout, settings.terminal_progress);

@@ -94,6 +94,7 @@ impl Interactive {
         (themes, theme_options): (Themes, ThemeOptions),
     ) -> Result<Self, String> {
         let keybindings = keymap::load(settings.path());
+        super::animation::set(settings.animation);
         let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
         let kept = Arc::new(Mutex::new(super::login::Kept::of(agent.providers())));
         let screen = match terminal {

@@ -7,6 +7,7 @@
 //! to it through a `Handle` (`link.rs`). The thread's `App` keeps the conversation shown
 //! (`transcript.rs`), takes keys (`input.rs`) and the mouse (`mouse.rs`), and draws (`draw.rs`).
 
+use super::animation::next_frame;
 use super::background;
 use super::banner::{Banner, Opening};
 use super::bottom::Bottom;
@@ -23,7 +24,6 @@ use super::select::{Act, Picker, Routed, Spot, Toggle};
 use super::selection::Line;
 use super::settings::{Layout, MarkdownReads};
 use super::slash::{self, Builtin};
-use super::terminal::next_spin;
 use super::theme::Watched;
 use super::theme_editor::{self, ThemeEditor};
 use super::{external, job, style};
@@ -318,6 +318,9 @@ struct App {
     ready: bool,
     /// A turn runs, with what it does now.
     activity: Option<Activity>,
+    /// What the sample session's status line says while it is shown, its running call's, so the
+    /// working animation turns there as it is chosen.
+    sampled: Option<Activity>,
     /// The session runs a `!` command of its own, typed while no turn ran.
     session_shell: bool,
     /// Since the last turn ended, until the user sends or types something: `Waiting for you`,
@@ -415,6 +418,7 @@ impl App {
             efforts: EffortCycle::default(),
             ready: false,
             activity: None,
+            sampled: None,
             session_shell: false,
             handed: None,
             working: None,
@@ -544,8 +548,8 @@ impl App {
                 self.edge_scroll();
             }
             let since = self.drawn_at.elapsed();
-            let mut wait = match self.activity.is_some() {
-                true => next_spin(),
+            let mut wait = match self.activity.is_some() || self.sampled.is_some() {
+                true => next_frame(),
                 false if self.draft.searching() => TICK,
                 false => RESIZE_CHECK,
             };
@@ -902,6 +906,8 @@ impl App {
         };
         match (shown, self.conversation.take()) {
             (Some(preview), None) => {
+                let sampled = matches!(preview, Preview::Sample(_));
+                self.sampled = sampled.then(|| Activity::new("Running"));
                 let sample = match preview {
                     Preview::Report(view) => report_shown(view),
                     Preview::Sample(opening) => {
@@ -921,6 +927,7 @@ impl App {
                 self.top = Some(Place::START);
             }
             (None, Some((conversation, top))) => {
+                self.sampled = None;
                 self.transcript = conversation;
                 self.top = top;
             }
@@ -1860,6 +1867,9 @@ mod tests {
         assert!(shows(&mut app, "The words test fails. Fix it."));
         assert!(!shows(&mut app, "The real prompt"));
         assert_eq!(app.top, Some(Place::START));
+        // Its status line runs the working animation, as during its running call.
+        let status = |app: &App| crate::agent_cli::text::plain(&app.status(80).join("\n"));
+        assert!(status(&app).contains(" Running"), "{}", status(&app));
         // The next list over it, after a value changed, leaves the sample at its start.
         app.message(list(true));
         app.preview();
@@ -1871,5 +1881,6 @@ mod tests {
         assert!(shows(&mut app, "The real prompt"));
         assert!(!shows(&mut app, "The words test fails. Fix it."));
         assert_eq!(app.top, None);
+        assert!(!status(&app).contains("Running"), "{}", status(&app));
     }
 }

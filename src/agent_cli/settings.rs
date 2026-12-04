@@ -1,6 +1,7 @@
 //! scramjet-rs's own settings file, `$XDG_CONFIG_HOME/scramjet/settings.json` (by default
 //! under `~/.config`), apart from Scramjet's, in its format and with its key names where the
 //! behavior matches.
+use super::animation::Animation;
 use super::banner::Banner;
 use super::bottom::Bottom;
 use super::design::Design;
@@ -164,6 +165,7 @@ pub(super) enum Row {
     Look,
     Banner,
     Bottom,
+    Animation,
     Steering,
     FollowUp,
     DoubleEscape,
@@ -264,7 +266,13 @@ pub(super) const GROUPS: [(&str, &[Row]); 7] = [
 ];
 
 /// The rows of Display's Appearance page, each showing in its sample session as it changes.
-pub(super) const APPEARANCE_ROWS: [Row; 4] = [Row::Theme, Row::Look, Row::Bottom, Row::Banner];
+pub(super) const APPEARANCE_ROWS: [Row; 5] = [
+    Row::Theme,
+    Row::Look,
+    Row::Bottom,
+    Row::Banner,
+    Row::Animation,
+];
 
 /// The flag of `claude` that `row`, one of `CLAUDE_ROWS`, turns on.
 fn claude_flag(claude: &mut ClaudeCode, row: Row) -> &mut bool {
@@ -317,6 +325,7 @@ impl Row {
             Self::Look => "Look",
             Self::Banner => "Banner",
             Self::Bottom => "Bottom",
+            Self::Animation => "Animation",
             Self::Steering => "Steering messages",
             Self::FollowUp => "Follow-up messages",
             Self::DoubleEscape => "Escape twice",
@@ -394,8 +403,9 @@ impl Row {
                 );
             }
             Self::Appearance => {
-                "The theme, the look of the conversation, the bottom and the banner, on a page \
-                 of their own that shows a sample session in each as you change it."
+                "The theme, the look of the conversation, the bottom, the banner and the working \
+                 animation, on a page of their own that shows a sample session in each as you \
+                 change it."
             }
             Self::Theme => {
                 "The colors of the conversation and of everything around it. The one \
@@ -418,6 +428,11 @@ impl Row {
                 "How the status row, the prompt and the footer look: bar, the footer a status \
                  bar, the default and the one recommended, or pi, the original one, boxed, the \
                  prompt and dialogs in a box, or composer, on the prompt's background."
+            }
+            Self::Animation => {
+                "What moves in the status row while the agent works: braille, the default and \
+                 the one recommended, or contrail, pulse, shimmer, scan or still, which does not \
+                 move."
             }
             Self::Steering => {
                 let with = with(Binding::Submit, " with ");
@@ -613,6 +628,8 @@ pub(super) struct Settings {
     pub(super) banner: Banner,
     /// `bottom`: how the status row, the prompt and the footer look.
     pub(super) bottom: Bottom,
+    /// `animation`: what moves in the status row while the agent works.
+    pub(super) animation: Animation,
     /// `effortLevel`, Claude Code's name, else `defaultThinkingLevel`, Scramjet's; named as
     /// requests send levels.
     pub(super) default_thinking_level: Option<String>,
@@ -820,6 +837,7 @@ impl Settings {
             look: Design::RECOMMENDED,
             banner: Banner::RECOMMENDED,
             bottom: Bottom::RECOMMENDED,
+            animation: Animation::RECOMMENDED,
             default_thinking_level: None,
             default_provider: None,
             default_model: None,
@@ -1077,6 +1095,18 @@ impl Settings {
             Some(_) => wrong(
                 "bottom",
                 &Bottom::ALL.map(|b| format!("\"{}\"", b.name())).join(", "),
+            ),
+        }
+        match object.get("animation").map(|value| value.as_str()) {
+            None => {}
+            Some(Some(name)) if let Some(animation) = Animation::named(name) => {
+                self.animation = animation
+            }
+            Some(_) => wrong(
+                "animation",
+                &Animation::ALL
+                    .map(|a| format!("\"{}\"", a.name()))
+                    .join(", "),
             ),
         }
         let effort = match object.contains_key("effortLevel") {
@@ -2274,11 +2304,16 @@ impl Settings {
                 self.look.name(),
                 self.bottom.name(),
                 self.banner.name(),
+                self.animation.name(),
             ]
             .join(", "),
             Row::Look => marked(self.look.name(), self.look == Design::RECOMMENDED),
             Row::Banner => marked(self.banner.name(), self.banner == Banner::RECOMMENDED),
             Row::Bottom => marked(self.bottom.name(), self.bottom == Bottom::RECOMMENDED),
+            Row::Animation => marked(
+                self.animation.name(),
+                self.animation == Animation::RECOMMENDED,
+            ),
             Row::StartupModel => match self.startup_model {
                 StartupModel::PerDirectory => "last chosen here",
                 StartupModel::Global => "last chosen anywhere",
@@ -2416,6 +2451,10 @@ impl Settings {
             Row::Bottom => {
                 self.bottom = step(&Bottom::ALL, self.bottom, back);
                 self.save("bottom", json!(self.bottom.name()))
+            }
+            Row::Animation => {
+                self.animation = step(&Animation::ALL, self.animation, back);
+                self.save("animation", json!(self.animation.name()))
             }
             Row::MarkdownReads => {
                 let (reads, name) = match self.markdown_reads {
@@ -2969,6 +3008,7 @@ const KEYS: &[(&str, &[&str])] = &[
             "look",
             "banner",
             "bottom",
+            "animation",
             "effortLevel",
             "alwaysThinkingEnabled",
             "defaultThinkingLevel",
@@ -3421,6 +3461,7 @@ mod tests {
         taken.extend(Design::ALL.map(Design::name));
         taken.extend(Banner::ALL.map(Banner::name));
         taken.extend(Bottom::ALL.map(Bottom::name));
+        taken.extend(Animation::ALL.map(Animation::name));
         taken.extend(Filter::CYCLE.map(Filter::setting));
         taken.extend(Chains::CYCLE.map(Chains::setting));
         taken.extend(LEVELS.into_iter().chain(CODING_TOOLS).chain(HARNESS_TOOLS));
@@ -4870,6 +4911,10 @@ or false; ignored"
             seen(Row::Bottom, &mut settings),
             ["bar (recommended)", "pi", "boxed", "composer"]
         );
+        assert_eq!(
+            seen(Row::Animation, &mut settings),
+            ["braille (recommended)", "contrail", "pulse", "shimmer"]
+        );
         let (default, other) = match cfg!(target_os = "macos") {
             true => ("on", "off"),
             false => ("off", "on"),
@@ -5006,6 +5051,7 @@ or false; ignored"
                 "look": "ribbons",
                 "banner": "card",
                 "bottom": "composer",
+                "animation": "shimmer",
             })
         );
         let reread = Settings::read(Some(path.clone()));

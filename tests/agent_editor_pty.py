@@ -2954,7 +2954,7 @@ def setting(label, value):
 
 def appearance(label, value):
     """A row of `/settings`' Appearance page, its label as wide as the widest."""
-    return label.ljust(len('Bottom')) + '  ' + value
+    return label.ljust(len('Animation')) + '  ' + value
 
 
 def open_appearance(read, shown, send, on_screen):
@@ -2970,16 +2970,17 @@ def defaults_shown(read, until, send, output):
     on_screen('\u258c gpt-6-luna \u2022 medium')
     send(b'/settings\r')
     rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
-    assert '  ' + setting('Appearance', 'scramjet-dark, tinted, bar, header') in rows, rows
+    assert '  ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, braille') in rows, rows
     rows = open_appearance(read, shown, send, on_screen)
     assert '\u203a ' + appearance('Theme', 'scramjet-dark (recommended)') in rows, rows
     assert '  ' + appearance('Look', 'tinted (recommended)') in rows, rows
     assert '  ' + appearance('Bottom', 'bar (recommended)') in rows, rows
     assert '  ' + appearance('Banner', 'header (recommended)') in rows, rows
+    assert '  ' + appearance('Animation', 'braille (recommended)') in rows, rows
     # The sample session shows in the conversation's place, after the banner.
     assert any('The words test fails. Fix it.' in row for row in rows), rows
     send(b'\x1b')
-    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, tinted, bar, header'))
+    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, braille'))
     send(b'\x1b')
     on_screen('Settings  \u2191\u2193', gone=True)
     send(b'\x04')
@@ -2991,7 +2992,7 @@ def settings_menu(read, until, send, output):
     send(b'/settings\r')
     rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
     assert '\u203a ' + setting('Thinking level', 'medium') in rows, rows
-    assert '  ' + setting('Appearance', 'scramjet-dark, panels, pi, header') in rows, rows
+    assert '  ' + setting('Appearance', 'scramjet-dark, panels, pi, header,\u2026') in rows, rows
     assert rows[-1] == '  start at. Shift+Tab cycles it.', rows
     # The rows are under headings, which the selection passes over.
     assert rows.index('  Model') < rows.index('  Display'), rows
@@ -3136,7 +3137,7 @@ def theme_choice(read, until, send, output):
     send(b'\x1b')
     on_screen('\u203a ' + appearance('Theme', 'scramjet-dark (recommended)'))
     send(b'\x1b')
-    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, panels, pi, header'))
+    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, panels, pi, header,\u2026'))
     send(b'\x1b')
     ending(read, output, EMPTY)
     until(b'\x1b[38;2;56;225;255mls\x1b[0m', since)

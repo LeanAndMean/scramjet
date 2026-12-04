@@ -591,6 +591,7 @@ tools into its page",
         self.keybindings = keymap::load(self.session.settings.path());
         let settings = &self.session.settings;
         (self.hide_thinking).store(settings.hide_thinking_block, Ordering::Relaxed);
+        super::animation::set(settings.animation);
         self.ui.markdown_reads = settings.markdown_reads;
         if let Some(screen) = &mut self.screen {
             (screen.link).reloaded(completions(&self.session.agent), &self.session.settings);

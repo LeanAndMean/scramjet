@@ -10,7 +10,7 @@ use super::keymap::{self, Binding};
 use super::settings::MarkdownReads;
 use super::style::{self, Style};
 use super::text::{FROM, RULE, Wrap, call_line, clip, printable, style_at, visible};
-use super::{children, console, diff, editor, job, markdown, record, selection};
+use super::{animation, children, console, diff, editor, job, markdown, record, selection};
 use scramjet::agent::{
     Agent, AgentError, AgentUi, Answer, AutoCompaction, Children, Choice, CompactRead, Compaction,
     Ending, GET_COMMAND, INSTRUCTIONS_FRAME, PUBLICATION_TOOLS, Purpose, READ_MORE, Reply,
@@ -22,7 +22,7 @@ use std::{
     collections::VecDeque,
     io::{BufRead, IsTerminal, Write},
     sync::{
-        Arc, LazyLock, Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -43,30 +43,6 @@ pub(super) fn clear_on_exit() {
         status.clear();
         std::mem::forget(status);
     }
-}
-
-/// Scramjet's spinner, a frame each `SPIN`.
-const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-const SPIN: Duration = Duration::from_millis(80);
-/// Counted from one start, so that the spinner turns on evenly as the activity changes.
-static SPUN: LazyLock<Instant> = LazyLock::new(Instant::now);
-
-/// The spinner's frame now, in `color`.
-pub(super) fn spinner(color: Style) -> String {
-    format!("{color}{}{}", frame(SPUN.elapsed()), style::RESET)
-}
-
-/// How long until the spinner's next frame.
-pub(super) fn next_spin() -> Duration {
-    let spun = SPUN.elapsed();
-    SPIN.saturating_sub(Duration::from_millis(
-        (spun.as_millis() % SPIN.as_millis()) as u64,
-    ))
-}
-
-/// The spinner's frame once it has turned for `spun`.
-fn frame(spun: Duration) -> char {
-    SPINNER[(spun.as_millis() / SPIN.as_millis()) as usize % SPINNER.len()]
 }
 
 /// Changes the terminal's input settings until dropped.
@@ -165,7 +141,11 @@ impl Status {
             None => style::SPINNER,
         };
         let text = clip(&text, width.saturating_sub(2));
-        block += &format!("{} {}{text}{}", spinner(color), style::STATUS, style::RESET);
+        let head = self
+            .activity
+            .as_ref()
+            .map_or(0, |(what, _)| what.chars().count());
+        block += &(animation::working(color, &text, head) + style::RESET);
         if self.drawn.as_deref() == Some(&block) {
             return;
         }
@@ -786,7 +766,7 @@ impl Terminal {
             let mut hidden = hide.load(Ordering::Relaxed);
             std::thread::spawn(move || {
                 loop {
-                    std::thread::sleep(next_spin());
+                    std::thread::sleep(animation::next_frame());
                     let mut status = status.lock().unwrap();
                     // Ctrl+T during a turn arrives as a signal; say at once what it did.
                     if hide.load(Ordering::Relaxed) != hidden {
@@ -2876,14 +2856,5 @@ publication verified:\n     https://github.com/o/r/issues/5\n\n"
         );
         status.note = Some(("Thinking blocks: hidden", started - NOTE_TIME));
         assert_eq!(status.line().unwrap(), "Thinking 1s");
-    }
-    #[test]
-    fn the_spinner_shows_scramjets_frames_in_turn() {
-        let at = |ms| frame(Duration::from_millis(ms));
-        assert_eq!(
-            [0, 79, 80, 160, 799, 800].map(at),
-            ['⠋', '⠋', '⠙', '⠹', '⠏', '⠋']
-        );
-        assert!(next_spin() > Duration::ZERO && next_spin() <= SPIN);
     }
 }
