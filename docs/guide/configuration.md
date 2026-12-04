@@ -4,7 +4,7 @@
 
 ## Settings and where files are
 
-[The settings reference](settings.md) lists every key of `settings.json`, its values and its default. `/settings` shows every setting under headings (Model, Display, Input, Conversation, Tools and safety, Commands and sets), each with a line saying what it does: Enter changes the selected one, and on a setting with values to step through (and in its Tools, Next steps, Publishing and Sandbox lists) Left steps back and Right forward, also while a search is typed; typing shows only the settings whose name, value, heading or description has each word typed; also each command's next steps, publication approval, and what the session loaded from where, with any problems (Enter on a file opens it in `$EDITOR`).
+[The settings reference](settings.md) lists every key of `settings.json`, its values and its default. `/settings` shows every setting under headings (Model, Display, Input, Conversation, Tools and safety, Commands and sets), each with a line saying what it does: Enter changes the selected one (the hint says `Enter or ←→ change`), and on a setting with values to step through (and in its Tools, Next steps, Publishing and Sandbox lists) Left steps back and Right forward, also while a search is typed; typing shows only the settings whose name, value, heading or description has each word typed; also each command's next steps, publication approval, and what the session loaded from where, with any problems (Enter on a file opens it in `$EDITOR`).
 
 Scramjet's settings (`~/.config/scramjet/settings.json`) and sessions (`~/.local/state/scramjet/sessions/`, or `--session-dir`) are apart from Scramjet 1's, with the same setting names. Your own agents (`~/.config/scramjet/agents`), skills (`~/.config/scramjet/skills`), themes, `SYSTEM.md` and global `CLAUDE.md`/`AGENTS.md` are in `~/.config/scramjet/` too. It shares Scramjet 1's `autonomy.yaml` files (the next steps that continue by themselves), `~/.config/scramjet/autonomy.yaml` included. [Where Scramjet keeps its files](install.md#where-scramjet-keeps-its-files) lists the rest.
 
@@ -158,7 +158,7 @@ For one run, as Claude Code's, `--mcp-config FILE` (or the JSON itself, `--mcp-c
 
 The themes, chosen in `/settings` or with `/theme` (`theme`; `/theme NAME` uses one by name):
 
-- `scramjet-dark`, its light companion `scramjet-light`, and Pi's `pi-light`, each painting its own background and text color, so they look alike in every terminal. The default follows the terminal's background: `scramjet-light` on a light one, as the terminal answers or `COLORFGBG` says.
+- `scramjet-dark`, its light companion `scramjet-light`, and Pi's `pi-light`, each painting its own background and text color, so they look alike in every terminal. The default, and the one recommended, follows the terminal's background: `scramjet-light` on a light one, as the terminal answers or `COLORFGBG` says; `/settings` marks it `(recommended)` in the Theme row and its list.
 - `terminal-colors`, the terminal's own 16 colors.
 - Theme files in Scramjet 1's format, from `~/.config/scramjet/themes/`, the project's `.scramjet/themes/`, the files and directories of the `themes` setting and `--theme`. Beyond Scramjet 1's format, a theme's `colors` may hold a main `background`, which the full screen paints under everything, with the theme's `text` color over it.
 
@@ -175,9 +175,9 @@ The theme in use shows each save of its file at once; `/reload` reads them all a
 
 Enter names the theme and saves it in `~/.config/scramjet/themes/`; once it is in use, Edit NAME… in the same list opens it again, and saving it under its name replaces it. Another theme in use with exact colors (`scramjet-dark`, `scramjet-light`, `pi-light`, a file of your own) offers New theme from NAME…, which starts from its colors: each role keeps that theme's color until a roll or a step changes what it follows. So does `terminal-colors` in a terminal that says what its 16 colors are (Windows Terminal does; tmux 3.0a does not), starting from the colors it shows.
 
-The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, tool calls and replies are drawn:
+The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, tool calls and replies are drawn. `/settings` marks the recommended look, banner and bottom `(recommended)` when it is the one chosen, and each row's line names it, so after trying others you can step back to it:
 
-- `tinted`, the default: each prompt and call filled with the theme's background for a prompt and for how the call went, without sides, a rule above carrying the call and one below, inset a column, in the fill's state color (in a theme without backgrounds, a rounded card in the state's color, the call on its top edge).
+- `tinted`, the default and the one recommended: each prompt and call filled with the theme's background for a prompt and for how the call went, without sides, a rule above carrying the call and one below, inset a column, in the fill's state color (in a theme without backgrounds, a rounded card in the state's color, the call on its top edge).
 - `panels`: each prompt and call on the theme's backgrounds (the default before 2.290.0).
 - `classic`: after Claude Code's transcript: a `❯` before each prompt on its band, a `●` before each call in the color of how it went, `name(arguments)`, its output under a `⎿`, and a `●` before each reply.
 - `rails`: a rail beside each block, a call's in the color of how it went.
@@ -188,11 +188,11 @@ The look (the `look` setting, `/settings`' Look row) is how prompts, reasoning, 
 - `timeline`: one spine down the conversation, as `git log --graph` draws it, with a node on it for each prompt, reply and call, a call's `○`, `●` or `✗` in the color of how it went.
 - `mono`: no color but a failure's red: a call's `○`, `✓` or `✗` and the rail beside its output, dashed while it runs and heavy once it failed, say how it went, so it reads the same in any theme.
 
-The banner is `header` by default, its name and version underlined by a contrail in the theme's colors ending in `▶`; `/settings`' Banner row also offers `plain` start lines, `card` and `logo`, Scramjet's logo (the `banner` setting). Ctrl+O expands them to every key and what was loaded.
+The banner is `header` by default, the one recommended, its name and version underlined by a contrail in the theme's colors ending in `▶`; `/settings`' Banner row also offers `plain` start lines, `card` and `logo`, Scramjet's logo (the `banner` setting). Ctrl+O expands them to every key and what was loaded.
 
 The bottom of the screen (the status row, the prompt and the footer; the `bottom` setting, `/settings`' Bottom row):
 
-- `bar`, the default: `pi`'s prompt over a status bar, where the session is, then the output rate, the context's fill with a gauge, the cost and the model after a mark in the thinking level's color, with no background behind them.
+- `bar`, the default and the one recommended: `pi`'s prompt over a status bar, where the session is, then the output rate, the context's fill with a gauge, the cost and the model after a mark in the thinking level's color, with no background behind them.
 - `pi`: the original bottom, with the session's token counts on its second footer row (the default before 2.290.0).
 - `boxed`, after Gemini CLI's input and footer: the prompt after a `>` in the thinking level's color on its band, with half a row of the band above and below (rules in that color in a theme without backgrounds), each dialog in a rounded box with its title inside; under it the footer's parts in labelled columns across the screen (`workspace`, `session`, `/sandbox`, `/autopilot`, then `/model`, `context`, `output`, `cost`), or where those take more than two rows of them, the values alone, wrapped onto more rows rather than cut.
 - `composer`: as Codex's, the prompt or a dialog on the prompt's background (between rules in a theme without backgrounds), the prompt after a bold `›` in the thinking level's color, the output rate, the context's fill, the cost and the model on the row under it, where the session is under them.

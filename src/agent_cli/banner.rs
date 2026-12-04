@@ -22,6 +22,9 @@ pub(super) enum Banner {
 }
 
 impl Banner {
+    /// The default and the one `/settings` recommends.
+    pub(super) const RECOMMENDED: Banner = Self::Header;
+
     pub(super) const ALL: [Banner; 4] = [Self::Plain, Self::Header, Self::Card, Self::Logo];
 
     pub(super) fn name(self) -> &'static str {

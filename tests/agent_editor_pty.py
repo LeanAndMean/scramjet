@@ -1263,7 +1263,7 @@ def remapped_keys(read, until, send, output):
     send(b'\x7f' * 7)
     on_screen('/scoped-models', gone=True)
     send(b'/settings\r')
-    on_screen('Settings  \u2191\u2193 move \u00b7 F6 change')
+    on_screen('Settings  \u2191\u2193 move \u00b7 F6 or \u2190\u2192 change')
     send(b'\x1b[A' * 7)
     on_screen('\u203a   Installed')
     send(b'\x1b[17~')
@@ -2955,9 +2955,9 @@ def defaults_shown(read, until, send, output):
     # bar's mark in the thinking level's color before the model, under pi's prompt.
     on_screen('\u258c gpt-6-luna \u2022 medium')
     send(b'/settings\r')
-    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc close')
-    assert '  ' + setting('Look', 'tinted') in rows, rows
-    assert '  ' + setting('Bottom', 'bar') in rows, rows
+    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
+    assert '  ' + setting('Look', 'tinted (recommended)') in rows, rows
+    assert '  ' + setting('Bottom', 'bar (recommended)') in rows, rows
     send(b'\x1b')
     on_screen('Settings  \u2191\u2193', gone=True)
     send(b'\x04')
@@ -2967,9 +2967,9 @@ def settings_menu(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'/settings\r')
-    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc close')
+    rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
     assert '\u203a ' + setting('Thinking level', 'medium') in rows, rows
-    assert '  ' + setting('Theme', 'scramjet-dark') in rows, rows
+    assert '  ' + setting('Theme', 'scramjet-dark (recommended)') in rows, rows
     assert '  ' + setting('Look', 'panels') in rows, rows
     assert rows[-1] == '  start at. Shift+Tab cycles it.', rows
     # The rows are under headings, which the selection passes over.
@@ -3051,7 +3051,7 @@ def banner_choice(read, until, send, output):
     on_screen('Settings  \u2191\u2193 move')
     rows = select_row(read, shown, send, 'Banner', b'\x1b[B')
     assert '\u203a ' + setting('Banner', 'card') in rows, rows
-    assert any(row.startswith('  What a session shows as it starts: header, plain, card') for row in rows), rows
+    assert any(row.startswith('  What a session shows as it starts: header, the default and the') for row in rows), rows
     send(b'\r')
     on_screen('\u203a ' + setting('Banner', 'logo'))
     send(b'\x1b')
@@ -3093,28 +3093,31 @@ def theme_choice(read, until, send, output):
     on_screen('Settings  \u2191\u2193 move')
     rows = select_row(read, shown, send, 'Theme', b'\x1b[B')
     assert '\u203a ' + setting('Theme', 'terminal-colors') in rows, rows
-    assert note(rows) == 'The colors of the conversation and of everything around it.', rows
+    assert note(rows) == ("The colors of the conversation and of everything around it. The one recommended "
+                          "follows the terminal's background: scramjet-dark on a dark one, scramjet-light on a light one."), rows
     send(b'\r')
     rows = on_screen('Theme  \u2191\u2193 move \u00b7 Enter use \u00b7 Esc back')
-    assert '\u203a terminal-colors \u2713' in rows and '  scramjet-dark' in rows and '  scramjet-light' in rows and '  pi-light' in rows, rows
+    assert '\u203a terminal-colors \u2713' in rows and '  scramjet-dark (recommended)' in rows and '  scramjet-light' in rows and '  pi-light' in rows, rows
     assert note(rows) == "The terminal's own 16 colors, which follow its color scheme.", rows
     # Chosen, everything shows in it at once, the conversation behind the list included.
     since = len(output)
     send(b'\x1b[B')
     send(b'\r')
     until(b'\x1b[38;2;56;225;255mls\x1b[0m', since)
-    rows = on_screen('\u203a scramjet-dark \u2713')
-    assert note(rows) == "Scramjet's theme, in exact colors, for a dark background.", rows
+    rows = on_screen('\u203a scramjet-dark (recommended) \u2713')
+    assert note(rows) == ("Scramjet's theme, in exact colors, for a dark background. "
+                          "The one recommended, as it follows this terminal's background."), rows
     send(b'\x1b')
-    on_screen('\u203a ' + setting('Theme', 'scramjet-dark'))
+    on_screen('\u203a ' + setting('Theme', 'scramjet-dark (recommended)'))
     send(b'\x1b')
     ending(read, output, EMPTY)
     send(b'\x04')
 
 
 def note(rows):
-    """The note under a list, its two last rows joined."""
-    return ' '.join(row.strip() for row in rows[-2:] if row.startswith('  '))
+    """The note under a list: its rows after the last blank one, joined."""
+    last = len(rows) - rows[::-1].index('') if '' in rows else 0
+    return ' '.join(row.strip() for row in rows[last:] if row.startswith('  '))
 
 
 def themed_start(expected):
@@ -3224,12 +3227,12 @@ def given_themes(given):
         rows = on_screen('Theme  \u2191\u2193 move \u00b7 Enter use \u00b7 Esc back')
         title = next(at for at, row in enumerate(rows) if row.startswith('Theme  '))
         names = [row[2:].strip() for row in rows[title + 1:title + 6]]
-        assert names == ['terminal-colors', 'scramjet-dark \u2713', 'scramjet-light', 'pi-light', 'Given'], rows
+        assert names == ['terminal-colors', 'scramjet-dark (recommended) \u2713', 'scramjet-light', 'pi-light', 'Given'], rows
         assert 'Ocean' not in '\n'.join(rows), rows
         rows = select_row(read, shown, send, 'Given', b'\x1b[B')
         assert rows[-1] == '  From ' + given + '.', rows
         send(b'\x1b')
-        on_screen('\u203a ' + setting('Theme', 'scramjet-dark'))
+        on_screen('\u203a ' + setting('Theme', 'scramjet-dark (recommended)'))
         send(b'\x1b')
         on_screen('Settings  \u2191\u2193 move', gone=True)
         send(b'\x04')
@@ -4286,7 +4289,7 @@ def next_step_settings(read, until, send, output):
     # /mach12:issue-create widens the column): what follows each, and where that is set; first, applying
     # what the set suggests where nothing is set (its suggestion for /flow:done is set already).
     send(b'\r')
-    rows = on_screen('Next steps  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
+    rows = on_screen('Next steps  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc back')
     at = rows.index('  After /flow:step')
     assert rows[at - 2:at + 4] == [
         '\u203a Apply 1 suggested setting',
@@ -4740,7 +4743,7 @@ def publications(read, until, send, output):
     send(b'\x1b[A' * 8)
     on_screen('\u203a ' + setting('Publishing', 'ask me for all'))
     send(b'\r')
-    on_screen('Publishing  \u2191\u2193 move \u00b7 Enter change \u00b7 \u2190\u2192 change \u00b7 Esc back')
+    on_screen('Publishing  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc back')
     tool = lambda label, value: '  ' + label.ljust(len('comment on a pull request')) + '  ' + value
     command_row = '\u203a ' + tool('/pub:post', 'ask me for all')
     end = time.monotonic() + 10

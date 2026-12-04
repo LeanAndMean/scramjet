@@ -51,6 +51,9 @@ pub(super) enum Design {
 }
 
 impl Design {
+    /// The default and the one `/settings` recommends.
+    pub(super) const RECOMMENDED: Design = Self::Tinted;
+
     pub(super) const ALL: [Design; 10] = [
         Self::Classic,
         Self::Rails,

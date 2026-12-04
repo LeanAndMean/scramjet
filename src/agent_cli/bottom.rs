@@ -33,6 +33,9 @@ pub(super) enum Bottom {
 }
 
 impl Bottom {
+    /// The default and the one `/settings` recommends.
+    pub(super) const RECOMMENDED: Bottom = Self::Bar;
+
     pub(super) const ALL: [Bottom; 4] = [Self::Pi, Self::Boxed, Self::Composer, Self::Bar];
 
     pub(super) fn name(self) -> &'static str {

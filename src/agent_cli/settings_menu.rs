@@ -141,6 +141,16 @@ fn back_keys(confirm: &str) -> String {
 }
 
 /// What a theme is, as `/settings` says under its row.
+/// The theme recommended here: the default, which follows the terminal's background.
+fn recommended_theme() -> &'static str {
+    super::theme::following(background::terminal())
+}
+
+/// Whether `listed` is the recommended built-in theme, not a file of the same name.
+fn is_recommended(listed: &Listed) -> bool {
+    listed.file.is_none() && listed.name == recommended_theme()
+}
+
 fn theme_note(listed: &Listed) -> String {
     let note = match (listed.name.as_str(), &listed.file) {
         (_, Some(file)) => format!("From {}.", shortened(&file.display().to_string())),
@@ -150,7 +160,14 @@ fn theme_note(listed: &Listed) -> String {
         ("scramjet-dark", None) => {
             "Scramjet's theme, in exact colors, for a dark background.".into()
         }
+        ("scramjet-light", None) => {
+            "Scramjet's theme, in exact colors, for a light background.".into()
+        }
         _ => "Pi's light theme, in exact colors, for a light background.".into(),
+    };
+    let note = match is_recommended(listed) {
+        true => format!("{note} The one recommended, as it follows this terminal's background."),
+        false => note,
     };
     match Mode::detect() {
         Mode::TrueColor => note,
@@ -493,6 +510,10 @@ impl Interactive {
                 let problems = self.problems(&found);
                 installed::summary(&self.loaded(&found, &problems))
             }
+            Row::Theme => {
+                let name = self.session.settings.theme_name();
+                super::settings::marked(name, name == recommended_theme())
+            }
             row => self.session.settings.shown(row),
         };
         let groups = groups().into_iter();
@@ -582,7 +603,10 @@ impl Interactive {
                 at.or(current).unwrap_or(0),
                 current,
                 |index, width| match listed.get(index) {
-                    Some(listed) => clip(&listed.name, width),
+                    Some(listed) => clip(
+                        &super::settings::marked(&listed.name, is_recommended(listed)),
+                        width,
+                    ),
                     None if index == listed.len() => clip(NEW_THEME, width),
                     None => clip(editable.as_ref().map_or("", |e| e.row.as_str()), width),
                 },

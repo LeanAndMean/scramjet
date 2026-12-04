@@ -288,6 +288,14 @@ pub(super) const CLAUDE_ROWS: [Row; 6] = [
 ];
 
 /// The groups `/settings` lists here: `GROUPS` without the rows for another system.
+/// A value as `/settings` shows it, the recommended one marked, so a user trying others finds it.
+pub(super) fn marked(value: &str, recommended: bool) -> String {
+    match recommended {
+        true => format!("{value} (recommended)"),
+        false => value.to_owned(),
+    }
+}
+
 pub(super) fn groups() -> Vec<(&'static str, Vec<Row>)> {
     let here = |row: &&Row| **row != Row::DefaultShell || cfg!(windows);
     (GROUPS.iter())
@@ -383,22 +391,27 @@ impl Row {
                     "Markdown files the agent reads: shown as documents, or as their source.{then}"
                 );
             }
-            Self::Theme => "The colors of the conversation and of everything around it.",
+            Self::Theme => {
+                "The colors of the conversation and of everything around it. The one \
+                 recommended follows the terminal's background: scramjet-dark on a dark one, \
+                 scramjet-light on a light one."
+            }
             Self::Look => {
                 "How the conversation shows prompts, reasoning, tool calls and replies: tinted, \
-                 panels, classic, rails, margin, cards, ribbons, outline, timeline or mono."
+                 the default and the one recommended, or panels, classic, rails, margin, cards, \
+                 ribbons, outline, timeline or mono."
             }
             Self::Banner => {
                 let then = then(Binding::ToolsExpand, "shows every key and what was loaded.");
                 return format!(
-                    "What a session shows as it starts: header, plain, card \
-                     or logo, Scramjet's logo.{then}"
+                    "What a session shows as it starts: header, the default and the one \
+                     recommended, or plain, card or logo, Scramjet's logo.{then}"
                 );
             }
             Self::Bottom => {
-                "How the status row, the prompt and the footer look: pi, the original one, \
-                 boxed, the prompt and dialogs in a box, composer, on the prompt's background, \
-                 or bar, the footer a status bar."
+                "How the status row, the prompt and the footer look: bar, the footer a status \
+                 bar, the default and the one recommended, or pi, the original one, boxed, the \
+                 prompt and dialogs in a box, or composer, on the prompt's background."
             }
             Self::Steering => {
                 let with = with(Binding::Submit, " with ");
@@ -798,9 +811,9 @@ impl Settings {
             resume_chains: Chains::Flat,
             markdown_reads: MarkdownReads::Rendered,
             theme: None,
-            look: Design::Tinted,
-            banner: Banner::Header,
-            bottom: Bottom::Bar,
+            look: Design::RECOMMENDED,
+            banner: Banner::RECOMMENDED,
+            bottom: Bottom::RECOMMENDED,
             default_thinking_level: None,
             default_provider: None,
             default_model: None,
@@ -2250,9 +2263,9 @@ impl Settings {
             | Row::Publishing
             | Row::Installed => String::new(),
             Row::Theme => self.theme_name().to_owned(),
-            Row::Look => self.look.name().into(),
-            Row::Banner => self.banner.name().into(),
-            Row::Bottom => self.bottom.name().into(),
+            Row::Look => marked(self.look.name(), self.look == Design::RECOMMENDED),
+            Row::Banner => marked(self.banner.name(), self.banner == Banner::RECOMMENDED),
+            Row::Bottom => marked(self.bottom.name(), self.bottom == Bottom::RECOMMENDED),
             Row::StartupModel => match self.startup_model {
                 StartupModel::PerDirectory => "last chosen here",
                 StartupModel::Global => "last chosen anywhere",
@@ -4755,7 +4768,7 @@ or false; ignored"
         );
         assert_eq!(
             seen(Row::Look, &mut settings),
-            ["tinted", "cards", "margin", "panels"]
+            ["tinted (recommended)", "cards", "margin", "panels"]
         );
         assert_eq!(
             seen(Row::CompletionRows, &mut settings),
@@ -4826,7 +4839,7 @@ or false; ignored"
         );
         assert_eq!(
             seen(Row::Look, &mut settings),
-            ["tinted", "ribbons", "outline", "timeline"]
+            ["tinted (recommended)", "ribbons", "outline", "timeline"]
         );
         // Then round to the first again, and on.
         for _ in 0..8 {
@@ -4834,13 +4847,13 @@ or false; ignored"
         }
         assert_eq!(
             seen(Row::Banner, &mut settings),
-            ["header", "card", "logo", "plain"]
+            ["header (recommended)", "card", "logo", "plain"]
         );
         settings.cycle(Row::Banner, false).unwrap();
         settings.cycle(Row::Banner, false).unwrap();
         assert_eq!(
             seen(Row::Bottom, &mut settings),
-            ["bar", "pi", "boxed", "composer"]
+            ["bar (recommended)", "pi", "boxed", "composer"]
         );
         let (default, other) = match cfg!(target_os = "macos") {
             true => ("on", "off"),

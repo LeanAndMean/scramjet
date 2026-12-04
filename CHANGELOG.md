@@ -4,6 +4,16 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.477.0 — The recommended looks marked
+
+### Changed
+
+- `/settings` marks the recommended theme, look, banner and bottom, the defaults, as `(recommended)` where they are chosen, and each row's line names it, so after trying others you can go back to it. Its hint says `Enter or ←→ change`.
+
+### Fixed
+
+- The theme list's line for `scramjet-light` called it Pi's light theme; it says Scramjet's.
+
 ## 2.476.0 — The boxed bottom after Gemini CLI's
 
 ### Changed

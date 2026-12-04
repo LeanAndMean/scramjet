@@ -44,10 +44,20 @@ pub(super) fn hint(confirm: &str, others: &[(Binding, &str)], cancel: &str) -> S
 /// As `hint`, with Left and Right stepping the selected row's value (`Picker::stepping`).
 pub(super) fn step_hint(confirm: &str, others: &[(Binding, &str)], cancel: &str) -> String {
     let others = (others.iter()).map(|&(binding, what)| keymap::part(&[binding], what));
+    let arrows = keymap::keys(&[Binding::CursorLeft, Binding::CursorRight]);
+    let (confirm, step) = match (keymap::keys(&[Binding::SelectConfirm]), arrows) {
+        (Some(enter), Some(arrows)) if confirm == "change" => {
+            (Some(format!("{enter} or {arrows} change")), None)
+        }
+        (enter, arrows) => (
+            enter.map(|enter| format!("{enter} {confirm}")),
+            arrows.map(|arrows| format!("{arrows} change")),
+        ),
+    };
     let first = [
         keymap::part(&[Binding::SelectUp, Binding::SelectDown], "move"),
-        keymap::part(&[Binding::SelectConfirm], confirm),
-        keymap::part(&[Binding::CursorLeft, Binding::CursorRight], "change"),
+        confirm,
+        step,
     ];
     let last = keymap::part(&[Binding::SelectCancel], cancel);
     keymap::hint(first.into_iter().chain(others).chain([last]))
