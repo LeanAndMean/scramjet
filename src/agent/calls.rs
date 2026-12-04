@@ -1144,16 +1144,21 @@ here (sandbox.subagents.mode)\n\nkept.txt says original";
             ui.shown
                 .contains(&format!("result subagent {result} {:?}", ui.details[0]))
         );
-        // The child as it started, after each response, call and text, and as it ended.
-        let started = &ui.children[0].runs[0];
-        assert_eq!(
-            (started.state.clone(), started.items.len()),
-            (ChildState::Running, 0)
-        );
+        // The child before and as it started, after each response, call and text, and as it
+        // ended.
+        let states = |at: usize| {
+            (
+                ui.children[at].runs[0].state.clone(),
+                ui.children[at].runs[0].items.len(),
+            )
+        };
+        assert_eq!(states(0), (ChildState::Waiting, 0));
+        assert_eq!(states(1), (ChildState::Running, 0));
         let call = |name: &str, summary: &str, failed| ChildItem::Call {
             name: name.into(),
             summary: summary.into(),
             failed: Some(failed),
+            since: None,
         };
         let items = vec![
             call("bash", "cat kept.txt; echo changed > kept.txt", true),
@@ -1200,8 +1205,9 @@ here (sandbox.subagents.mode)\n\nkept.txt says original";
             ["write: left out, as subagents run read-only here (sandbox.subagents.mode)"]
         );
         assert_eq!(ui.children.last(), Some(ended));
-        // As it started, after each response, call, call's outcome and text, and as it ended.
-        assert_eq!(ui.children.len(), 1 + 3 + 2 + 2 + 1 + 1);
+        // Before and as it started, after each response, call, call's outcome and text, and as
+        // it ended.
+        assert_eq!(ui.children.len(), 1 + 1 + 3 + 2 + 2 + 1 + 1);
         // Stored with the result, so that a resumed conversation shows them.
         let mut resumed = Recorder::default();
         show_items(agent.conversation(), None, &mut resumed);
@@ -2279,12 +2285,15 @@ Unknown agent: \"nope\". Available agents: \"a\", \"b\".\n\n[b] completed: Task:
                 )
             ]
         );
-        // A chain's steps are shown as they start.
-        let steps: Vec<usize> = (ui.children.iter())
-            .filter(|children| children.mode == Delegation::Chain)
-            .map(|children| children.runs.len())
-            .collect();
-        assert_eq!((steps.first(), steps.last()), (Some(&1), Some(&2)));
+        // A chain's steps are shown from the start, each waiting until it starts.
+        let chain = (ui.children.iter()).find(|children| children.mode == Delegation::Chain);
+        let states: Vec<&ChildState> = chain.unwrap().runs.iter().map(|run| &run.state).collect();
+        assert_eq!(states, [&ChildState::Waiting, &ChildState::Waiting]);
+        let first = &chain.unwrap().runs[1];
+        assert_eq!(
+            (first.agent.as_str(), first.effort.as_deref()),
+            ("b", Some("minimal"))
+        );
     }
 
     #[test]

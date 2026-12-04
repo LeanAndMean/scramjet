@@ -4,6 +4,14 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.483.0 — Subagent cards that show their calls
+
+### Changed
+
+- Each child of a parallel or chain subagent call is under a rule of its own, inset a column, like a small card heading: how it went, a chain step's number and the agent, then at the right its model, effort and time. Its task, calls and reply sit inset beneath it.
+- While children run, each shows its task's first line and its latest calls live (three each among several, five for one subagent), the running call with its time; texts between calls, and a reply not yet final, show with Ctrl+O. This replaces the row per running parallel task, which hid what the children did.
+- Every chain step and parallel task is listed from the call's start, marked `·` and `waiting` until it starts; a chain's steps after the one that failed say `not run`.
+
 ## 2.482.0 — Errors that say where they came from
 
 ### Changed

@@ -416,7 +416,8 @@ impl Ending {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Children {
     pub mode: Delegation,
-    /// In the order of the call's tasks; a chain's are added as its steps start.
+    /// In the order of the call's tasks, every one from the call's start (a chain's steps
+    /// `Waiting` until each starts; in sessions saved before, added as they started).
     pub runs: Vec<ChildRun>,
 }
 
@@ -460,7 +461,9 @@ pub struct ChildRun {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChildState {
-    /// Running, or waiting for its turn among the parallel tasks.
+    /// Not started: waiting for its turn among the parallel tasks, or for the chain's earlier
+    /// steps; never started, once the call ended.
+    Waiting,
     Running,
     Done,
     /// Scramjet's stop reason (`error`, `aborted`), if any, and what went wrong.
@@ -482,6 +485,9 @@ pub enum ChildItem {
         /// outcomes were.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failed: Option<bool>,
+        /// When it started, while it runs, for its time.
+        #[serde(skip)]
+        since: Option<std::time::Instant>,
     },
 }
 

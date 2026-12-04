@@ -1,7 +1,8 @@
 //! Shows the children of a `subagent` call under its heading, which names the agent with its
 //! model and effort (`heading`): the task, the child's latest calls drawn as the look draws
-//! calls, then its reply and its usage; everything once Ctrl+O expands results. Parallel tasks
-//! are a row each while they run; a chain's steps are numbered.
+//! calls, then its reply and its usage; everything once Ctrl+O expands results. Each of several
+//! children is under a rule of its own, inset, every task listed from the call's start; a
+//! chain's steps are numbered.
 
 use super::design::{Design, Outcome};
 use super::markdown::Markdown;
@@ -12,8 +13,11 @@ use super::style::{
 use super::text::{Wrap, clip, columns, printable, visible};
 use scramjet::agent::{ChildItem, ChildRun, ChildState, ChildUsage, Children, Delegation};
 
-/// Calls shown of a child while results are cut.
+/// Calls shown of a child while results are cut, alone or among several.
 const CALLS: usize = 5;
+const CALLS_AMONG: usize = 3;
+/// Columns the body of each of several children is inset by.
+const INSET: usize = 2;
 /// Rows shown of a task, and of a reply, while results are cut.
 const TASK_LINES: usize = 3;
 const REPLY_LINES: usize = 6;
@@ -21,6 +25,7 @@ const REPLY_LINES: usize = 6;
 /// How the rows are laid out: `width` columns, styled with `color`, wrapped lines marked for the
 /// full screen's copy with `marked`, everything shown with `full`, and `hint` ending the notes
 /// about what is left out.
+#[derive(Clone)]
 pub(super) struct Look {
     pub(super) width: usize,
     pub(super) color: bool,
@@ -36,8 +41,11 @@ pub(super) struct Look {
 /// got. `summary` is the call's (`subagent::summary`), whose first line counts a chain's steps.
 pub(super) fn heading(children: &Children, summary: &str) -> (String, String) {
     let runs = &children.runs;
-    let ended = runs.iter().filter(|run| run.state != ChildState::Running);
+    let ended =
+        (runs.iter()).filter(|run| !matches!(run.state, ChildState::Running | ChildState::Waiting));
     let ended = ended.count();
+    let started = (runs.iter()).filter(|run| run.state != ChildState::Waiting);
+    let started = started.count();
     match (children.mode, &runs[..]) {
         (Delegation::Single, [run]) => (visible(&run.agent), model(run)),
         (Delegation::Chain, _) => {
@@ -48,13 +56,12 @@ pub(super) fn heading(children: &Children, summary: &str) -> (String, String) {
             .and_then(|count| count.parse().ok())
             .unwrap_or(runs.len())
             .max(runs.len());
-            let failed = runs
-                .iter()
-                .any(|run| matches!(run.state, ChildState::Failed { .. }));
+            let failed =
+                (runs.iter()).position(|run| matches!(run.state, ChildState::Failed { .. }));
             let status = match (failed, ended == runs.len()) {
-                (true, _) => format!("stopped at step {} of {total}", runs.len()),
-                (false, true) if runs.len() == total => format!("{total} steps"),
-                (false, _) => format!("step {} of {total}", runs.len().max(1)),
+                (Some(at), _) => format!("stopped at step {} of {total}", at + 1),
+                (None, true) if runs.len() == total => format!("{total} steps"),
+                (None, _) => format!("step {} of {total}", started.max(1)),
             };
             ("chain".to_owned(), status)
         }
@@ -93,15 +100,16 @@ fn took(seconds: f64) -> String {
     }
 }
 
-/// The rows showing `children`, running or ended.
-pub(super) fn rows(children: &Children, look: &Look) -> Vec<String> {
+/// The rows showing `children`, running or, once the call `ended`, how they went.
+pub(super) fn rows(children: &Children, look: &Look, ended: bool) -> Vec<String> {
     let mut rows = Rows {
         look,
         rows: Vec::new(),
+        ended,
     };
     match (children.mode, &children.runs[..]) {
         (_, []) => {}
-        (Delegation::Single, [run]) => rows.body(run),
+        (Delegation::Single, [run]) => rows.body(run, CALLS, false),
         (mode, runs) => rows.several(mode, runs),
     }
     rows.rows
@@ -125,6 +133,8 @@ pub(super) fn activity(children: &Children, width: usize) -> Vec<String> {
 struct Rows<'a> {
     look: &'a Look,
     rows: Vec<String>,
+    /// The call ended: a task never started was not run.
+    ended: bool,
 }
 
 impl Rows<'_> {
@@ -181,7 +191,13 @@ impl Rows<'_> {
     }
 
     /// A child's call as the look draws one: how it went, its name and what it acts on, indented.
-    fn call(&mut self, run: &ChildRun, name: &str, summary: &str, failed: Option<bool>) {
+    fn call(
+        &mut self,
+        run: &ChildRun,
+        (name, summary): (&str, &str),
+        failed: Option<bool>,
+        since: Option<std::time::Instant>,
+    ) {
         let (glyph, glyph_style) = match failed {
             Some(false) => (Outcome::Done.glyph(), Outcome::Done.style()),
             Some(true) => (Outcome::Failed.glyph(), Outcome::Failed.style()),
@@ -192,12 +208,24 @@ impl Rows<'_> {
             None => ('·', MUTED),
         };
         let first = printable(summary.lines().next().unwrap_or_default());
-        let row = format!(
+        let mut row = format!(
             "  {} {} {first}",
             self.paint(glyph_style, &glyph.to_string()),
             self.paint(TOOL_NAME, &printable(name)),
         );
-        self.rows.push(clip(row.trim_end(), self.look.width));
+        row.truncate(row.trim_end().len());
+        // A running call's time, a second at a time, as a running call's heading shows it.
+        let seconds = since.map(|since| since.elapsed().as_secs());
+        let time = (seconds.filter(|s| *s >= 1 && run.state == ChildState::Running))
+            .map(|seconds| format!(" {}", super::terminal::elapsed(seconds)));
+        match time {
+            Some(time) => {
+                let room = self.look.width.saturating_sub(columns(&time));
+                let row = clip(&row, room) + &self.paint(MUTED, &time);
+                self.rows.push(row);
+            }
+            None => self.rows.push(clip(&row, self.look.width)),
+        }
     }
 
     /// The child's reply, rendered as a reply is; its first rows while results are cut.
@@ -221,10 +249,18 @@ impl Rows<'_> {
         }
     }
 
-    /// Under its heading: the task once, how it failed, the latest calls, the reply and the
-    /// usage.
-    fn body(&mut self, run: &ChildRun) {
-        self.text(None, &run.task, Some(TASK_LINES));
+    /// Under its heading: the task once, how it failed, the latest `latest` calls, the reply
+    /// and the usage; `among` several, no row between the task and the calls. A task not yet
+    /// ended shows its first line.
+    fn body(&mut self, run: &ChildRun, latest: usize, among: bool) {
+        match run.state {
+            ChildState::Running | ChildState::Waiting if !self.look.full => {
+                let first = run.task.trim().lines().next().unwrap_or_default();
+                let first = clip(&printable(&visible(first)), self.look.width);
+                self.rows.push(first);
+            }
+            _ => self.text(None, &run.task, Some(TASK_LINES)),
+        }
         let failure = match &run.state {
             ChildState::Failed { message, .. } => Some(message.trim()),
             _ => None,
@@ -243,7 +279,10 @@ impl Rows<'_> {
             }
             self.text(Some(WARNING), &text, None);
         }
-        let reply = run.output().filter(|reply| Some(reply.trim()) != failure);
+        // A text while it runs comes between calls, shown only with everything.
+        let going = matches!(run.state, ChildState::Running | ChildState::Waiting);
+        let reply = (run.output())
+            .filter(|reply| Some(reply.trim()) != failure && !(going && !self.look.full));
         let reply_at = (run.items.iter()).rposition(|item| matches!(item, ChildItem::Text(_)));
         let calls = run
             .items
@@ -260,7 +299,7 @@ impl Rows<'_> {
             self.clipped(MUTED, "Before it failed:");
         }
         if !calls.is_empty() {
-            if !before {
+            if !before && !among {
                 self.blank();
             }
             let count = calls
@@ -268,7 +307,7 @@ impl Rows<'_> {
                 .filter(|item| matches!(item, ChildItem::Call { .. }));
             let skipped = match self.look.full {
                 true => 0,
-                false => count.count().saturating_sub(CALLS),
+                false => count.count().saturating_sub(latest),
             };
             if skipped > 0 {
                 let what = if skipped == 1 { "call" } else { "calls" };
@@ -281,7 +320,8 @@ impl Rows<'_> {
                         name,
                         summary,
                         failed,
-                    } => self.call(run, name, summary, *failed),
+                        since,
+                    } => self.call(run, (name, summary), *failed, *since),
                     ChildItem::Text(text) => self.text(Some(TOOL_OUTPUT), text, None),
                 }
             }
@@ -307,79 +347,55 @@ impl Rows<'_> {
         self.text(Some(MUTED), &usage, None);
     }
 
-    /// A child's heading among several: how it went, its step's number in a chain, its name,
-    /// and its model, effort and time, muted.
+    /// A child's heading among several, a rule inset a column at each side: how it went, its
+    /// step's number in a chain, its name, and at the right, muted, its model, effort and time,
+    /// or that it waits.
     fn child_heading(&mut self, run: &ChildRun, step: Option<usize>) {
-        let (glyph, glyph_style) = icon(&run.state);
-        let number = step.map_or(String::new(), |step| format!("{step}. "));
-        let mut right = model(run);
-        if let Some(seconds) = run.seconds.filter(|seconds| *seconds >= 1.0) {
-            right += &match right.is_empty() {
-                true => took(seconds),
-                false => format!(" · {}", took(seconds)),
-            };
-        }
-        let row = format!(
-            "{} {number}{} {}",
-            self.paint(glyph_style, glyph),
-            self.paint(SUBAGENT_NAME, &visible(&run.agent)),
-            self.paint(MUTED, &right)
-        );
-        self.rows.push(clip(row.trim_end(), self.look.width));
-    }
-
-    /// While parallel tasks run, a row each: how it went, its name, the task's first line, and
-    /// its time or state, in columns.
-    fn running_rows(&mut self, runs: &[ChildRun]) {
-        let rows: Vec<(&ChildRun, String, String, (String, Style))> = (runs.iter())
-            .map(|run| {
-                let state = match (&run.state, run.seconds) {
-                    (ChildState::Running, _) => ("running".to_owned(), MUTED),
-                    (ChildState::Failed { .. }, _) => ("failed".to_owned(), TOOL_FAILED),
-                    (ChildState::Done, Some(seconds)) if seconds >= 1.0 => (took(seconds), MUTED),
-                    (ChildState::Done, _) => ("done".to_owned(), MUTED),
-                };
-                let task = printable(run.task.lines().next().unwrap_or_default());
-                (run, visible(&run.agent), task, state)
-            })
-            .collect();
-        let widest = |column: &dyn Fn(&str, &str, &str) -> usize| {
-            let widths = rows
-                .iter()
-                .map(|(_, agent, task, (state, _))| column(agent, task, state));
-            widths.max().unwrap_or(0)
+        let (glyph, glyph_style) = match (&run.state, self.ended) {
+            (ChildState::Waiting, _) => ("·", MUTED),
+            (state, _) => icon(state),
         };
-        let names = widest(&|agent, _, _| columns(agent));
-        let states = widest(&|_, _, state| columns(state));
-        let room = (self.look.width)
-            .saturating_sub(2 + names + 2 + 2 + states)
-            .max(1);
-        let tasks = widest(&|_, task, _| columns(task)).min(room);
-        for (run, agent, task, (state, state_style)) in &rows {
-            let (glyph, glyph_style) = icon(&run.state);
-            let task = clip(task, tasks);
-            let pad = |text: &str, width: usize| " ".repeat(width.saturating_sub(columns(text)));
-            let row = format!(
-                "{} {}{}  {}{}  {}",
-                self.paint(glyph_style, glyph),
-                self.paint(SUBAGENT_NAME, agent),
-                pad(agent, names),
-                self.paint(TOOL_OUTPUT, &task),
-                pad(&task, tasks),
-                self.paint(*state_style, state)
-            );
-            self.rows.push(clip(&row, self.look.width));
+        let number = step.map_or(String::new(), |step| format!("{step}. "));
+        let mut right = vec![model(run)];
+        right.push(match (&run.state, run.seconds) {
+            (ChildState::Waiting, _) if self.ended => "not run".to_owned(),
+            (ChildState::Waiting, _) => "waiting".to_owned(),
+            (_, Some(seconds)) if seconds >= 1.0 => took(seconds),
+            _ => String::new(),
+        });
+        right.retain(|part| !part.is_empty());
+        let right = right.join(" · ");
+        let name = visible(&run.agent);
+        let left = 5 + columns(&number) + columns(&name);
+        let room = self.look.width.saturating_sub(1);
+        let right = match right.is_empty() {
+            true => String::new(),
+            false => clip(&right, room.saturating_sub(left + 3)),
+        };
+        let fill = room.saturating_sub(left + 1 + columns(&right) + (!right.is_empty()) as usize);
+        let mut row = format!(
+            " {} {} {number}{} {}",
+            self.paint(MUTED, "─"),
+            self.paint(glyph_style, glyph),
+            self.paint(SUBAGENT_NAME, &name),
+            self.paint(MUTED, &"─".repeat(fill.max(1))),
+        );
+        if !right.is_empty() {
+            row += &format!(" {}", self.paint(MUTED, &right));
         }
+        self.rows.push(clip(&row, self.look.width));
     }
 
+    /// Each child under its heading, its body inset, then their usage in all.
     fn several(&mut self, mode: Delegation, runs: &[ChildRun]) {
-        let running = runs.iter().any(|run| run.state == ChildState::Running);
-        if mode == Delegation::Parallel && running && !self.look.full {
-            return self.running_rows(runs);
-        }
         let mut total = ChildUsage {
             cost: Some(0.0),
             ..ChildUsage::default()
+        };
+        let look = Look {
+            width: self.look.width.saturating_sub(INSET).max(10),
+            hint: self.look.hint.clone(),
+            ..*self.look
         };
         for (index, run) in runs.iter().enumerate() {
             total.turns += run.usage.turns;
@@ -395,7 +411,18 @@ impl Rows<'_> {
             let step = (mode == Delegation::Chain).then_some(index + 1);
             self.blank();
             self.child_heading(run, step);
-            self.body(run);
+            let mut body = Rows {
+                look: &look,
+                rows: Vec::new(),
+                ended: self.ended,
+            };
+            body.body(run, CALLS_AMONG, true);
+            let inset = " ".repeat(INSET);
+            let rows = body.rows.into_iter().map(|row| match row.is_empty() {
+                true => row,
+                false => format!("{inset}{row}"),
+            });
+            self.rows.extend(rows);
         }
         let usage = usage_line(&total, None);
         if !usage.is_empty() && runs.len() > 1 {
@@ -408,6 +435,7 @@ impl Rows<'_> {
 /// The glyph showing how a child is going, and its style.
 pub(super) fn icon(state: &ChildState) -> (&'static str, Style) {
     match state {
+        ChildState::Waiting => ("·", MUTED),
         ChildState::Running => ("○", SUBAGENT_RUNNING),
         ChildState::Done => ("✓", SUBAGENT_DONE),
         ChildState::Failed { .. } => ("✗", SUBAGENT_FAILED),
@@ -494,6 +522,7 @@ mod tests {
             name: name.into(),
             summary: summary.into(),
             failed,
+            since: None,
         }
     }
 
@@ -506,7 +535,7 @@ mod tests {
             hint: ", Ctrl+O to expand".to_owned(),
             design: Design::default(),
         };
-        rows(children, &look)
+        rows(children, &look, true)
     }
 
     fn single(run: ChildRun) -> Children {
@@ -705,7 +734,7 @@ mod tests {
             usage: ChildUsage::default(),
             ..run("scout", ChildState::Running, vec![ran("ls", ".", None)])
         };
-        assert_eq!(shown(&single(running), false)[2..], ["", "  ○ ls ."]);
+        assert_eq!(shown(&single(running), false)[1..], ["", "  ○ ls ."]);
         // A provider's error body shows its message, and whole once results are.
         let mut busy = run(
             "scout",
@@ -762,15 +791,17 @@ mod tests {
         // A chain's shared worktree shows once, under the step that ran last.
         for full in [false, true] {
             let rows = shown(&chain, full);
-            let step = rows.iter().position(|row| row.starts_with("✓ 2. writer"));
-            let at = rows.iter().position(|row| row == tail[0]);
+            let step = rows
+                .iter()
+                .position(|row| row.starts_with(" ─ ✓ 2. writer"));
+            let at = rows.iter().position(|row| row.trim() == tail[0]);
             assert!(step < at && step.is_some(), "{rows:?}");
-            assert_eq!(rows.iter().filter(|row| *row == tail[0]).count(), 1);
+            assert_eq!(rows.iter().filter(|row| row.trim() == tail[0]).count(), 1);
         }
     }
 
     #[test]
-    fn parallel_tasks_are_a_row_each_while_they_run_then_whole() {
+    fn each_of_several_children_is_under_a_rule_with_its_latest_calls_live() {
         let unknown = ChildRun {
             source: "unknown".into(),
             model: String::new(),
@@ -787,42 +818,71 @@ mod tests {
                 Vec::new(),
             )
         };
-        let done = ChildRun {
-            agent: "critic".into(),
-            task: "Say what is wrong with the parser at great length".into(),
-            ..run("critic", ChildState::Done, Vec::new())
-        };
+        let mut items = found();
+        items.insert(0, call("ls", "."));
+        items.push(ChildItem::Call {
+            name: "grep".into(),
+            summary: "parse src".into(),
+            failed: None,
+            since: Some(std::time::Instant::now() - std::time::Duration::from_secs(3)),
+        });
         let running = ChildRun {
             seconds: None,
-            ..run("scout", ChildState::Running, found())
+            usage: ChildUsage::default(),
+            ..run("scout", ChildState::Running, items)
+        };
+        let waiting = ChildRun {
+            agent: "critic".into(),
+            seconds: None,
+            usage: ChildUsage::default(),
+            ..run("critic", ChildState::Waiting, Vec::new())
         };
         let parallel = Children {
             mode: Delegation::Parallel,
-            runs: vec![running, unknown.clone(), done],
+            runs: vec![running, unknown.clone(), waiting.clone()],
         };
+        let look = Look {
+            width: 50,
+            color: false,
+            marked: false,
+            full: false,
+            hint: ", Ctrl+O to expand".to_owned(),
+            design: Design::default(),
+        };
+        // While it runs: the task's first line and the latest three calls, the running one
+        // with its time; the texts between them, and the reply, only once expanded or ended.
         assert_eq!(
-            shown(&parallel, false),
+            rows(&parallel, &look, false),
             [
-                "○ scout   Look at the parser               running",
-                "✗ nope    Do nothing                       failed",
-                "✓ critic  Say what is wrong with the par…  4.2s",
+                " ─ ○ scout ───────────────────── gpt-6-luna · low",
+                "  Look at the parser",
+                "    … 1 earlier call, Ctrl+O to expand",
+                "    ✓ read src/parser.rs:1-40",
+                "    ✓ bash rg -n parse src",
+                "    ○ grep parse src  3s",
+                "",
+                " ─ ✗ nope ───────────────────────────────────────",
+                "  Do nothing",
+                "  Unknown agent: \"nope\".",
+                "",
+                " ─ · critic ────────── gpt-6-luna · low · waiting",
+                "  Look at the parser",
             ]
         );
-        // Expanded, or once all ended, each child whole under a heading of its own.
-        let expanded = shown(&parallel, true);
-        assert_eq!(
-            expanded[..3],
-            [
-                "○ scout gpt-6-luna · low",
-                "Look at the parser",
-                "and say what breaks."
-            ]
+        let full = Look {
+            full: true,
+            ..look.clone()
+        };
+        let expanded = rows(&parallel, &full, false);
+        assert!(
+            expanded.contains(&"  First look.".to_owned()),
+            "{expanded:?}"
         );
-        let at = expanded.iter().position(|row| row == "✗ nope").unwrap();
-        assert_eq!(
-            expanded[at..at + 4],
-            ["✗ nope", "Do nothing", "Unknown agent: \"nope\".", ""]
+        assert!(
+            expanded.contains(&"  and say what breaks.".to_owned()),
+            "{expanded:?}"
         );
+        // A chain's steps after the one that failed were not run.
         let chain = Children {
             mode: Delegation::Chain,
             runs: vec![
@@ -831,14 +891,30 @@ mod tests {
                     agent: "critic".into(),
                     ..unknown
                 },
+                waiting,
             ],
         };
         let rows = shown(&chain, false);
-        assert_eq!(rows[0], "✓ 1. scout gpt-6-luna · low · 4.2s");
-        assert!(rows.contains(&"✗ 2. critic".to_owned()), "{rows:?}");
+        assert_eq!(rows[0], " ─ ✓ 1. scout ─────────── gpt-6-luna · low · 4.2s");
+        assert!(
+            rows.contains(&" ─ ✗ 2. critic ──────────────────────────────────".to_owned()),
+            "{rows:?}"
+        );
+        assert!(
+            rows.contains(&" ─ · 3. critic ─────── gpt-6-luna · low · not run".to_owned()),
+            "{rows:?}"
+        );
+        assert_eq!(heading(&chain, "").1, "stopped at step 2 of 3");
+        // Narrow, the right is cut before the name is.
+        let narrow = Look {
+            width: 24,
+            ..look.clone()
+        };
+        let rows = super::rows(&chain, &narrow, true);
+        assert_eq!(rows[0], " ─ ✓ 1. scout ─ gpt-6-…");
         assert_eq!(
             activity(&parallel, 30),
-            ["○ scout **Tabs** break it.", "✗ nope", "✓ critic"]
+            ["○ scout → grep parse src", "✗ nope", "· critic"]
         );
     }
 
@@ -853,7 +929,7 @@ mod tests {
             hint: String::new(),
             design: Design::default(),
         };
-        let rows = rows(&child, &look);
+        let rows = rows(&child, &look, true);
         assert!(
             rows.iter()
                 .any(|row| row.starts_with("  \x1b[32m✓\x1b[0m \x1b[1mread")),
@@ -875,7 +951,7 @@ mod tests {
             ..run("scout", ChildState::Done, found())
         });
         let warning = Design::default().tone(WARNING).to_string();
-        let kept = super::rows(&kept, &look);
+        let kept = super::rows(&kept, &look, true);
         let noted: Vec<&String> = (kept.iter())
             .filter(|row| {
                 ["Worktree", "kept", "uncommitted", "changes"]

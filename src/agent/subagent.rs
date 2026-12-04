@@ -1000,29 +1000,13 @@ impl<'a> Job<'a> {
             }
             None => Default::default(),
         };
-        let model = match agent.and_then(|agent| agent.model.as_deref()) {
-            Some(named) => {
-                let provider = parent
-                    .providers
-                    .find(parent.model)
-                    .map(|m| m.provider.as_str());
-                (parent.providers.family(named, provider.unwrap_or_default()))
-                    .map_or_else(|| named.to_owned(), Model::reference)
-            }
-            None if agent.is_some() => parent.model.to_owned(),
-            None => String::new(),
-        };
-        let model = model.as_str();
-        let info = match model == parent.model {
-            true => parent.info.clone(),
-            false => parent.providers.info(model),
-        };
+        let (model, info) = child_model(agent, parent);
         Self {
             name: &task.agent,
             agent,
             task: text,
             cwd,
-            model: parent.providers.reference(model),
+            model: parent.providers.reference(&model),
             info,
             effort: agent.and(child_effort(task.effort.as_deref(), parent.effort)),
             tools,
@@ -1037,26 +1021,65 @@ impl<'a> Job<'a> {
     /// The job as the user sees it before it runs.
     fn shown(&self) -> ChildRun {
         ChildRun {
-            agent: self.name.to_owned(),
-            source: self
-                .agent
-                .map_or("unknown", |agent| agent.source)
-                .to_owned(),
-            model: self.info.id.clone(),
-            // Scramjet's `off` is the endpoint's `none`.
-            effort: self.effort.as_deref().map(|effort| match effort {
-                "none" => "off".to_owned(),
-                effort => effort.to_owned(),
-            }),
-            task: self.task.clone(),
-            state: ChildState::Running,
-            items: Vec::new(),
-            usage: ChildUsage::default(),
-            responses: Vec::new(),
             warnings: self.warnings.clone(),
-            worktree: None,
-            seconds: None,
+            ..waiting(
+                self.name,
+                self.agent,
+                &self.task,
+                &self.info,
+                self.effort.as_deref(),
+            )
         }
+    }
+}
+
+/// The model a child of `agent` runs on, as its file names it or the parent's, and what is
+/// known of it; empty when no agent has the name.
+fn child_model(agent: Option<&Definition>, parent: &Parent) -> (String, ModelInfo) {
+    let model = match agent.and_then(|agent| agent.model.as_deref()) {
+        Some(named) => {
+            let provider = parent
+                .providers
+                .find(parent.model)
+                .map(|m| m.provider.as_str());
+            (parent.providers.family(named, provider.unwrap_or_default()))
+                .map_or_else(|| named.to_owned(), Model::reference)
+        }
+        None if agent.is_some() => parent.model.to_owned(),
+        None => String::new(),
+    };
+    let info = match model == parent.model {
+        true => parent.info.clone(),
+        false => parent.providers.info(&model),
+    };
+    (model, info)
+}
+
+/// A task as the user sees it before it starts.
+fn waiting(
+    name: &str,
+    agent: Option<&Definition>,
+    task: &str,
+    info: &ModelInfo,
+    effort: Option<&str>,
+) -> ChildRun {
+    ChildRun {
+        agent: name.to_owned(),
+        source: agent.map_or("unknown", |agent| agent.source).to_owned(),
+        model: info.id.clone(),
+        // Scramjet's `off` is the endpoint's `none`.
+        effort: effort.map(|effort| match effort {
+            "none" => "off".to_owned(),
+            effort => effort.to_owned(),
+        }),
+        task: task.to_owned(),
+        state: ChildState::Waiting,
+        items: Vec::new(),
+        usage: ChildUsage::default(),
+        responses: Vec::new(),
+        warnings: Vec::new(),
+        worktree: None,
+        seconds: None,
     }
 }
 
@@ -1300,16 +1323,27 @@ is added or changed.",
         },
         runs: Vec::new(),
     };
-    let mut runner = |jobs: &[Job], shown: &mut Children| {
+    // A chain's steps are listed from the start, each filled in as it starts.
+    if let Mode::Chain(steps) = &mode {
+        shown.runs = (steps.iter())
+            .map(|step| {
+                let agent = discovery.agents.iter().find(|a| a.name == step.agent);
+                let (_, info) = child_model(agent, parent);
+                let effort = agent.and(child_effort(step.effort.as_deref(), parent.effort));
+                waiting(&step.agent, agent, &step.task, &info, effort.as_deref())
+            })
+            .collect();
+    }
+    let mut runner = |jobs: &[Job], shown: &mut Children, first: usize| {
         let shells = jobs.iter().flat_map(|job| &job.tools);
         if cfg!(windows) && shells.into_iter().any(|tool| tools::is_shell(tool)) {
             low_integrity_said(ui);
         }
-        run_jobs(jobs, parent, &unknown, ui, shown, cancel)
+        run_jobs(jobs, first, parent, &unknown, ui, shown, cancel)
     };
     let (text, failed, runs) = match &mode {
         Mode::Single(task) => {
-            let runs = runner(&[job(task, task.task.clone(), None)], &mut shown);
+            let runs = runner(&[job(task, task.task.clone(), None)], &mut shown, 0);
             let run = &runs[0];
             let text = match &run.error {
                 Some((reason, _)) => {
@@ -1332,7 +1366,7 @@ is added or changed.",
                 }
                 let task = step.task.replace("{previous}", &previous);
                 let mut jobs = [job(step, task, Some(&mut shared))];
-                let run = runner(&jobs, &mut shown).remove(0);
+                let run = runner(&jobs, &mut shown, index).remove(0);
                 if let Some(worktree) = jobs[0].worktree.take() {
                     shared = Some(worktree);
                 }
@@ -1352,7 +1386,8 @@ is added or changed.",
             }
             let main = parent.sandbox.map(|sandbox| (sandbox, parent.root));
             let kept = shared.and_then(|worktree| worktree.finish(main));
-            if let Some(last) = shown.runs.last_mut() {
+            let ran = shown.runs.iter_mut().rev();
+            if let Some(last) = ran.into_iter().find(|run| run.state != ChildState::Waiting) {
                 last.worktree = kept.clone();
             }
             match ended {
@@ -1381,7 +1416,7 @@ is added or changed.",
                 .iter()
                 .map(|task| job(task, task.task.clone(), None))
                 .collect();
-            let runs = runner(&jobs, &mut shown);
+            let runs = runner(&jobs, &mut shown, 0);
             let succeeded = runs.iter().filter(|run| run.error.is_none()).count();
             let summaries: Vec<String> = runs
                 .iter()
@@ -1439,14 +1474,19 @@ enum Event {
 /// started before a cancellation is reported aborted.
 fn run_jobs(
     jobs: &[Job],
+    first: usize,
     parent: &Parent,
     unknown: &(dyn Fn(&str) -> String + Sync),
     ui: &mut dyn AgentUi,
     shown: &mut Children,
     cancel: &AtomicBool,
 ) -> Vec<Run> {
-    let first = shown.runs.len();
-    shown.runs.extend(jobs.iter().map(Job::shown));
+    for (index, job) in jobs.iter().enumerate() {
+        match shown.runs.get_mut(first + index) {
+            Some(run) => *run = job.shown(),
+            None => shown.runs.push(job.shown()),
+        }
+    }
     ui.subagents(shown);
     let mut runs: Vec<Option<Run>> = jobs.iter().map(|_| None).collect();
     let next = AtomicUsize::new(0);
@@ -1488,16 +1528,21 @@ fn run_jobs(
             match event {
                 Event::Started => {
                     started[index] = Some(std::time::Instant::now());
-                    continue;
+                    child.state = ChildState::Running;
                 }
-                Event::Item(item) => child.items.push(item),
+                Event::Item(mut item) => {
+                    if let ChildItem::Call { since, .. } = &mut item {
+                        *since = Some(std::time::Instant::now());
+                    }
+                    child.items.push(item)
+                }
                 Event::Ran(failed) => {
                     let last = child.items.iter_mut().rev().find_map(|item| match item {
-                        ChildItem::Call { failed, .. } => Some(failed),
+                        ChildItem::Call { failed, since, .. } => Some((failed, since)),
                         ChildItem::Text(_) => None,
                     });
-                    if let Some(last) = last {
-                        *last = Some(failed);
+                    if let Some((last, since)) = last {
+                        (*last, *since) = (Some(failed), None);
                     }
                 }
                 Event::Usage(usage) => child.usage = usage,
@@ -1802,6 +1847,7 @@ uncommitted.",
                         name: call.name.to_owned(),
                         summary: call.summary(),
                         failed: None,
+                        since: None,
                     }));
                     let ran = match (tools.contains(&call.name), writer) {
                         (false, _) => Ok(Output::failure(tools::not_found(call.name, tools))),

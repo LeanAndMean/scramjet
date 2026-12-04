@@ -503,7 +503,7 @@ impl Terminal {
                 })
                 .collect(),
             (_, Some(ToolDetail::Subagents(children))) => {
-                children::rows(children, &self.look(width))
+                children::rows(children, &self.look(width), true)
             }
             // As in Scramjet, a command's instructions are shown once expanded.
             (GET_COMMAND, None) if !failed => {
@@ -1676,7 +1676,7 @@ impl Terminal {
     pub(super) fn running_subagents(&mut self, shown: &Children) {
         let gutter = self.output_gutter(self.outcome);
         let width = self.width().saturating_sub(gutter.columns).max(20);
-        let rows = children::rows(shown, &self.look(width));
+        let rows = children::rows(shown, &self.look(width), false);
         self.padded(self.outcome, &gutter, &rows);
     }
     /// Ends the note about the lines a preview leaves out, as Scramjet's does: `, Ctrl+O to

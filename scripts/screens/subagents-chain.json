@@ -1,0 +1,32 @@
+{
+  "size": "100x50",
+  "config": {
+    "agents/scout.md": "---\nname: scout\ndescription: Looks around\ntools: read, ls, grep, bash\nmodel: gpt-6-luna\nthinking: medium\n---\n\nLook and report.\n"
+  },
+  "files": {
+    "README.md": "Project\n",
+    "src/main.rs": "fn main() {}\n"
+  },
+  "prompt": "Look in three steps",
+  "replies": [
+    [{"call": "subagent", "arguments": {"chain": [{"agent": "scout", "task": "List the files"}, {"agent": "scout", "task": "Build what {previous} names\nand say whether it works"}, {"agent": "scout", "task": "Summarize {previous}"}]}}],
+    [{"call": "ls", "arguments": {"path": "."}}],
+    [{"text": "README.md and src/main.rs."}],
+    [{"call": "read", "arguments": {"path": "src/main.rs"}}],
+    [{"call": "grep", "arguments": {"pattern": "main", "path": "src"}}],
+    [{"call": "ls", "arguments": {"path": "src"}}],
+    [{"call": "bash", "arguments": {"command": "sleep 4; echo built"}}],
+    [{"text": "It builds."}],
+    [{"text": "Two files; it builds."}],
+    [{"text": "The project builds."}]
+  ],
+  "steps": [
+    {"until": "sleep 4"},
+    {"sleep": 2.5},
+    {"shot": "running"},
+    {"until": "project builds"},
+    {"sleep": 0.3},
+    {"shot": "ended"},
+    {"type": "\u0004"}
+  ]
+}
