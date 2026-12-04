@@ -595,15 +595,20 @@ impl App {
         mut rows: Vec<Line>,
         (width, height): (usize, usize),
     ) -> (Vec<Line>, Option<(usize, usize)>, Option<Area>) {
-        // As the prompt's text in the conversation, two columns in.
+        // The footer two columns in, as Codex's; the prompt's `›` at the edge, a dialog two
+        // columns in, so that both put their text where the footer's starts.
         let room = width.saturating_sub(3);
         let parts = self.footer.parts();
         let mut footer = bottom::spread(&parts.figures(), std::slice::from_ref(&parts.model), room);
         footer.extend(bottom::spread(&parts.place, &parts.modes, room));
         let footer: Vec<String> = footer.iter().map(|row| format!("  {row}")).collect();
         let space = height.saturating_sub(rows.len() + 2 + footer.len()).max(1);
-        let held = self.held(width.saturating_sub(2), space);
-        let (edge, (above, below)) = held.prompt.unwrap_or((held.rule, (0, 0)));
+        let margin = if self.dialog.is_none() { 0 } else { 2 };
+        let held = self.held(width.saturating_sub(margin), space);
+        let (mark, (above, below)) = match held.prompt {
+            Some((border, hidden)) => (border, hidden),
+            None => (style::PROMPT_MARK, (0, 0)),
+        };
         let more = |arrow, count| match count {
             0 => String::new(),
             count => format!("{arrow} {count} more"),
@@ -619,22 +624,28 @@ impl App {
         }
         let titled = content.len();
         content.extend(own.iter().cloned());
-        // The prompt's mark, as a sent prompt's.
+        // Codex's bold `›`, here in the thinking level's color (the command's for `!`).
         if held.typed
             && let Some(first) = content.get_mut(titled)
             && let Some(rest) = first.strip_prefix("> ")
         {
-            *first = format!("{}›{} {rest}", style::PROMPT_MARK, style::RESET);
+            *first = format!("\x1b[1m{mark}›{} {rest}", style::RESET);
         }
         let labels = (more('↑', above), more('↓', below));
         let start = rows.len() + 1 + titled;
-        let tinted = bottom::tinted(edge, &content, (&labels.0, &labels.1), room + 2);
-        rows.extend(selection::rows(&tinted));
+        let shown = bottom::composer(
+            held.rule,
+            &content,
+            (&labels.0, &labels.1),
+            (margin, width.saturating_sub(1)),
+            Band::Prompt.painted(),
+        );
+        rows.extend(selection::rows(&shown));
         let cursor = (held.cursor)
             .filter(|(row, _)| *row >= skipped)
-            .map(|(row, column)| (start + row - skipped, column + 2));
+            .map(|(row, column)| (start + row - skipped, column + margin));
         let area = (held.area).map(|area| Area {
-            at: (start, 2),
+            at: (start, margin),
             ..area
         });
         rows.extend(selection::rows(&footer));

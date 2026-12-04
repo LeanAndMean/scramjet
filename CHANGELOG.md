@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.473.0 — The composer bottom after Codex's
+
+### Changed
+
+- The `composer` bottom follows Codex's composer: no edge down its left; the prompt starts at the screen's edge after a bold `›` in the thinking level's color (the command color for `!`), its text where the footer's starts, a dialog two columns in. In a theme without backgrounds ("Terminal colors"), the prompt or dialog sits between rules, which the edge alone marked before.
+
 ## 2.472.0 — The outline look after Codex's today
 
 ### Changed

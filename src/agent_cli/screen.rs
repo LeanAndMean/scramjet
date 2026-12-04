@@ -1599,7 +1599,7 @@ mod tests {
             );
             let (row, column) = cursor.unwrap();
             let (edge, prompt, at) = match bottom {
-                Bottom::Composer => ("▎ ", "▎ › ", 4),
+                Bottom::Composer => ("", "› ", 2),
                 Bottom::Bar => ("─", "> ", 2),
                 _ => ("╭", "│ > ", 4),
             };

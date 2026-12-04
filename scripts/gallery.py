@@ -17,7 +17,7 @@ LOOK-BOTTOM; scripts/screens/bottom.json shows the bottom busy:
     uv run scripts/gallery.py OUTDIR --scenario scripts/screens/bottom.json --looks panels --bottoms all
 
 --references DIR shows, at the head of a section, the screens of the harness its look or bottom is
-modelled on: DIR/SECTION/*.ansi, as `tmux capture-pane -e -p` writes them, or *.png. They are
+modelled on: DIR/SECTION/*.ansi (a bottom's DIR/BOTTOM/ for each LOOK-BOTTOM), as `tmux capture-pane -e -p` writes them, or *.png. They are
 captured by hand and never committed (docs/MAINTAINING.md)."""
 import argparse
 import concurrent.futures
@@ -53,6 +53,9 @@ def capture(options, section, theme):
 def references(options, section):
     """The section's reference screens as PNGs in OUTDIR, rendering each capture as screens.py does."""
     directory = os.path.join(options.references or '', section)
+    # A bottom's references serve each look's section with it, LOOK-BOTTOM.
+    if '-' in section and not os.path.isdir(directory):
+        directory = os.path.join(options.references or '', section.partition('-')[2])
     if not options.references or not os.path.isdir(directory):
         return []
     spec = importlib.util.spec_from_file_location('screens', os.path.join(ROOT, 'scripts/screens.py'))

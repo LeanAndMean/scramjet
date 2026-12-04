@@ -5,7 +5,7 @@
 use super::footer::Parts;
 use super::selection;
 use super::style::{self, Band, RESET, Style};
-use super::text::{FROM, UNTIL, clip, columns, plain};
+use super::text::{FROM, RULE, UNTIL, clip, columns, plain};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Bottom {
@@ -19,9 +19,9 @@ pub(super) enum Bottom {
     /// right, wrapped onto more rows rather than cut where they do not fit.
     Boxed,
     /// After Codex's composer: the prompt, or a dialog in its place, on the prompt's background
-    /// with a row of it above and below, a `▎` edge down its left in the thinking level's
-    /// color (which alone marks it in a theme without backgrounds); under it the figures the
-    /// user reads most with the model at the right, then where the session is with its modes,
+    /// with a row of it above and below, or between rules in a theme without backgrounds; the
+    /// prompt after a bold `›` in the thinking level's color; under it the figures the user
+    /// reads most with the model at the right, then where the session is with its modes,
     /// wrapped onto more rows rather than cut.
     Composer,
     /// After status bars' segments: the prompt and dialogs as pi's; under them where the
@@ -215,23 +215,37 @@ pub(super) fn sides(border: Style, rows: &[String], width: usize) -> Vec<String>
         .collect()
 }
 
-/// `rows`, each at most `width - 3` columns, on the prompt's band after a `▎` edge in `edge`,
+/// `rows`, each at most `width - margin` columns, `margin` columns in on the prompt's band,
 /// with a row of the band above and below holding `above` and `below` at their right, `width`
-/// columns wide; a copy of a row leaves the edge out.
-pub(super) fn tinted(
-    edge: Style,
+/// columns wide. Where the theme paints no band, as Codex where it does not know the
+/// terminal's background (`painted` false), those two rows are rules in `rule`, which a copy
+/// leaves out.
+pub(super) fn composer(
+    rule: Style,
     rows: &[String],
     (above, below): (&str, &str),
-    width: usize,
+    (margin, width): (usize, usize),
+    painted: bool,
 ) -> Vec<String> {
     let band = Band::Prompt.mark();
-    let side = format!("{band}{edge}▎{RESET} ");
     let padding = |label: &str| {
-        let room = width.saturating_sub(2);
-        let label = clip(label, room);
-        let gap = " ".repeat(room.saturating_sub(columns(&label)));
-        format!("{side}{gap}{}{label}{RESET}", style::MUTED)
+        let label = clip(label, width.saturating_sub(2));
+        let used = columns(&label);
+        match (painted, used) {
+            (true, _) => format!(
+                "{band}{}{}{label}{RESET}",
+                " ".repeat(width - used),
+                style::MUTED
+            ),
+            (false, 0) => format!("{RULE}{rule}{}{RESET}", "─".repeat(width)),
+            (false, _) => format!(
+                "{RULE}{rule}{} {}{label}{RESET}{rule} ─{RESET}",
+                "─".repeat(width.saturating_sub(used + 3)),
+                style::MUTED
+            ),
+        }
     };
+    let side = format!("{band}{}", " ".repeat(margin));
     let mut shown = vec![padding(above)];
     shown.extend(rows.iter().map(|row| format!("{side}{FROM}{row}")));
     shown.push(padding(below));
@@ -371,18 +385,37 @@ mod tests {
         assert_eq!(plain(&line.shown), "│ > hello          │");
         assert_eq!(line.copied(0, usize::MAX), Some((2, 18)));
         assert!(is_rule("\x1b[2m──────\x1b[0m"));
-        let rows = tinted(style::FOOTER, &["> hi".into()], ("", "↓ 2 more"), 20);
+        let rows = composer(
+            style::FOOTER,
+            &["› hi".into()],
+            ("", "↓ 2 more"),
+            (0, 20),
+            true,
+        );
         let lines: Vec<_> = rows.iter().map(|row| selection::row(row)).collect();
         let shown: Vec<_> = lines.iter().map(|line| plain(&line.shown)).collect();
         assert_eq!(
             shown,
             [
-                format!("▎{}", " ".repeat(19)),
-                "▎ > hi".into(),
-                format!("▎{}↓ 2 more", " ".repeat(11))
+                " ".repeat(20),
+                "› hi".into(),
+                format!("{}↓ 2 more", " ".repeat(12))
             ]
         );
         assert!(lines.iter().all(|line| line.band == Some(Band::Prompt)));
+        assert_eq!(lines[1].copied(0, usize::MAX), Some((0, usize::MAX)));
+        // A dialog two columns in; with no band, rules a copy leaves out.
+        let rows = composer(
+            style::FOOTER,
+            &["Pick".into()],
+            ("↑ 1 more", ""),
+            (2, 20),
+            false,
+        );
+        let lines: Vec<_> = rows.iter().map(|row| selection::row(row)).collect();
+        let shown: Vec<_> = lines.iter().map(|line| plain(&line.shown)).collect();
+        assert_eq!(shown, ["───────── ↑ 1 more ─", "  Pick", &"─".repeat(20)]);
+        assert!(lines[0].copied(0, 9).is_none() && lines[2].copied(0, 9).is_none());
         assert_eq!(lines[1].copied(0, usize::MAX), Some((2, usize::MAX)));
         assert!(!is_rule("── a ──") && !is_rule(""));
     }
