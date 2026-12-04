@@ -431,8 +431,7 @@ impl Row {
             }
             Self::Animation => {
                 "What moves in the status row while the agent works: braille, the default and \
-                 the one recommended, or contrail, pulse, shimmer, scan or still, which does not \
-                 move."
+                 the one recommended, or shimmer, orbit, drop, tide, trace, sand or typing."
             }
             Self::Steering => {
                 let with = with(Binding::Submit, " with ");
@@ -4913,7 +4912,7 @@ or false; ignored"
         );
         assert_eq!(
             seen(Row::Animation, &mut settings),
-            ["braille (recommended)", "contrail", "pulse", "shimmer"]
+            ["braille (recommended)", "shimmer", "orbit", "drop"]
         );
         let (default, other) = match cfg!(target_os = "macos") {
             true => ("on", "off"),
@@ -5051,7 +5050,7 @@ or false; ignored"
                 "look": "ribbons",
                 "banner": "card",
                 "bottom": "composer",
-                "animation": "shimmer",
+                "animation": "drop",
             })
         );
         let reread = Settings::read(Some(path.clone()));

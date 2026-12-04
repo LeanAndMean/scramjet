@@ -201,13 +201,15 @@ The bottom of the screen (the status row, the prompt and the footer; the `bottom
 
 All but `pi` leave out the session's token counts and `auto`, which `/usage` and `/status` show. Every bottom shows the branch's open pull request after the branch, as `PR #N`, when the project's `origin` is on GitHub and `gh pr list` finds exactly one open from the branch; nothing when `gh` is missing or signed out. It is looked up again at the start, when the branch changes and after each turn or command.
 
-The working animation (the `animation` setting, Appearance's Animation row) is what moves before the status row's text while the agent works, in the full screen and in line mode:
+The working animation (the `animation` setting, Appearance's Animation row) is what moves in the status row while the agent works, in the full screen and in line mode, in the room the row has: the mark's cell and the space after it, or the text's own cells:
 
 - `braille`, the default and the one recommended: Scramjet's braille spinner.
-- `contrail`: a short `━━▶` in the header banner's trail colors, flying across five cells.
-- `pulse`: a dot fading between the muted color and the accent.
-- `shimmer`: a dot, and a highlight sweeping across what the agent does (`Running`, `Thinking`), not its seconds.
-- `scan`: a short bar sweeping back and forth on a muted track.
-- `still`: a dot that does not move, for no motion.
+- `shimmer`: a highlight sweeping across what the agent does (`Running`, `Thinking`), not its seconds, with no mark before it.
+- `orbit`: a dot lapping a racetrack: up through the mark's cell, along what the agent does as a bright head with a fading tail, down a braille cell in the space after it, and back in the text's color.
+- `drop`: a dot falls down the mark's cell, splashes, and a ripple of brightness runs out through what the agent does, fading with distance; then it rests.
+- `tide`: a faint tint fills the background behind what the agent does from the left, its edge soft, then drains; the text does not move. It needs the theme's exact colors and background: with the terminal's own, it is `braille`.
+- `trace`: a heartbeat line scrolling through two braille cells, the newer bright, the older faded.
+- `sand`: grains fall one at a time down the mark's cell and pile up; full, it empties from the top as the text glows once.
+- `typing`: a reverse-video caret walks through what the agent does, each letter lit as it passes and fading back; at the end it blinks twice and starts again.
 
-The fades and the trail's colors blend where the theme's colors are exact; in the terminal's own palette a pulse and a shimmer step between the two colors. While a request waits to be retried, each moves in the warning color alone.
+A setting naming one an earlier version had (`contrail`, `pulse`, `scan`, `still`) reads as `braille`. The fades blend where the theme's colors are exact; in the terminal's own palette they step between the two colors. While a request waits to be retried, each moves in the warning color alone.

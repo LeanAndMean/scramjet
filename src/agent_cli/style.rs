@@ -382,6 +382,43 @@ pub(super) fn fade(text: bool, step: usize) -> &'static str {
     &table[start + step.min(FADE - 1)]
 }
 
+/// How far tide's background tint goes from the background toward its color, at its fullest.
+const TINT: f64 = 0.28;
+
+/// The background escape sequence of `step` of `FADE` from the background toward the accent, or
+/// with `warning` the warning color, in the theme in use; empty for step 0, and for every step
+/// where the background or that color is not exact.
+pub(super) fn tint(warning: bool, step: usize) -> &'static str {
+    let table = *TABLE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let start = SPECS.len() + 1 + BANDS.len() + TRAIL + 2 * FADE + FADE * usize::from(warning);
+    &table[start + step.min(FADE - 1)]
+}
+
+fn tint_table(theme: &Theme, mode: Mode) -> Vec<String> {
+    let exact = |color| match color {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        _ => None,
+    };
+    let from = exact(theme.background());
+    [Token::Accent, Token::Warning]
+        .into_iter()
+        .flat_map(|to| (0..FADE).map(move |step| (exact(theme.color(to)), step)))
+        .map(|(to, step)| match (from, to) {
+            (Some(from), Some(to)) if step > 0 => {
+                let along = TINT * step as f64 / (FADE - 1) as f64;
+                let (r, g, b) = super::palette::mix(from, to, along);
+                match Color::Rgb(r, g, b).background(mode) {
+                    Some(parameter) => format!("\x1b[{parameter}m"),
+                    None => String::new(),
+                }
+            }
+            _ => String::new(),
+        })
+        .collect()
+}
+
 /// The fades from the muted color to the accent, then to the text's color: blended in OKLab
 /// where both are exact, else the muted color's half way and the other's after it.
 fn fade_table(theme: &Theme, mode: Mode, sequence: impl Fn(&Spec) -> String) -> Vec<String> {
@@ -455,7 +492,8 @@ impl fmt::Display for Style {
     }
 }
 
-/// The styles' escape sequences in a theme, then its base's, its bands' and its trail's.
+/// The styles' escape sequences in a theme, then its base's, its bands', its trail's, the
+/// fades' and the tints'.
 fn table(theme: &Theme, mode: Mode) -> Vec<String> {
     let sequence = |spec: &Spec| {
         let mut attributes = spec.attributes.to_vec();
@@ -488,6 +526,7 @@ fn table(theme: &Theme, mode: Mode) -> Vec<String> {
     table.extend(bands);
     table.extend(trail_table(theme, mode));
     table.extend(fade_table(theme, mode, sequence));
+    table.extend(tint_table(theme, mode));
     table
 }
 
@@ -586,6 +625,25 @@ mod tests {
                 .all(|cell| *cell == cells[0] && !cell.is_empty()),
             "{cells:?}"
         );
+    }
+
+    #[test]
+    fn the_tide_tints_the_background_toward_the_accent_or_the_warning_only_with_exact_colors() {
+        let tints = |name| {
+            let theme = Theme::built_in(name).unwrap();
+            let start = SPECS.len() + 1 + BANDS.len() + TRAIL + 2 * FADE;
+            table(&theme, Mode::TrueColor)[start..].to_vec()
+        };
+        let tints_dark = tints("scramjet-dark");
+        assert_eq!(tints_dark.len(), 2 * FADE);
+        let (accent, warning) = tints_dark.split_at(FADE);
+        for steps in [accent, warning] {
+            assert!(steps[0].is_empty());
+            assert!(steps[1..].iter().all(|step| step.starts_with("\x1b[48;2;")));
+            assert!(steps.windows(2).all(|pair| pair[0] != pair[1]), "{steps:?}");
+        }
+        assert_ne!(accent[FADE - 1], warning[FADE - 1]);
+        assert!(tints(TERMINAL_COLORS).iter().all(String::is_empty));
     }
 
     #[test]

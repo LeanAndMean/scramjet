@@ -4,6 +4,14 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.484.0 — Six animations
+
+### Changed
+
+- The working animation's choices are now `braille` (still the default), `shimmer`, `orbit`, `drop`, `tide`, `trace`, `sand` and `typing`. `orbit` laps a dot up the mark, along what the agent does and back; `drop` falls, splashes and ripples through the text; `tide` tints the background behind the text and drains (`braille` in a theme without exact colors); `trace` scrolls a heartbeat through two braille cells; `sand` piles grains up in the mark and the text glows when it is full; `typing` walks a reverse-video caret through the text and blinks.
+- `shimmer` no longer has a dot before the text. `contrail`, `pulse`, `scan` and `still` are gone; a setting naming one reads as `braille`.
+- While a request waits to be retried, every animation keeps moving, in the warning color.
+
 ## 2.483.0 — Subagent cards that show their calls
 
 ### Changed
