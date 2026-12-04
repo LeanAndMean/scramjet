@@ -13,13 +13,14 @@ use serde_json::{Value, json};
 
 pub const NAME: &str = "handoff";
 
-/// The names of the two tools `handoff` replaced, Scramjet 1's, which still run it.
+/// The names of the two tools `handoff` replaced, Scramjet 1's: no longer offered or run, but
+/// read where sessions before 2.440.0 called them.
 pub(super) const OLD_NAMES: [&str; 2] = [
     "report_scramjet_command_status",
     "suggest_scramjet_next_steps",
 ];
 
-/// Whether a call named `name` is a `handoff`, by its name or an old one.
+/// Whether a call named `name` in a session's history is a `handoff`, by its name or an old one.
 pub(super) fn is_handoff(name: &str) -> bool {
     name == NAME || OLD_NAMES.contains(&name)
 }

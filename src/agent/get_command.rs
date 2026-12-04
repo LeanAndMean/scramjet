@@ -1,13 +1,13 @@
 //! `get_command`: another command's instructions, with its arguments, for the running command to
 //! follow. Nothing starts: the running command keeps its lifecycle. It replaced Scramjet's
-//! `delegate`, whose calls still run it.
+//! `delegate`, no longer run.
 
 use super::{commands::Commands, tools::Output};
 use serde_json::{Value, json};
 
 pub const NAME: &str = "get_command";
 
-/// The name Scramjet 1 gave the tool, which still runs it.
+/// The name Scramjet 1 gave the tool, which the lint finds in old command files.
 pub(super) const OLD_NAME: &str = "delegate";
 
 /// The tag its instructions come in, apart from `<scramjet-command>`, which starts a command.

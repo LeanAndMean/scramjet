@@ -996,8 +996,7 @@ mod tests {
         let (endpoint, server) = serve(vec![
             get("call_1", get_command::NAME, "42"),
             get("call_2", get_command::NAME, "43"),
-            // Scramjet 1's name runs it too.
-            get("call_3", get_command::OLD_NAME, "42"),
+            get("call_3", get_command::NAME, "42"),
             completed("call_4"),
             get("call_5", get_command::NAME, "42"),
             completed("call_6"),

@@ -265,15 +265,6 @@ pub(super) const GROUPS: [(&str, &[Row]); 7] = [
     ("Claude Code's files", &CLAUDE_ROWS),
 ];
 
-/// The name now of a tool Scramjet 1 named otherwise, else `tool`.
-fn named_now(tool: &str) -> &str {
-    match tool {
-        "report_scramjet_command_status" | "suggest_scramjet_next_steps" => "handoff",
-        "delegate" => "get_command",
-        tool => tool,
-    }
-}
-
 /// The flag of `claude` that `row`, one of `CLAUDE_ROWS`, turns on.
 fn claude_flag(claude: &mut ClaudeCode, row: Row) -> &mut bool {
     match row {
@@ -2002,7 +1993,7 @@ impl Settings {
     fn read_tools(&mut self, path: &str, names: &[Value]) {
         let mut tools: Vec<String> = Vec::new();
         for name in names {
-            match name.as_str().map(named_now) {
+            match name.as_str() {
                 Some(tool) if CODING_TOOLS.contains(&tool) || HARNESS_TOOLS.contains(&tool) => {
                     if !tools.iter().any(|known| known == tool) {
                         tools.push(tool.to_owned());
@@ -2031,11 +2022,6 @@ impl Settings {
         let mut tools: Vec<String> = DEFAULT_TOOLS.map(str::to_owned).to_vec();
         let mut off: Vec<String> = Vec::new();
         for (tool, on) in switched {
-            // Scramjet 1's suggestion tool is `handoff` now, which commands need to finish.
-            if tool == "suggest_scramjet_next_steps" {
-                continue;
-            }
-            let tool = &named_now(tool).to_owned();
             let (list, harness) = match tool.as_str() {
                 tool if CODING_TOOLS.contains(&tool) => (&mut tools, false),
                 tool if HARNESS_TOOLS.contains(&tool) => (&mut off, true),
@@ -4064,39 +4050,27 @@ mod tests {
         let mut tools = DEFAULT_TOOLS.to_vec();
         tools.retain(|tool| *tool != "bash");
         assert_eq!(switched.tools, tools);
-        // Scramjet 1's `delegate` is `get_command`.
-        assert_eq!(
-            switched.harness_off,
-            ["get_command", "switch_scramjet_model"]
-        );
+        // Scramjet 1's `delegate` is no tool now.
+        assert_eq!(switched.harness_off, ["switch_scramjet_model"]);
         assert_eq!(
             switched.warnings,
             [
+                format!(r#"{path}: tools: "delegate" is not a tool; ignored"#),
                 format!("{path}: tools: ls must be true or false; ignored"),
                 format!(r#"{path}: tools: "nope" is not a tool; ignored"#),
             ]
         );
-        // Scramjet 1's names for `handoff`: listing either keeps it; only the report's turns it
-        // off, as commands cannot finish without it.
         let old = settings_with(
             &scratch,
             r#"{"tools": ["read", "suggest_scramjet_next_steps"]}"#,
         );
-        assert!(
-            !old.harness_off.contains(&"handoff".to_owned()),
-            "{:?}",
-            old.harness_off
+        assert!(old.harness_off.is_empty(), "{:?}", old.harness_off);
+        assert_eq!(
+            old.warnings,
+            [format!(
+                r#"{path}: tools: "suggest_scramjet_next_steps" is not a tool; ignored"#
+            )]
         );
-        let old = settings_with(
-            &scratch,
-            r#"{"tools": {"suggest_scramjet_next_steps": false}}"#,
-        );
-        assert!(old.harness_off.is_empty() && old.warnings.is_empty());
-        let old = settings_with(
-            &scratch,
-            r#"{"tools": {"report_scramjet_command_status": false}}"#,
-        );
-        assert_eq!(old.harness_off, ["handoff"]);
         assert_eq!(
             settings_with(&scratch, r#"{"tools": {}}"#).tools,
             DEFAULT_TOOLS

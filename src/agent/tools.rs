@@ -362,11 +362,6 @@ impl<'a> Call<'a> {
                 arguments: json!({"server": server, "tool": tool, "arguments": arguments}),
             });
         }
-        let name = match name {
-            name if super::status::is_handoff(name) => super::status::NAME,
-            super::get_command::OLD_NAME => super::get_command::NAME,
-            name => name,
-        };
         Ok(Self { name, arguments })
     }
     fn str(&self, field: &str) -> Result<&str, String> {

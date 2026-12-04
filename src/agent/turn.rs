@@ -2087,28 +2087,43 @@ session recommended, and accepts or dismisses it. The turn ends here.";
     }
 
     #[test]
-    fn calls_by_scramjet_1s_names_run_handoff() {
+    fn calls_by_scramjet_1s_names_are_refused() {
         let step = json!({"message":"/rs:work 5","fresh_session":false,"reason":"Go on."});
         let (endpoint, server) = serve(vec![
-            tool_call("call_1", status::OLD_NAMES[1], json!({"next_steps":[step]})),
-            tool_call(
-                "call_2",
-                status::OLD_NAMES[0],
-                json!({"summary":"Done.","status":"completed"}),
-            ),
+            tool_calls(&[
+                (status::OLD_NAMES[1], json!({"next_steps":[step]})),
+                (
+                    status::OLD_NAMES[0],
+                    json!({"summary":"Done.","status":"completed"}),
+                ),
+                (
+                    super::super::get_command::OLD_NAME,
+                    json!({"command":"rs:other","args":""}),
+                ),
+            ]),
+            stream(&fixture::text_events("done", fixture::known_usage())),
         ]);
         let (mut agent, _scratch) = command_agent(endpoint, "old-names", CLOSED);
         let mut ui = Recorder {
             suggests: true,
             ..Recorder::default()
         };
-        let cancel = AtomicBool::new(false);
-        agent.turn("what next?", &mut ui, &cancel).unwrap();
-        assert!(agent.take_suggestion().is_some());
-        agent.turn("/rs:work 1", &mut ui, &cancel).unwrap();
-        assert!(agent.take_completed().is_some());
-        assert!(ui.shown.contains(&"call handoff completed".to_owned()));
+        agent
+            .turn("what next?", &mut ui, &AtomicBool::new(false))
+            .unwrap();
+        assert!(agent.take_suggestion().is_none());
         let bodies = server.join().unwrap();
+        let outputs: Vec<_> = (bodies[1]["input"].as_array().unwrap().iter())
+            .filter(|item| item["type"] == "function_call_output")
+            .map(|item| item["output"].as_str().unwrap())
+            .collect();
+        assert_eq!(outputs.len(), 3);
+        assert!(
+            (outputs.iter()).all(|output| output.contains(" not found. Available tools: ")
+                && output.contains("handoff")
+                && output.contains("get_command")),
+            "{outputs:?}"
+        );
         let tools = bodies[0]["tools"].as_array().unwrap();
         assert!(
             !tools

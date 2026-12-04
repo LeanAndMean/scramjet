@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.469.0 — The old tool names go
+
+### Changed
+
+- Scramjet 1's tool names `report_scramjet_command_status`, `suggest_scramjet_next_steps` and `delegate` no longer run `handoff` and `get_command`: a call by one is answered that there is no such tool, naming the tools there are; a settings `tools` entry naming one is warned about and ignored, and an agent file's `tools` naming one no longer gives its agent the new tool. Sessions that called them still resume and show as before, and `scramjet lint` still points command and agent files naming them to the new names.
+
 ## 2.468.1 — Archives named by their file when their folder names nothing
 
 ### Fixed
