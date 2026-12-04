@@ -3036,7 +3036,7 @@ fn lines_held_for_want_of_room_outlive_the_run_and_a_later_one_writes_them() {
 
 #[cfg(unix)]
 #[test]
-fn what_another_user_owns_where_the_project_looks_is_left_out_and_said() {
+fn what_another_user_owns_is_left_out_above_the_project_and_where_others_can_write() {
     let scratch =
         ScratchDir::new(std::env::temp_dir().join(format!("sjrs-stranger-{}", std::process::id())));
     let project = scratch.0.join("shared/project");
@@ -3121,33 +3121,83 @@ fn what_another_user_owns_where_the_project_looks_is_left_out_and_said() {
         )
     );
 
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &str, mode: u32| {
+        let permissions = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(project.join(at), permissions).unwrap();
+    };
+    for at in ["..", "", ".scramjet"] {
+        mode(at, 0o755);
+    }
     let me = rustix::process::geteuid().as_raw();
-    crate::os::PRETEND_USER.set(Some(me + 1));
-    let (taken, said) = found();
-    crate::os::PRETEND_USER.set(None);
+    let left_out = |at: &[&str]| {
+        let mut said: Vec<String> = (at.iter())
+            .map(|at| {
+                let path = std::path::absolute(project.join(at)).unwrap();
+                let path = path.to_string_lossy().replace("project/../", "");
+                format!("{path}: left out, as another user (uid {me}) owns it")
+            })
+            .collect();
+        said.sort();
+        said
+    };
+    let as_another = || {
+        crate::os::PRETEND_USER.set(Some(me + 1));
+        let found = found();
+        crate::os::PRETEND_USER.set(None);
+        found
+    };
+
+    // Within the project another user's files are the project's; above it they are not.
+    let (taken, said) = as_another();
+    assert_eq!(said, left_out(&["../AGENTS.md"]));
+    assert_eq!(taken.0, ["In the project."]);
+    assert_eq!(taken.1.as_deref(), Some("Planted opening."));
+    assert_eq!(taken.2, Some(autonomy::Edge::Chain));
+    assert!(
+        !taken.3.is_empty() && !taken.4.is_empty() && !taken.5.is_empty(),
+        "{taken:?}"
+    );
+
+    // Above the project, but within its Git repository, they are the project's too.
+    std::fs::create_dir(project.join("../.git")).unwrap();
+    let (taken, said) = as_another();
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(taken.0, ["Planted above.", "In the project."]);
+    std::fs::remove_dir(project.join("../.git")).unwrap();
+
+    // Not through a directory others can write.
+    mode(".scramjet", 0o777);
+    let (taken, said) = as_another();
+    mode(".scramjet", 0o755);
+    let scramjet = [
+        ".scramjet/SYSTEM.md",
+        ".scramjet/autonomy.yaml",
+        ".scramjet/demo",
+        ".scramjet/agents",
+    ];
+    assert_eq!(said, left_out(&[&["../AGENTS.md"], &scramjet[..]].concat()));
+    assert_eq!(taken.0, ["In the project."]);
+    assert_eq!((&taken.1, taken.2), (&None, None));
+    assert_eq!(
+        (taken.3.is_empty(), taken.4.is_empty(), taken.5.is_empty()),
+        (true, true, false)
+    );
+
+    // Nor in a project others can write, as `/tmp`.
+    mode("", 0o777);
+    let (taken, said) = as_another();
+    mode("", 0o755);
     assert_eq!(taken.0, Vec::<String>::new());
     assert_eq!((&taken.1, taken.2), (&None, None));
     assert!(
         taken.3.is_empty() && taken.4.is_empty() && taken.5.is_empty(),
         "{taken:?}"
     );
-    let left_out = |at: &str| {
-        let path = std::path::absolute(project.join(at)).unwrap();
-        let path = path.to_string_lossy().replace("project/../", "");
-        format!("{path}: left out, as another user (uid {me}) owns it")
-    };
-    let mut expected: Vec<String> = [
-        "../AGENTS.md",
-        "CLAUDE.md",
-        ".scramjet/SYSTEM.md",
-        ".scramjet/autonomy.yaml",
-        ".scramjet/demo",
-        ".scramjet/agents",
-        ".agents/skills",
+    let all = [
+        &["../AGENTS.md", "CLAUDE.md", ".agents/skills"],
+        &scramjet[..],
     ]
-    .into_iter()
-    .map(left_out)
-    .collect();
-    expected.sort();
-    assert_eq!(said, expected);
+    .concat();
+    assert_eq!(said, left_out(&all));
 }

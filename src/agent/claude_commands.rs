@@ -83,10 +83,10 @@ impl ClaudeCommands {
             false => Vec::new(),
         };
         places.extend(plugins(sets));
-        Self::load(&places)
+        Self::load(&places, root)
     }
 
-    fn load(places: &[Place]) -> Self {
+    fn load(places: &[Place], root: &Path) -> Self {
         let mut found = Self::default();
         let mut seen = HashSet::new();
         for Place {
@@ -98,7 +98,7 @@ impl ClaudeCommands {
             if !place.is_dir() {
                 continue;
             }
-            if let Some(owner) = crate::os::stranger(place) {
+            if let Some(owner) = crate::os::stranger(place, root) {
                 let text = crate::os::left_out(place, owner);
                 found.warnings.push(Problem::in_file(text, place));
                 continue;
@@ -641,7 +641,7 @@ mod tests {
             home.join(COMMANDS).join("ops/deploy.md"),
             "# Deploy it\n\nnow",
         );
-        let found = ClaudeCommands::load(&places(&root, Some(&home.join(".claude"))));
+        let found = ClaudeCommands::load(&places(&root, Some(&home.join(".claude"))), &root);
         let names: Vec<_> = found.list().iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
             names,
@@ -743,7 +743,7 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         let text = "---\narguments: [issue, \"2\", branch]\n---\nFix $issue on $branch";
         fs::write(directory.join("fix.md"), text).unwrap();
-        let found = ClaudeCommands::load(&[Place::plain(directory)]);
+        let found = ClaudeCommands::load(&[Place::plain(directory)], &scratch.0);
         assert_eq!(
             found.expand("/claude:fix 12 main", &none()),
             Some(Ok("Fix 12 on main".to_owned()))
@@ -772,7 +772,7 @@ mod tests {
                 skills: None,
             },
         ];
-        let found = ClaudeCommands::load(&plugins(&sets).collect::<Vec<_>>());
+        let found = ClaudeCommands::load(&plugins(&sets).collect::<Vec<_>>(), &scratch.0);
         let names: Vec<_> = found.list().iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["dev:feature", "dev:sub:deep"]);
         assert_eq!(found.list()[0].description, "Develop");

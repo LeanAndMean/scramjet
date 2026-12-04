@@ -240,7 +240,9 @@ impl Sets {
             let Ok(set) = Set::at(&directory, Origin::Project) else {
                 continue;
             };
-            if let Some(owner) = crate::os::stranger(&directory) {
+            if let Some(owner) =
+                crate::os::stranger(&directory, project.parent().unwrap_or(project))
+            {
                 let text = crate::os::left_out(&directory, owner);
                 sets.warnings.push(Problem::in_file(text, &directory));
                 continue;

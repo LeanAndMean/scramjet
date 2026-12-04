@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.471.0 — A colleague's project keeps its files
+
+### Changed
+
+- A file or directory another user owns is loaded when it is the project's, within its Git root and through no directory others can write: a colleague's shared repository keeps its `CLAUDE.md`, commands, agents and skills. Another user's files above the project, or in a directory anyone can write such as `/tmp`, are still left out, each said under `/settings` → Installed.
+
 ## 2.470.0 — The model list from A to Z
 
 ### Changed

@@ -99,7 +99,7 @@ impl Edges {
             let ignored =
                 |message: &str| note(&format!("{message}; edge settings ignored this dispatch"));
             if scope == "project"
-                && let Some(owner) = crate::os::stranger(path)
+                && let Some(owner) = crate::os::stranger(path, root)
             {
                 let text = crate::os::left_out(path, owner);
                 edges.diagnostics.push(Problem::in_file(text, path));
@@ -211,7 +211,7 @@ impl NextSteps {
         let mut problems = Vec::new();
         let mut load = |path: Option<&Path>, in_project| {
             let path = path?;
-            if in_project && let Some(owner) = crate::os::stranger(path) {
+            if in_project && let Some(owner) = crate::os::stranger(path, root) {
                 problems.push(crate::os::left_out(Path::new(&shown_path(path)), owner));
                 return None;
             }
@@ -380,7 +380,7 @@ impl Files {
         let mut problems = Vec::new();
         let mut load = |path: Option<&Path>, in_project: bool| {
             let path = path?;
-            if in_project && let Some(owner) = crate::os::stranger(path) {
+            if in_project && let Some(owner) = crate::os::stranger(path, root) {
                 problems.push(crate::os::left_out(Path::new(&shown_path(path)), owner));
                 return None;
             }

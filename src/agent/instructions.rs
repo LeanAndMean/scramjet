@@ -563,7 +563,9 @@ pub(super) fn load(
         loaded.context =
             context_files(root, agent_directory, claude.instructions, hidden, problems);
         let memory = claude.memory.then(|| claude_memory(root)).flatten();
-        if let Some((path, text)) = memory.and_then(|file| context_file(&file, hidden, problems)) {
+        if let Some((path, text)) =
+            memory.and_then(|file| context_file(&file, root, hidden, problems))
+        {
             loaded.context.push((path, memory_index(&text)));
         }
     }
@@ -575,7 +577,7 @@ pub(super) fn load(
         let path = (directories.into_iter().flatten())
             .map(|directory| directory.join(name))
             .filter(|path| path.exists())
-            .find(|path| match crate::os::stranger(path) {
+            .find(|path| match crate::os::stranger(path, root) {
                 Some(owner) => {
                     problems.push(Problem::in_file(crate::os::left_out(path, owner), path));
                     false
@@ -627,17 +629,18 @@ pub(super) fn context_files(
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Vec<(PathBuf, String)> {
+    let project = root;
     let mut files = (agent_directory
-        .map(|directory| directory_context(directory, (false, claude), hidden, problems)))
+        .map(|directory| directory_context(directory, (false, claude), project, hidden, problems)))
     .unwrap_or_default();
     let mut above = Vec::new();
     let home = std::env::home_dir();
     let real_home = (home.as_deref()).and_then(|home| crate::os::canonicalize(home).ok());
     if let Some(own) = super::login::claude_directory().filter(|_| claude && !super::bare()) {
-        if let Some(file) = context_file(&own.join("CLAUDE.md"), hidden, problems) {
-            files.extend(memory(file, hidden, problems));
+        if let Some(file) = context_file(&own.join("CLAUDE.md"), project, hidden, problems) {
+            files.extend(memory(file, project, hidden, problems));
         }
-        files.extend(rules(&own, hidden, problems));
+        files.extend(rules(&own, project, hidden, problems));
     }
     for directory in root.ancestors() {
         let at_home = home.as_deref() == Some(directory) || real_home.as_deref() == Some(directory);
@@ -645,7 +648,10 @@ pub(super) fn context_files(
             continue;
         }
         let own = (claude && !at_home, claude);
-        above.splice(0..0, directory_context(directory, own, hidden, problems));
+        above.splice(
+            0..0,
+            directory_context(directory, own, project, hidden, problems),
+        );
     }
     files.extend(above);
     // A file read twice (imported by two files, or a link to one read already) is kept first.
@@ -752,16 +758,17 @@ fn memory_index(text: &str) -> String {
 fn directory_context(
     directory: &Path,
     (claude, imports): (bool, bool),
+    project: &Path,
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Vec<(PathBuf, String)> {
     let memory = |file, problems: &mut Vec<Problem>| match imports {
-        true => memory(file, hidden, problems),
+        true => memory(file, project, hidden, problems),
         false => vec![file],
     };
     let mut first = |names: &[&str]| {
         let path = (names.iter().map(|name| directory.join(name))).find(|path| path.is_file())?;
-        context_file(&path, hidden, problems)
+        context_file(&path, project, hidden, problems)
     };
     let mut claudes: Vec<_> = first(&["CLAUDE.md", "CLAUDE.MD"]).into_iter().collect();
     if claude {
@@ -779,7 +786,7 @@ fn directory_context(
         files.extend(memory(file, problems));
     }
     if claude {
-        files.extend(rules(&directory.join(".claude"), hidden, problems));
+        files.extend(rules(&directory.join(".claude"), project, hidden, problems));
     }
     files
 }
@@ -788,6 +795,7 @@ fn directory_context(
 /// `hidden` store (those two said in `problems`).
 fn context_file(
     path: &Path,
+    project: &Path,
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Option<(PathBuf, String)> {
@@ -799,7 +807,7 @@ fn context_file(
             problems.push(problem);
         }
     };
-    if let Some(owner) = crate::os::stranger(path) {
+    if let Some(owner) = crate::os::stranger(path, project) {
         said(Problem::in_file(crate::os::left_out(path, owner), path));
         return None;
     }
@@ -818,11 +826,16 @@ fn context_file(
 
 /// Claude Code's rules in `claude`'s `rules` directory loaded always: each `.md` file under it
 /// whose frontmatter gives no `paths`, in the order of their paths, without its frontmatter.
-fn rules(claude: &Path, hidden: &Hidden, problems: &mut Vec<Problem>) -> Vec<(PathBuf, String)> {
+fn rules(
+    claude: &Path,
+    project: &Path,
+    hidden: &Hidden,
+    problems: &mut Vec<Problem>,
+) -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
-    for (path, globs, body) in rule_files(claude, hidden, problems) {
+    for (path, globs, body) in rule_files(claude, project, hidden, problems) {
         if globs.is_none() {
-            files.extend(memory((path, body), hidden, problems));
+            files.extend(memory((path, body), project, hidden, problems));
         }
     }
     files
@@ -834,6 +847,7 @@ fn matching_rules(
     claude: &Path,
     base: &Path,
     file: &Path,
+    project: &Path,
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Vec<(PathBuf, String)> {
@@ -844,9 +858,9 @@ fn matching_rules(
         return Vec::new();
     }
     let mut files = Vec::new();
-    for (path, globs, body) in rule_files(claude, hidden, problems) {
+    for (path, globs, body) in rule_files(claude, project, hidden, problems) {
         if globs.is_some_and(|globs| matched(base, &globs, file)) {
-            files.extend(memory((path, body), hidden, problems));
+            files.extend(memory((path, body), project, hidden, problems));
         }
     }
     files
@@ -857,6 +871,7 @@ fn matching_rules(
 /// the frontmatter.
 fn rule_files(
     claude: &Path,
+    project: &Path,
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Vec<(PathBuf, Option<Vec<String>>, String)> {
@@ -884,7 +899,7 @@ fn rule_files(
     paths.sort();
     let mut files = Vec::new();
     for path in paths {
-        let Some((path, contents)) = context_file(&path, hidden, problems) else {
+        let Some((path, contents)) = context_file(&path, project, hidden, problems) else {
             continue;
         };
         let (frontmatter, body) = super::commands::split_frontmatter(&contents);
@@ -920,13 +935,16 @@ pub(super) fn guidance(
         true => (root.to_path_buf(), file.to_path_buf()),
         false => (real(root), real_file(file)),
     };
+    let project = root.as_path();
     let home = std::env::home_dir();
     let at_home = |directory: &Path| {
         (home.as_deref()).is_some_and(|home| directory == home || real(directory) == real(home))
     };
     let mut files = Vec::new();
     if let Some(claude) = super::login::claude_directory().filter(|_| !super::bare()) {
-        files.extend(matching_rules(&claude, &root, &file, hidden, problems));
+        files.extend(matching_rules(
+            &claude, &root, &file, project, hidden, problems,
+        ));
     }
     let below: Vec<&Path> = (file.parent().into_iter())
         .flat_map(Path::ancestors)
@@ -940,7 +958,7 @@ pub(super) fn guidance(
         let mut first = |names: &[&str]| {
             let path =
                 (names.iter().map(|name| directory.join(name))).find(|path| path.is_file())?;
-            context_file(&path, hidden, problems)
+            context_file(&path, project, hidden, problems)
         };
         let found = [
             first(&["CLAUDE.md", "CLAUDE.MD"]),
@@ -948,11 +966,13 @@ pub(super) fn guidance(
             first(&["CLAUDE.local.md"]),
         ];
         for file in found.into_iter().flatten() {
-            files.extend(memory(file, hidden, problems));
+            files.extend(memory(file, project, hidden, problems));
         }
         let claude = directory.join(".claude");
-        files.extend(rules(&claude, hidden, problems));
-        files.extend(matching_rules(&claude, directory, &file, hidden, problems));
+        files.extend(rules(&claude, project, hidden, problems));
+        files.extend(matching_rules(
+            &claude, directory, &file, project, hidden, problems,
+        ));
     }
     let above: Vec<&Path> = root.ancestors().collect();
     for directory in above
@@ -961,7 +981,9 @@ pub(super) fn guidance(
         .filter(|directory| !at_home(directory))
     {
         let claude = directory.join(".claude");
-        files.extend(matching_rules(&claude, directory, &file, hidden, problems));
+        files.extend(matching_rules(
+            &claude, directory, &file, project, hidden, problems,
+        ));
     }
     files
 }
@@ -982,12 +1004,14 @@ const IMPORTED_EXTENSIONS: &str = "md txt text json yaml yml toml xml csv html h
 /// unless that leaves nothing, then each file it imports with `@path`, after it and depth first.
 fn memory(
     file: (PathBuf, String),
+    project: &Path,
     hidden: &Hidden,
     problems: &mut Vec<Problem>,
 ) -> Vec<(PathBuf, String)> {
     fn read(
         (path, contents): (PathBuf, String),
         depth: usize,
+        project: &Path,
         hidden: &Hidden,
         problems: &mut Vec<Problem>,
         files: &mut Vec<(PathBuf, String)>,
@@ -1017,13 +1041,13 @@ fn memory(
             {
                 continue;
             }
-            if let Some(file) = context_file(&path, hidden, problems) {
-                read(file, depth + 1, hidden, problems, files);
+            if let Some(file) = context_file(&path, project, hidden, problems) {
+                read(file, depth + 1, project, hidden, problems, files);
             }
         }
     }
     let mut files = Vec::new();
-    read(file, 0, hidden, problems, &mut files);
+    read(file, 0, project, hidden, problems, &mut files);
     files
 }
 

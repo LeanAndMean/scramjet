@@ -114,12 +114,14 @@ pub fn owned(metadata: &Metadata) -> bool {
     }
 }
 
-/// The owner of `path` (through links) when it is neither this user nor root, never on Windows:
-/// what another user put where this one looks, as in `/tmp`, which Git refuses too.
-pub fn stranger(path: &Path) -> Option<u32> {
+/// The owner of `path` (through links) when it is neither this user nor root and `path` is not
+/// the project's, never on Windows: what another user put where this one looks, as in `/tmp`,
+/// which Git refuses too. The project's is what lies within `project`'s Git root (`project`
+/// without one) through no directory others can write, as a colleague's shared repository.
+pub fn stranger(path: &Path, project: &Path) -> Option<u32> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let owner = std::fs::metadata(path).ok()?.uid();
         #[cfg(test)]
         let me = PRETEND_USER
@@ -127,11 +129,26 @@ pub fn stranger(path: &Path) -> Option<u32> {
             .unwrap_or_else(|| rustix::process::geteuid().as_raw());
         #[cfg(not(test))]
         let me = rustix::process::geteuid().as_raw();
-        (owner != me && owner != 0).then_some(owner)
+        if owner == me || owner == 0 {
+            return None;
+        }
+        let projects = || {
+            let top = (project.ancestors())
+                .find(|directory| directory.join(".git").exists())
+                .unwrap_or(project);
+            let top = std::fs::canonicalize(top).ok()?;
+            let real = std::fs::canonicalize(path).ok()?;
+            let open = |place: &Path| {
+                std::fs::metadata(place).is_ok_and(|m| m.permissions().mode() & 0o002 != 0)
+            };
+            let mut way = real.ancestors().take_while(|place| place.starts_with(&top));
+            (real.starts_with(&top) && !way.any(open)).then_some(())
+        };
+        projects().is_none().then_some(owner)
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = (path, project);
         None
     }
 }

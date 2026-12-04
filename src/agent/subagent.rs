@@ -279,7 +279,7 @@ pub(super) fn discover(sources: &Sources, cwd: &Path, scope: Scope) -> Discovery
         false => Vec::new(),
     };
     projects.extend(project_directory(cwd));
-    projects.retain(|directory| match crate::os::stranger(directory) {
+    projects.retain(|directory| match crate::os::stranger(directory, cwd) {
         Some(owner) => {
             let text = crate::os::left_out(directory, owner);
             found.diagnostics.push(Problem::in_file(text, directory));

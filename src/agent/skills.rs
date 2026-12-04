@@ -200,24 +200,27 @@ impl Skills {
             home: home.as_deref(),
             claude: claude.as_deref(),
         };
-        Self::load(&places_of(
-            listed,
-            &sets,
-            options,
+        Self::load(
+            &places_of(
+                listed,
+                &sets,
+                options,
+                root,
+                agent_directory.as_deref(),
+                user,
+                own,
+            ),
             root,
-            agent_directory.as_deref(),
-            user,
-            own,
-        ))
+        )
     }
 
-    fn load(places: &[(PathBuf, Place)]) -> Self {
+    fn load(places: &[(PathBuf, Place)], root: &Path) -> Self {
         let mut found = Self::default();
         let mut loaded = HashSet::new();
         for (path, place) in places {
             let files = match place {
                 Place::Directory { .. } | Place::Claude | Place::Plugin(_)
-                    if let Some(owner) = crate::os::stranger(path) =>
+                    if let Some(owner) = crate::os::stranger(path, root) =>
                 {
                     let text = crate::os::left_out(path, owner);
                     found.warnings.push(Problem::in_file(text, path));
@@ -283,22 +286,28 @@ impl Skills {
     /// The skills in `directory`, as found in a `.scramjet/skills` directory.
     #[cfg(test)]
     pub(super) fn in_directory(directory: &Path) -> Self {
-        Self::load(&[(
-            directory.to_path_buf(),
-            Place::Directory { top_files: true },
-        )])
+        Self::load(
+            &[(
+                directory.to_path_buf(),
+                Place::Directory { top_files: true },
+            )],
+            directory,
+        )
     }
 
     /// The skills in `directory`, as found in a `.claude/skills` directory.
     #[cfg(test)]
     pub(super) fn of_claude(directory: &Path) -> Self {
-        Self::load(&[(directory.to_path_buf(), Place::Claude)])
+        Self::load(&[(directory.to_path_buf(), Place::Claude)], directory)
     }
 
     /// The skills in the `skills` directory of the command set in `directory`.
     pub(super) fn of_set(directory: &Path) -> Self {
         let skills = crate::os::join(directory, "skills");
-        Self::load(&[(skills, Place::Directory { top_files: false })])
+        Self::load(
+            &[(skills, Place::Directory { top_files: false })],
+            directory,
+        )
     }
 
     pub fn list(&self) -> &[Skill] {
@@ -772,17 +781,20 @@ mod tests {
         // A link to a directory already loaded adds nothing and is no collision.
         std::os::unix::fs::symlink(project.join("pdf"), scratch.0.join("link")).unwrap();
 
-        let found = Skills::load(&[
-            (project.clone(), Place::Directory { top_files: true }),
-            (agents.clone(), Place::Directory { top_files: false }),
-            (listed.clone(), Place::Listed),
-            (scratch.0.join("link"), Place::Listed),
-            (scratch.0.join("missing"), Place::Listed),
-            (
-                scratch.0.join("missing-dir"),
-                Place::Directory { top_files: true },
-            ),
-        ]);
+        let found = Skills::load(
+            &[
+                (project.clone(), Place::Directory { top_files: true }),
+                (agents.clone(), Place::Directory { top_files: false }),
+                (listed.clone(), Place::Listed),
+                (scratch.0.join("link"), Place::Listed),
+                (scratch.0.join("missing"), Place::Listed),
+                (
+                    scratch.0.join("missing-dir"),
+                    Place::Directory { top_files: true },
+                ),
+            ],
+            &scratch.0,
+        );
         let names: Vec<_> = found
             .list()
             .iter()
@@ -921,15 +933,18 @@ hyphens only)",
             &skill("csv", "Given."),
         );
         write(&scratch.0.join("notes.txt"), "");
-        let found = Skills::load(&[
-            (
-                scratch.0.join("found"),
-                Place::Directory { top_files: true },
-            ),
-            (scratch.0.join("given"), Place::Given),
-            (scratch.0.join("notes.txt"), Place::Given),
-            (scratch.0.join("missing"), Place::Given),
-        ]);
+        let found = Skills::load(
+            &[
+                (
+                    scratch.0.join("found"),
+                    Place::Directory { top_files: true },
+                ),
+                (scratch.0.join("given"), Place::Given),
+                (scratch.0.join("notes.txt"), Place::Given),
+                (scratch.0.join("missing"), Place::Given),
+            ],
+            &scratch.0,
+        );
         let skills: Vec<_> = (found.list().iter())
             .map(|skill| (skill.name.as_str(), skill.description.as_str()))
             .collect();
@@ -1082,7 +1097,10 @@ Status: !`git status`",
             "---\nname: manual\ndescription: Only when asked.\ndisable-model-invocation: true\n\
 ---\nManual steps.",
         );
-        let found = Skills::load(&[(scratch.0.clone(), Place::Directory { top_files: true })]);
+        let found = Skills::load(
+            &[(scratch.0.clone(), Place::Directory { top_files: true })],
+            &scratch.0,
+        );
         assert_eq!(
             found.catalog(),
             format!(
