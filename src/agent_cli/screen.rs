@@ -67,7 +67,6 @@ const RIGHT: u16 = 2;
 const DRAG: u16 = 32;
 const WHEEL_UP: u16 = 64;
 const WHEEL_DOWN: u16 = 65;
-const ALLOW: &str = "Allow? [y/N, a = allow all until exit]";
 /// A pause in typing this long ends the keys meant for the prompt: until then, the agent's
 /// question that appeared meanwhile takes none of them.
 const TYPING: Duration = Duration::from_millis(500);
@@ -153,8 +152,9 @@ pub(super) enum Dialog {
     /// A text typed under the title, starting as the second; Escape cancels. Enter on an empty
     /// text submits it when it is optional, and else does nothing.
     Text(String, String, Optional),
-    /// An `--ask` approval question.
-    Approve(String),
+    /// An `--ask` approval question: its rows allow once, allow all until exit and deny, which
+    /// y, a and n also answer.
+    Approve(Box<Picker>),
     /// Waits for a key, under the title and the note: `/hotkeys`' new key. Escape cancels.
     Press(String, String),
     /// Shows the title and the note until Escape (answered `Pressed(None)`) or the session
@@ -263,7 +263,7 @@ enum Flow {
 enum Shown {
     Pick(Box<Picker>),
     Text(Box<TextDialog>),
-    Approve(String),
+    Approve(Box<Picker>),
     /// The title and the note.
     Press(String, String),
     Wait(String, String),
@@ -780,7 +780,7 @@ impl App {
                             optional,
                         }))
                     }
-                    Dialog::Approve(question) => Shown::Approve(question),
+                    Dialog::Approve(picker) => Shown::Approve(picker),
                     Dialog::Press(title, note) => Shown::Press(title, note),
                     Dialog::Wait(title, note) => Shown::Wait(title, note),
                     Dialog::Theme(editor) => {
@@ -1704,6 +1704,61 @@ mod tests {
         typed(&mut app, b"X");
         assert_eq!(app.shown_draft().text(), "one X");
         assert_eq!(app.draft.text(), "");
+    }
+
+    #[test]
+    fn an_approval_is_a_dialog_named_after_its_call_its_rows_and_letters_answering_it() {
+        let call = ("bash".to_owned(), "seq 1 30".to_owned());
+        let answers = [
+            (&b"\r"[..], agent::Answer::Allow),
+            (b"y", agent::Answer::Allow),
+            (b"\x1b[B\r", agent::Answer::AllowAll),
+            (b"A", agent::Answer::AllowAll),
+            (b"\x1b[B\x1b[B\r", agent::Answer::Deny),
+            (b"n", agent::Answer::Deny),
+            (b"\x1b", agent::Answer::Deny),
+        ];
+        for (typed_keys, expected) in answers {
+            let (mut app, _from) = app();
+            let (reply, answer) = mpsc::channel();
+            let picker = link::approval(Some(&call), "Run in /project");
+            app.message(ToScreen::Dialog(
+                Dialog::Approve(Box::new(picker)),
+                reply,
+                false,
+            ));
+            let rows: Vec<_> = (app.dock((60, 30)).0.iter())
+                .map(|line| {
+                    crate::agent_cli::text::plain(&line.shown)
+                        .trim_end()
+                        .to_owned()
+                })
+                .collect();
+            for shown in [
+                "Allow bash: seq 1 30",
+                "→ Allow once (y)",
+                "  Deny (n)",
+                "Run in /project",
+            ] {
+                assert!(
+                    rows.iter().any(|row| row == shown),
+                    "{shown:?} in {rows:#?}"
+                );
+            }
+            typed(&mut app, b"x");
+            assert!(answer.try_recv().is_err(), "x answered");
+            typed(&mut app, typed_keys);
+            let got = answer.try_recv();
+            assert!(
+                matches!(got, Ok(Answer::Approved(got)) if got == expected),
+                "{typed_keys:?}"
+            );
+        }
+        // Without the call, as when a command's shell line is approved, the question is the title.
+        let picker = link::approval(None, "Run in /project");
+        let rows = picker.lines((60, 20));
+        let plain = |row: &String| crate::agent_cli::text::plain(row).trim_end().to_owned();
+        assert_eq!(plain(&rows[1]), "Run in /project");
     }
 
     #[test]

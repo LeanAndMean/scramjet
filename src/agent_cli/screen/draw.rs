@@ -3,7 +3,7 @@
 //! the footer.
 
 use super::transcript::Look;
-use super::{ALLOW, App, Open, Shown};
+use super::{App, Open, Shown};
 use crate::agent_cli::bottom::{self, Bottom, Pads};
 use crate::agent_cli::design;
 use crate::agent_cli::editor::{Draft, Note, terminal_size};
@@ -388,15 +388,9 @@ impl App {
                 ..
             }) => held.rows = view.lines(width),
             Some(Open {
-                shown: Shown::Approve(question),
+                shown: Shown::Approve(picker),
                 ..
-            }) => {
-                let mut wrap = Wrap::new(width.saturating_sub(1).max(10)).marking(true);
-                let text = wrap.push(&visible(question)) + &wrap.finish();
-                held.rows = text.split('\n').map(str::to_owned).collect();
-                held.rows.push(format!("{ALLOW} "));
-                held.cursor = Some((held.rows.len() - 1, ALLOW.len() + 1));
-            }
+            }) => held.rows = picker.lines((width, room)),
             Some(Open {
                 shown: Shown::Text(text),
                 ..

@@ -11,6 +11,7 @@ use crate::agent_cli::report::ReportView;
 use crate::agent_cli::select::{self, Picked, Picker, Routed, Spot};
 use crate::agent_cli::settings::{Delivery, DoubleEscape, Settings};
 use crate::agent_cli::style::Style;
+use crate::agent_cli::text::{one_line, visible};
 use crate::agent_cli::theme::Watched;
 use crate::agent_cli::theme_editor::ThemeEditor;
 use crate::agent_cli::{clipboard, console, spelling};
@@ -20,6 +21,7 @@ use scramjet::agent::{
 };
 use std::{
     cell::Cell,
+    collections::HashMap,
     io::{self, PipeWriter, Write},
     path::{Path, PathBuf},
     sync::{
@@ -56,6 +58,9 @@ pub(in crate::agent_cli) struct Link {
     modes: (Delivery, Delivery),
     /// The call of those running at the same time whose events are sent now.
     call: Option<usize>,
+    /// The name and summary of each call shown and not yet ended, by `call`, which an approval
+    /// of it names.
+    calls: HashMap<Option<usize>, (String, String)>,
 }
 
 impl Link {
@@ -67,6 +72,7 @@ impl Link {
             queue: self.queue.clone(),
             modes: self.modes,
             call: None,
+            calls: HashMap::new(),
         })
     }
     fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -431,6 +437,7 @@ impl Handle {
                 queue,
                 modes,
                 call: None,
+                calls: HashMap::new(),
             },
             from,
             waiting: Cell::new(false),
@@ -538,6 +545,7 @@ impl AgentUi for Link {
     }
     fn tool_call(&mut self, name: &str, summary: &str, compact: Option<&CompactRead>) {
         let (name, summary) = (name.to_owned(), summary.to_owned());
+        (self.calls).insert(self.call, (name.clone(), summary.clone()));
         self.event(Event::ToolCall(name, summary, compact.cloned()));
     }
     fn tool_running(&mut self, since: Instant) {
@@ -561,6 +569,7 @@ impl AgentUi for Link {
         at: Instant,
     ) {
         let (name, output, detail) = (name.to_owned(), output.to_owned(), detail.cloned());
+        self.calls.remove(&self.call);
         self.event(Event::ToolResult(name, output, detail, failed, at));
     }
     /// As Scramjet's, each call's rows show in its place while it runs.
@@ -601,11 +610,14 @@ impl AgentUi for Link {
     fn branch_summary(&mut self, summary: &str) {
         self.event(Event::BranchSummary(summary.to_owned()));
     }
-    /// As Scramjet's, the question shows until answered; a cancelled one shows no answer.
+    /// A dialog named after the call it approves, the question under its options; the call's
+    /// block says it waits, then how it was answered, a cancelled one no answer.
     fn approve(&mut self, question: &str, cancel: &AtomicBool) -> agent::Answer {
-        match self.open(Dialog::Approve(question.to_owned()), Some(cancel), true) {
+        let picker = approval(self.calls.get(&self.call), question);
+        self.event(Event::Approving);
+        match self.open(Dialog::Approve(Box::new(picker)), Some(cancel), true) {
             Some(Answer::Approved(answer)) => {
-                self.event(Event::Approval(question.to_owned(), answer));
+                self.event(Event::Approval(answer));
                 answer
             }
             _ => agent::Answer::Deny,
@@ -669,6 +681,27 @@ impl AgentUi for Link {
             _ => None,
         }
     }
+}
+
+/// The dialog approving the call `named` (its name and summary), whose `question` the agent asks.
+pub(super) fn approval(named: Option<&(String, String)>, question: &str) -> Picker {
+    let choice = |label: &str| Choice {
+        label: label.to_owned(),
+        description: None,
+        value: label.to_owned(),
+    };
+    let options = [
+        choice("Allow once (y)"),
+        choice("Allow all until exit (a)"),
+        choice("Deny (n)"),
+    ];
+    let question = visible(question);
+    let title = match named {
+        Some((name, summary)) if summary.is_empty() => format!("Allow {name}"),
+        Some((name, summary)) => format!("Allow {name}: {}", one_line(&visible(summary))),
+        None => return Picker::question(&one_line(&question), &options, None),
+    };
+    Picker::question(&title, &options, None).noted(&question)
 }
 
 #[cfg(test)]

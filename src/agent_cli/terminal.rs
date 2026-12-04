@@ -1609,19 +1609,30 @@ impl Terminal {
         let text = self.styled(self.design.tone(style), text);
         self.said_with(&text, gutter);
     }
-    /// An approval question as it stays on screen once answered.
-    pub(super) fn approval(&mut self, question: &str, answer: Answer) {
-        self.clear();
-        let typed = match answer {
-            Answer::Allow => "y",
-            Answer::AllowAll => "a",
-            Answer::Deny => "n",
+    /// A call's block while the dialog under the conversation asks to approve it.
+    pub(super) fn approving(&mut self) {
+        let gutter = self.output_gutter(self.outcome);
+        let row = self.styled(style::MUTED, "Waiting for approval");
+        self.padded(self.outcome, &gutter, &[row]);
+    }
+    /// How an approval was answered, quietly in the call's block, which its rows after it go
+    /// on; a denied call's result says so itself.
+    pub(super) fn approval(&mut self, answer: Answer) {
+        let said = match answer {
+            Answer::Allow => "Allowed",
+            Answer::AllowAll => "Allowed all until exit",
+            Answer::Deny => return,
         };
-        self.err(&format!("{}\n{ALLOW}{typed}\n", visible(question)));
-        if answer == Answer::AllowAll {
-            let note = self.dim(ALLOWED_ALL);
-            self.err(&format!("{note}\n"));
-        }
+        self.clear();
+        let gutter = self.output_gutter(self.outcome);
+        let mut block = match self.asked {
+            true => String::new(),
+            false => self.gap(self.outcome),
+        };
+        block += &gutter.row(!self.asked, &self.styled(style::MUTED, said));
+        block.push('\n');
+        self.asked = true;
+        self.err(&block);
     }
     /// The output of the running tool so far, as the status line shows its end; all of it
     /// when the results are shown whole.

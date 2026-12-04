@@ -542,6 +542,7 @@ mod tests {
     use super::*;
     use crate::agent_cli::design::Outcome;
     use crate::agent_cli::style::{self, Band};
+    use scramjet::agent::Answer;
     use std::time::{Duration, Instant};
 
     /// Rendered `width` columns wide, the tool results `whole` or cut.
@@ -1278,6 +1279,57 @@ mod tests {
                 ("▎Delete it?".into(), done),
                 ("▎".into(), done),
                 ("▎Answer: Yes".into(), done),
+                ("▎".into(), done),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_waiting_for_approval_says_so_then_quietly_how_it_was_answered() {
+        let hide = Arc::new(AtomicBool::new(false));
+        let mut transcript = Transcript::default();
+        transcript.push(Event::ToolCall("bash".into(), "ls".into(), None));
+        transcript.push(Event::Approving);
+        let shown = |transcript: &mut Transcript| {
+            let look = Look {
+                design: Design::Panels,
+                ..look(40, false)
+            };
+            transcript.render(look, &hide);
+            let lines = transcript.window(0, 100).into_iter();
+            let rows = lines.map(|line| (plain(&line.shown).trim_end().to_owned(), line.band));
+            rows.filter(|(_, band)| band.is_some()).collect::<Vec<_>>()
+        };
+        let running = Some(Band::Running);
+        assert_eq!(
+            shown(&mut transcript),
+            [
+                ("▎".into(), running),
+                ("▎bash  ls                             ○".into(), running),
+                ("▎".into(), running),
+                ("▎Waiting for approval".into(), running),
+                ("▎".into(), running),
+            ]
+        );
+        transcript.push(Event::Approval(Answer::AllowAll));
+        transcript.push(Event::ToolRunning(Instant::now()));
+        let at = Instant::now();
+        transcript.push(Event::ToolResult(
+            "bash".into(),
+            "a\n".into(),
+            None,
+            false,
+            at,
+        ));
+        let done = Some(Band::Done);
+        assert_eq!(
+            shown(&mut transcript),
+            [
+                ("▎".into(), done),
+                ("▎bash  ls                             ✓".into(), done),
+                ("▎".into(), done),
+                ("▎Allowed all until exit".into(), done),
+                ("▎a".into(), done),
                 ("▎".into(), done),
             ]
         );

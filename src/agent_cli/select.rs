@@ -430,6 +430,8 @@ enum Shape {
         route: Option<Route>,
         /// The answer typed in the last row (`typing`).
         field: Option<Field>,
+        /// Muted rows under the options (`noted`).
+        note: Vec<String>,
     },
     /// `/tree`'s entries, which its keys filter, search and fold, and the entry selected last,
     /// which the selection goes back to after a filter or a query that showed none.
@@ -483,6 +485,7 @@ impl Picker {
                 recommended,
                 route: None,
                 field: None,
+                note: Vec::new(),
             },
             deadline: None,
             held: false,
@@ -497,6 +500,14 @@ impl Picker {
             reading: None,
             steps: Vec::new(),
         }
+    }
+
+    /// Shows `note` muted under a question's options, a row for each of its lines.
+    pub(super) fn noted(mut self, text: &str) -> Self {
+        if let Shape::Question { note, .. } = &mut self.shape {
+            *note = text.lines().map(str::to_owned).collect();
+        }
+        self
     }
 
     /// Ends a question's options with a row (`TYPE_SOMETHING`) where Enter or typing opens a field
@@ -1085,10 +1096,12 @@ impl Picker {
                 recommended,
                 route,
                 field,
+                note,
             } => {
                 let selected = self.list.rows[self.list.selected];
                 let mut tail =
                     (route.as_ref()).map_or_else(Vec::new, |route| route.lines(selected));
+                tail.extend(note.iter().cloned());
                 let typing = field.as_ref().filter(|field| field.open);
                 let keys = match typing {
                     Some(_) => hint("send", &[], "cancel"),
@@ -1648,6 +1661,7 @@ fn question_lines(
         }
     }
     let rule = format!("{QUESTION_BORDER}{}{RESET}", "─".repeat(width));
+    let title = text::clip(title, width);
     let mut lines = vec![rule.clone(), format!("{QUESTION_TITLE}{title}{RESET}")];
     let hidden = top > 0 || end < count;
     let option_room = room.saturating_sub(usize::from(hidden)).max(1);

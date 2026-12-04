@@ -933,18 +933,21 @@ def escape_cancels_command(read, until, send, output):
     send(b'\x04')
 
 
+ALLOW = 'Allow once (y)'
+
+
 def escape_after_approval(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'go\r')
-    on_screen('Allow? [y/N, a = allow all until exit]')
+    on_screen(ALLOW)
     # Typed while the question shows, a key other than the answers does nothing.
     send(b'x')
     read(.6)
     assert 'approved-42' not in '\n'.join(shown()), shown()
     send(b'y')
     rows = on_screen('approved-42')
-    assert 'Allow? [y/N, a = allow all until exit] y' in '\n'.join(rows), rows
+    assert 'Allowed' in [row.strip() for row in rows], rows
     send(b'\x1b')
     on_screen('(cancelled)')
     send(b'\x04')
@@ -954,14 +957,14 @@ def approval_keeps_the_prompt(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'go\r')
-    on_screen('Allow? [y/N, a = allow all until exit]')
+    on_screen(ALLOW)
     read(.6)
     send(b'y')
     on_screen('Running 1s')
     send(b'kept')
     on_screen('> kept')
     # The next question takes the editor's place; the text typed comes back after it.
-    rows = ending(read, output, ['Allow? [y/N, a = allow all until exit]'])
+    rows = on_screen(ALLOW)
     assert '> kept' not in rows, rows
     send(b'a')
     on_screen('> kept')
@@ -973,16 +976,15 @@ def approval_keeps_the_prompt(read, until, send, output):
 
 def typing_through_an_approval(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
-    asked = ['Allow? [y/N, a = allow all until exit]']
     on_screen('\u2500' * 20)
     send(b'go\r')
-    on_screen(asked[0])
+    on_screen(ALLOW)
     read(.6)
     send(b'y')
     on_screen('Running 1s')
     # Typing on as the next question appears: none of the keys answers it, `a` included.
     end = time.monotonic() + 10
-    while Screen(output, 60, 24).rows()[-1:] != asked:
+    while ALLOW not in '\n'.join(Screen(output, 60, 24).rows()):
         assert time.monotonic() < end, shown()
         send(b'a')
         read(.1)
@@ -990,12 +992,12 @@ def typing_through_an_approval(read, until, send, output):
         send(b'a\r')
         read(.1)
     rows = shown()
-    assert rows[-1:] == asked and 'The user denied' not in '\n'.join(rows), rows
+    assert ALLOW in '\n'.join(rows) and 'The user denied' not in '\n'.join(rows), rows
     # Once typing pauses, the question takes its answer.
     read(.6)
     send(b'n')
     on_screen('The user denied this tool call.')
-    ending(read, output, asked)
+    on_screen(ALLOW)
     send(b'\x03')
     on_screen('(cancelled)')
     send(b'\x03\x04')
@@ -1005,7 +1007,7 @@ def cancel_at_approval(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'go\r')
-    on_screen('Allow? [y/N, a = allow all until exit]')
+    on_screen(ALLOW)
     read(.3)
     send(b'\x03')
     rows = on_screen('(cancelled)')
@@ -1017,14 +1019,14 @@ def approval_shows_hidden_characters(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
     send(b'go\r')
-    rows = on_screen('Allow? [y/N, a = allow all until exit]')
+    rows = on_screen(ALLOW)
     assert b'\x1b[2Kecho hello' not in output, 'a command escape sequence reached the terminal'
     assert ' bash  rm -rf scratch\\r\\u{1b}[2Kecho hello' in '\n'.join(rows), rows
     # Escape declines.
     read(.6)
     send(b'\x1b')
     on_screen('The user denied this tool call.')
-    on_screen('Allow? [y/N, a = allow all until exit]')
+    on_screen(ALLOW)
     send(b'\x03')
     on_screen('(cancelled)')
     send(b'\x04')

@@ -46,7 +46,9 @@ pub(super) enum Event {
     Sent(String, String),
     CompactionSummary(String),
     BranchSummary(String),
-    Approval(String, Answer),
+    /// The call waits for the user's approval, asked in a dialog.
+    Approving,
+    Approval(Answer),
     Question(String),
     Notice(String),
     NextStep(String),
@@ -111,7 +113,8 @@ pub(super) fn replay(event: &Event, ui: &mut Terminal) {
         Event::Sent(..) => {}
         Event::CompactionSummary(summary) => ui.compaction_summary(summary),
         Event::BranchSummary(summary) => ui.branch_summary(summary),
-        Event::Approval(question, answer) => ui.approval(question, *answer),
+        Event::Approving => {}
+        Event::Approval(answer) => ui.approval(*answer),
         Event::Question(message) => ui.question(message),
         Event::Notice(text) => ui.notice(text),
         Event::NextStep(record) => ui.next_step(record),
@@ -214,7 +217,8 @@ pub(super) fn running(last: Option<&Event>, ui: &mut Terminal) {
             ui.running_output("")
         }
         Some(Event::Subagents(shown)) => ui.running_subagents(shown),
-        Some(Event::Question(_)) => ui.asking(),
+        Some(Event::Question(_) | Event::Approval(..)) => ui.asking(),
+        Some(Event::Approving) => ui.approving(),
         _ => {}
     }
 }

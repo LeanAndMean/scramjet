@@ -408,21 +408,28 @@ impl App {
                 Picked::Summarize(entry, asks) => Answer::Summarize(entry, asks),
                 Picked::Typed(text) => Answer::Text(Some(text)),
             }),
-            Shown::Approve(_) => match key {
-                Key::Text(text) if text.eq_ignore_ascii_case("y") => {
-                    Some(Answer::Approved(agent::Answer::Allow))
-                }
-                Key::Text(text) if text.eq_ignore_ascii_case("a") => {
-                    Some(Answer::Approved(agent::Answer::AllowAll))
-                }
-                Key::Text(text) if text.eq_ignore_ascii_case("n") => {
-                    Some(Answer::Approved(agent::Answer::Deny))
-                }
-                _ if key.is(Binding::SelectConfirm) || key.is(Binding::SelectCancel) => {
-                    Some(Answer::Approved(agent::Answer::Deny))
-                }
-                _ => None,
-            },
+            Shown::Approve(picker) => {
+                let typed = match &key {
+                    Key::Text(text) => ["y", "a", "n"]
+                        .iter()
+                        .position(|answer| text.eq_ignore_ascii_case(answer)),
+                    _ => None,
+                };
+                let picked = match typed {
+                    Some(row) => Some(Some(row)),
+                    None => match picker.key(&key) {
+                        Some(Picked::Row(row)) => Some(row),
+                        _ => None,
+                    },
+                };
+                picked.map(|row| {
+                    Answer::Approved(match row {
+                        Some(0) => agent::Answer::Allow,
+                        Some(1) => agent::Answer::AllowAll,
+                        _ => agent::Answer::Deny,
+                    })
+                })
+            }
             Shown::Text(text)
                 if key.is(Binding::Submit)
                     && text.optional == Optional::Yes

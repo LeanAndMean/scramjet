@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.478.0 — The approval as a dialog
+
+### Changed
+
+- Under `--ask`, a call to approve opens a dialog named after it (`Allow bash: seq 1 30 | …`) in place of the `Allow? [y/N, a = allow all until exit]` prompt: allow once, allow all until exit or deny, with y, a and n still answering it and Escape denying. Enter allows once, as the selected row; it used to deny.
+- The call's block says `Waiting for approval` while the dialog asks, then only how it was answered (`Allowed`, `Allowed all until exit`), inside the block; a denied call's result says so as before.
+
 ## 2.477.0 — The recommended looks marked
 
 ### Changed

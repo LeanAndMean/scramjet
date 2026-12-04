@@ -1,0 +1,76 @@
+{
+    "size": "100x30",
+    "arguments": [
+        "--ask"
+    ],
+    "replies": [
+        [
+            {
+                "call": "bash",
+                "arguments": {
+                    "command": "seq 1 30 | sed -n '1~10p'"
+                }
+            }
+        ],
+        [
+            {
+                "call": "bash",
+                "arguments": {
+                    "command": "echo second"
+                }
+            },
+            {
+                "call": "bash",
+                "arguments": {
+                    "command": "echo third"
+                }
+            }
+        ],
+        [
+            {
+                "text": "Done."
+            }
+        ]
+    ],
+    "steps": [
+        {
+            "sleep": 1
+        },
+        {
+            "type": "Count\r"
+        },
+        {
+            "until": "Allow bash"
+        },
+        {
+            "sleep": 0.3
+        },
+        {
+            "shot": "asked"
+        },
+        {
+            "type": "y"
+        },
+        {
+            "until": "Allow bash"
+        },
+        {
+            "sleep": 0.3
+        },
+        {
+            "shot": "allowed"
+        },
+        {
+            "type": "a"
+        },
+        {
+            "until": "Done."
+        },
+        {
+            "sleep": 0.3
+        },
+        {
+            "shot": "done"
+        }
+    ]
+}
