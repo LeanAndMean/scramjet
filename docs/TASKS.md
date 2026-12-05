@@ -6,7 +6,7 @@ Last steer: b46cd86
 
 ## Current state (2026-12-04)
 
-- The latest release is `v2.471.0` (2026-12-04: items 143–145, 2.469.0–2.471.0, at the second steer of 2026-12-04's ask; `LeanAndMean/scramjet#20` commented on and closed with it), after `v2.468.1` (2026-12-04: 141's fixes and item 142) and `v2.449.0`, the first stable one. Mach 12 is at `v0.3.0`. Every agreed item up to 145 is built and released. #20 says 46 tests fail on an unmodified `main` on macOS: untrusted, unchecked; ask #2's tester rather than chase it without a Mac. Earlier rehearsals were held up by the Ubuntu archive timing out in the glibc 2.31 and MinGW images and by macOS runners not acquired, both passing on a rerun; GitHub's degraded Actions delayed v2.468.1's tag run by about 20 minutes. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.471.0 on 2026-12-04, through `update self`); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23). 2.472.0–2.484.0 (the looks after their models, 146's defaults marked, 147's approval dialog, 151's Appearance page, 150's and 153's animations, 149's and 152's subagent cards, 148's errors) are not released; the user tried 2.476.0 in `target/release` (fourth steer of 2026-12-04) and asked for no release, nor at the sixth.
+- The latest release is `v2.471.0` (2026-12-04: items 143–145, 2.469.0–2.471.0, at the second steer of 2026-12-04's ask; `LeanAndMean/scramjet#20` commented on and closed with it), after `v2.468.1` (2026-12-04: 141's fixes and item 142) and `v2.449.0`, the first stable one. Mach 12 is at `v0.3.0`. Every agreed item up to 145 is built and released. #20 says 46 tests fail on an unmodified `main` on macOS: untrusted, unchecked; ask #2's tester rather than chase it without a Mac. Earlier rehearsals were held up by the Ubuntu archive timing out in the glibc 2.31 and MinGW images and by macOS runners not acquired, both passing on a rerun; GitHub's degraded Actions delayed v2.468.1's tag run by about 20 minutes. On WSL the user's `scramjet` is `~/.cargo/bin/scramjet` (2.471.0 on 2026-12-04, through `update self`); Scramjet 1 stays at its nvm path. The user's Windows `scramjet` is 2.290.0 (2026-11-23). 2.472.0–2.484.0 (the looks after their models, 146's defaults marked, 147's approval dialog, 151's Appearance page, 150's and 153's animations, 149's and 152's subagent cards, 148's errors) are not released; the user tried 2.476.0 in `target/release` (fourth steer of 2026-12-04) and asked for no release, nor at the sixth, nor on 2026-12-05.
 - Development runs on Darkstar since 2026-11-29. The user's settings load `~/repos/darkstar` (v0.3.0), `~/repos/mach12` and `sets/scramjet` from their working trees, so an edit there changes this project's development at once. `.scramjet/autonomy.yaml`, untracked since the steer of 2026-12-01 (its `darkstar` edges showed "4 problems" in every clone, `LeanAndMean/scramjet#2`), pauses develop → steer and steer → develop, also under `/autopilot on`; `/settings` → Next steps rewrites it (an edge reset there once dropped the steer → develop pause); the other edges are unset, so autopilot chains them and the list waits otherwise. Darkstar's suggested edges are not applied (user, 2026-11-29).
 - `Last steer:` names the last commit through which every `Choice:` trailer has been reviewed; reviews after it are `Reviewed:` trailers, the first of them, for what earlier steers reviewed, in the commit that set it. About 1,900 trailers wait. Likely superseded, but not agreed to skip: `/usage`'s of 0.62.0–0.77.0 (its rework) and the nested repositories' (eb066f2, 672e2f0; matching Codex). Superseded: 2.461.0's narrow fallback for the header's trail (20e88aa8's first), gone since the trail moved under the name (2.463.0, the user's decision of 2026-12-02).
 - The user's settings have `sandbox.network: true` (changed after 2.326.0's network-off without a sandbox cut an instance off Docker).
@@ -18,15 +18,20 @@ Last steer: b46cd86
 
 ## Current focus
 
-None: every item the sixth steer of 2026-12-04 agreed is built (152 in 2.483.0, 153's animations in 2.484.0). Recommend `/darkstar:steer`, where the user tries the six animations (`scripts/screens/appearance.json` steps through them on the Appearance page).
+The steer of 2026-12-05's items, in order ([design](DESIGN.md#the-animations-room-and-a-running-subagents-time-steer-of-2026-12-05)):
+
+1. **154, the animations' room:** shimmer, tide and typing keep braille's two cells before the text; orbit's left turn in the one cell just before the text, the first column blank; shimmer made plainly visible; `REMOVED` (`src/agent_cli/animation.rs`) and its test dropped, an old name an unknown value. Check with `scripts/screens/appearance.json`.
+2. **155, a running subagent's time:** the running child's heading shows its time live (`src/agent_cli/children.rs`).
+
+Then recommend `/darkstar:steer`, where the user tries them.
 
 New product scope comes only from a steer (`CLAUDE.md`, When to stop for the user; [design](DESIGN.md#scope-reset-steer-of-2026-11-27)): fix, test and document within agreed items, or recommend `/darkstar:steer`, rather than inventing work. Releases after the stable one are normal releases, for a version the user asks for (51).
 
 ## Next candidates
 
-- None agreed. Recommend `/darkstar:steer`.
+- None agreed beyond the current focus.
 
-83 and 86 are settled (the fourth steer of 2026-12-04): every look, bottom and banner stays under its name, the five after their models as they are; Flightdeck draws no other look for the time being. 95 `Choice:` trailers of 2.472.0–2.484.0 wait for a later steer (the sixth steer of 2026-12-04 reviewed 10 of 2.477.0–2.482.0's 37, 2.472.0–2.476.0's 42, 2.483.0's 12 and 2.484.0's 9 untouched), with the older ones.
+83 and 86 are settled (the fourth steer of 2026-12-04): every look, bottom and banner stays under its name, the five after their models as they are; Flightdeck draws no other look for the time being. 87 of 2.472.0–2.484.0's 101 `Choice:` trailers wait for a later steer (the sixth steer of 2026-12-04 reviewed 10, the steer of 2026-12-05 four of 2.483.0's and 2.484.0's), with the older ones.
 
 The private package's `docs/TASKS.md` says what its side takes up of 141 and 142 (b85335e there).
 

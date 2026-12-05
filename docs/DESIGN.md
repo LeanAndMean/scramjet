@@ -274,6 +274,15 @@ After trying 2.482.0's cards on scripted chain and parallel calls, agreed in thi
    - `typing`: a reverse-video caret walks through what the agent does, each letter lit in the accent as it passes and fading back; at the end it blinks twice and goes back to the start. Reverse video works in every terminal.
    While a request waits to be retried, each moves in the warning color alone. The loop decides the details, each a `Choice:`.
 
+### The animations' room, and a running subagent's time (steer of 2026-12-05)
+
+After trying 2.484.0's animations, agreed in this order:
+
+1. **Item 154, the animations' room:** every animation keeps the text where braille's is, after the mark's cell and its space: shimmer, tide and typing leave those two cells blank rather than starting the text at the row's first column. `orbit`'s left turn takes one cell, the space just before the text, mirroring its right turn in the space just after it (the first column blank), where it climbed through two. `shimmer` is too subtle: make it plainly visible (a wider highlight, more of it at the accent); the loop decides how, each a `Choice:`. The removed names (`contrail`, `pulse`, `scan`, `still`) are no longer read as braille: only the user had tried them and their settings name `braille`, so an old name is an unknown value like any other.
+2. **Item 155, a running subagent's time:** a running child's heading shows its time live, refreshed with the running call's clock, rather than only once it ended.
+
+Kept: a running child's latest text stays under Ctrl+O until it ends. A child's text reaches the parent only per completed response, so a text shown while it runs is one between calls, never a reply in progress; streaming a child's reply as it comes is not agreed.
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
