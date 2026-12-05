@@ -4,6 +4,15 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.485.0 — The animations' room
+
+### Changed
+
+- `shimmer`, `tide` and `typing` keep the text where `braille` has it, after two blank cells, and `trace`'s two cells take the mark's place, so the text no longer moves when the animation changes.
+- `orbit` climbs through the one cell just before the text, as it comes down the one after it, the first column blank.
+- `shimmer`'s highlight is wider, its middle three letters bold in the accent, so it shows plainly.
+- A setting naming a removed animation (`contrail`, `pulse`, `scan`, `still`) is now an unknown value, warned about like any other, rather than read as `braille`.
+
 ## 2.484.0 — Six animations
 
 ### Changed

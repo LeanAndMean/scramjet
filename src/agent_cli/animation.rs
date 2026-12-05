@@ -1,6 +1,7 @@
 //! The status row's working animation (the `animation` setting): what moves in the status row
 //! while the agent works, in the full screen and in line mode alike. Each keeps to the row's
-//! room: the mark's cell and the space after it, or the text's own cells.
+//! room: the mark's cell and the space after it, or the text's own cells, the text always where
+//! braille's is.
 
 use super::style::{self, FADE, RESET, Style};
 use std::sync::LazyLock;
@@ -14,23 +15,20 @@ pub(super) enum Animation {
     Braille,
     /// A highlight sweeping across what the agent does, after Codex's.
     Shimmer,
-    /// A dot lapping a racetrack: up through the mark, along what the agent does, down after
-    /// it and back.
+    /// A dot lapping a racetrack: up through the space before what the agent does, along it,
+    /// down the space after it and back.
     Orbit,
     /// A dot falling down the mark, splashing, and a ripple spreading through the text.
     Drop,
     /// A faint tint filling the background behind what the agent does, then draining.
     Tide,
-    /// A heartbeat line scrolling through two braille cells.
+    /// A heartbeat line scrolling through the mark's cell and the space after it.
     Trace,
     /// Grains falling down the mark and piling up, the text glowing once it is full.
     Sand,
     /// A reverse-video caret walking through what the agent does, then blinking.
     Typing,
 }
-
-/// The animations an earlier version had, which a setting may still name: read as the default.
-const REMOVED: [&str; 4] = ["contrail", "pulse", "scan", "still"];
 
 impl Animation {
     /// The default and the one `/settings` recommends.
@@ -61,10 +59,7 @@ impl Animation {
     }
 
     pub(super) fn named(name: &str) -> Option<Self> {
-        match REMOVED.contains(&name) {
-            true => Some(Self::RECOMMENDED),
-            false => (Self::ALL.into_iter()).find(|animation| animation.name() == name),
-        }
+        (Self::ALL.into_iter()).find(|animation| animation.name() == name)
     }
 
     /// How long each frame shows.
@@ -116,8 +111,8 @@ const BRAILLE: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '�
 /// A braille cell's dots, row by row from the top, in its left column and in its right one.
 const LEFT: [u8; 4] = [0x01, 0x02, 0x04, 0x40];
 const RIGHT: [u8; 4] = [0x08, 0x10, 0x20, 0x80];
-/// How far the shimmer's highlight reaches each side of its middle.
-const REACH: usize = 3;
+/// How lit the shimmer's highlight is at each distance from its middle.
+const BAND: [usize; 4] = [FULL, FULL, 3, 1];
 /// The brightest step of a fade.
 const FULL: usize = FADE - 1;
 
@@ -189,11 +184,15 @@ fn drawn(animation: Animation, spun: Duration, color: Style, text: &str, head: u
     let marked = |mark: Cell, lit: &dyn Fn(usize) -> String| -> String {
         run([mark, blank()].into_iter().chain(lit_text(&chars, lit)))
     };
+    let unmarked = |lit: &dyn Fn(usize) -> String| marked(blank(), lit);
     match animation {
         Animation::Braille => marked(paint.mark(BRAILLE[n % BRAILLE.len()]), &|_| status()),
         Animation::Shimmer => {
             let steps: Vec<usize> = shimmer(chars.len(), head, n).collect();
-            run(lit_text(&chars, |at| paint.lit(false, steps[at])))
+            unmarked(&|at| match steps[at] {
+                FULL => paint.lit(false, FULL) + "\x1b[1m",
+                step => paint.lit(false, step),
+            })
         }
         Animation::Orbit => run(orbit(&chars, head, n, paint)),
         Animation::Drop => {
@@ -213,14 +212,14 @@ fn drawn(animation: Animation, spun: Duration, color: Style, text: &str, head: u
                 return drawn(Animation::Braille, spun, color, text, head);
             }
             let steps = tide(head, n);
-            run(lit_text(&chars, |at| {
+            unmarked(&|at| {
                 let step = steps.get(at).copied().unwrap_or(0);
                 style::tint(warning, step).to_owned() + style::STATUS.get()
-            }))
+            })
         }
         Animation::Trace => {
             let (older, newer) = trace(n);
-            let cells = [(paint.lit(false, 2), older), paint.mark(newer), blank()];
+            let cells = [(paint.lit(false, 2), older), paint.mark(newer)];
             run(cells.into_iter().chain(lit_text(&chars, |_| status())))
         }
         Animation::Sand => {
@@ -232,34 +231,33 @@ fn drawn(animation: Animation, spun: Duration, color: Style, text: &str, head: u
         }
         Animation::Typing => {
             let (steps, caret) = typing(chars.len(), head, n);
-            run(lit_text(&chars, |at| match caret == Some(at) {
+            unmarked(&|at| match caret == Some(at) {
                 true => paint.lit(false, FULL) + "\x1b[7m",
                 false => paint.lit(false, steps[at]),
-            }))
+            })
         }
     }
 }
 
 /// How far each of `count` characters is lit `n` frames into the shimmer's sweep over the first
-/// `head`: brightest at its middle, `FULL`, fading to none `REACH` characters away, with a pause
-/// between sweeps as long as the highlight is wide.
+/// `head`: `BAND` about its middle, with a pause between sweeps as long as the highlight is wide.
 fn shimmer(count: usize, head: usize, n: usize) -> impl Iterator<Item = usize> {
     let head = head.min(count);
-    let middle = (n % (head + 4 * REACH)) as isize - REACH as isize;
+    let reach = BAND.len();
+    let middle = (n % (head + 3 * reach)) as isize - reach as isize;
     (0..count).map(move |at| {
         let off = (at as isize - middle).unsigned_abs();
-        match at < head && off < REACH {
-            true => FULL * (REACH - off) / REACH,
+        match at < head {
+            true => BAND.get(off).copied().unwrap_or(0),
             false => 0,
         }
     })
 }
 
-/// Where orbit's dot is: a braille frame in the mark's cell, the space after it or the space
-/// after what the agent does (the turns), or on a character of what it does, going out or back.
+/// Where orbit's dot is: a braille frame in the space before what the agent does or the space
+/// after it (the turns), or on a character of what it does, going out or back.
 #[derive(Clone, Copy, PartialEq)]
 enum Spot {
-    Mark(char),
     Gap(char),
     Out(usize),
     Turn(char),
@@ -269,13 +267,12 @@ enum Spot {
 /// The laps of orbit's racetrack, the far turn only where a space follows what the agent does.
 fn track(text: &[char], head: usize) -> Vec<Spot> {
     let turn = text.get(head) == Some(&' ');
-    let up = ['⡄', '⠆', '⠃', '⠉'].map(Spot::Mark);
+    let near = ['⣀', '⡄', '⠆', '⠃', '⠉'].map(Spot::Gap);
     let far = ['⠉', '⠘', '⠰', '⢠', '⣀'].map(Spot::Turn);
-    (up.into_iter().chain([Spot::Gap('⠉')]))
+    (near.into_iter())
         .chain((0..head).map(Spot::Out))
         .chain(far.into_iter().filter(|_| turn))
         .chain((0..head).rev().map(Spot::Back))
-        .chain([Spot::Gap('⣀'), Spot::Mark('⣀')])
         .collect()
 }
 
@@ -298,7 +295,7 @@ fn orbit(text: &[char], head: usize, n: usize, paint: Paint) -> Vec<Cell> {
             .find(|&c| dot == frame(c))
             .map_or(otherwise, |c| paint.mark(c))
     };
-    let mut cells = vec![braille(Spot::Mark, blank()), braille(Spot::Gap, blank())];
+    let mut cells = vec![blank(), braille(Spot::Gap, blank())];
     for (at, &c) in text.iter().enumerate() {
         cells.push(match (at < head, at == head) {
             (true, _) => match (step(Spot::Out(at)), step(Spot::Back(at))) {
@@ -465,22 +462,42 @@ mod tests {
     }
 
     #[test]
-    fn a_shimmer_sweeps_over_what_the_agent_does_without_a_mark() {
+    fn a_shimmer_sweeps_a_wide_band_over_what_the_agent_does_without_a_mark() {
         let steps = |n| shimmer(10, 7, n).collect::<Vec<_>>();
         assert_eq!(steps(0), [0; 10]);
         assert_eq!(steps(1), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(steps(3), [5, 3, 1, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(steps(6), [0, 1, 3, 5, 3, 1, 0, 0, 0, 0]);
-        assert_eq!(steps(9), [0, 0, 0, 0, 1, 3, 5, 0, 0, 0]);
-        assert_eq!(steps(11), [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
-        assert!((12..19).all(|n| steps(n) == [0; 10]));
+        assert_eq!(steps(4), [5, 5, 3, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(steps(7), [1, 3, 5, 5, 5, 3, 1, 0, 0, 0]);
+        assert_eq!(steps(12), [0, 0, 0, 0, 0, 1, 3, 0, 0, 0]);
+        assert_eq!(steps(13), [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        assert!((14..19).all(|n| steps(n) == [0; 10]));
         assert_eq!(steps(19), steps(0));
-        assert_eq!(at(Animation::Shimmer, 6), "Running 3s");
+        assert_eq!(at(Animation::Shimmer, 7), "  Running 3s");
+        let shown = drawn(
+            Animation::Shimmer,
+            Animation::Shimmer.every() * 7,
+            style::SPINNER,
+            "Running 3s",
+            7,
+        );
+        assert!(shown.contains("\x1b[1mnni"), "{shown:?}");
+    }
+
+    #[test]
+    fn the_text_stays_where_braille_puts_it() {
+        for animation in Animation::ALL {
+            for frame in 0..40 {
+                let shown: Vec<char> = at(animation, frame).chars().collect();
+                let text: String = shown[2..9].iter().collect();
+                assert_eq!(text, "Running", "{animation:?} {frame}");
+                assert_eq!(shown.len(), 12, "{animation:?} {frame}");
+            }
+        }
     }
 
     #[test]
     fn orbit_laps_up_the_mark_along_the_text_down_after_it_and_back() {
-        let laps: Vec<String> = (0..27).map(|frame| at(Animation::Orbit, frame)).collect();
+        let laps: Vec<String> = (0..25).map(|frame| at(Animation::Orbit, frame)).collect();
         assert_eq!(
             laps.len(),
             track(&"Running 3s".chars().collect::<Vec<_>>(), 7).len() + 1
@@ -488,10 +505,10 @@ mod tests {
         assert_eq!(
             laps[..5],
             [
-                "⡄ Running 3s",
-                "⠆ Running 3s",
-                "⠃ Running 3s",
-                "⠉ Running 3s",
+                " ⣀Running 3s",
+                " ⡄Running 3s",
+                " ⠆Running 3s",
+                " ⠃Running 3s",
                 " ⠉Running 3s"
             ]
         );
@@ -506,7 +523,8 @@ mod tests {
                 "  Running⣀3s"
             ]
         );
-        assert_eq!(laps[24..], [" ⣀Running 3s", "⣀ Running 3s", "⡄ Running 3s"]);
+        assert_eq!(laps[23], "  Running 3s");
+        assert_eq!(laps[24], laps[0]);
         let text: Vec<char> = "Running 3s".chars().collect();
         let paint = Paint {
             color: style::SPINNER,
@@ -565,7 +583,7 @@ mod tests {
         assert_eq!(trace(7), ('⠤', '⢧'));
         assert_eq!(trace(9), ('⢧', '⠤'));
         assert_eq!(trace(BEAT.len()), trace(0));
-        assert_eq!(at(Animation::Trace, 0), "⠤⠤ Running 3s");
+        assert_eq!(at(Animation::Trace, 0), "⠤⠤Running 3s");
     }
 
     #[test]
@@ -617,7 +635,7 @@ mod tests {
             7,
         );
         assert!(shown.contains("\x1b[7mn"), "{shown:?}");
-        assert_eq!(plain(&shown), "Running 3s");
+        assert_eq!(plain(&shown), "  Running 3s");
     }
 
     #[test]
@@ -642,13 +660,12 @@ mod tests {
     }
 
     #[test]
-    fn every_animation_is_named_as_the_setting_names_it_and_the_removed_read_as_braille() {
+    fn every_animation_is_named_as_the_setting_names_it_and_a_removed_one_is_unknown() {
         for animation in Animation::ALL {
             assert_eq!(Animation::named(animation.name()), Some(animation));
         }
-        for removed in REMOVED {
-            assert_eq!(Animation::named(removed), Some(Animation::Braille));
+        for unknown in ["spinner", "contrail", "pulse", "scan", "still"] {
+            assert_eq!(Animation::named(unknown), None);
         }
-        assert_eq!(Animation::named("spinner"), None);
     }
 }

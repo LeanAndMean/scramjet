@@ -40,7 +40,7 @@ There is no project settings file: what `/sandbox` changes for one project is ke
 | `look` | `"tinted"`, `"panels"`, `"classic"`, `"rails"`, `"margin"`, `"cards"`, `"ribbons"`, `"outline"`, `"timeline"`, `"mono"` | `"tinted"` | How the conversation shows prompts, reasoning, tool calls and replies. |
 | `banner` | `"header"`, `"plain"`, `"card"`, `"logo"` | `"header"` | What a session shows as it starts; `logo` draws Scramjet's logo. |
 | `bottom` | `"bar"`, `"pi"`, `"boxed"`, `"composer"` | `"bar"` | How the status row, the prompt and the footer look. |
-| `animation` | `"braille"`, `"shimmer"`, `"orbit"`, `"drop"`, `"tide"`, `"trace"`, `"sand"`, `"typing"` | `"braille"` | What moves in the status row while the agent works ([animations](configuration.md#themes-looks-banners-and-bottoms)). The removed `"contrail"`, `"pulse"`, `"scan"` and `"still"` are read as `"braille"`. |
+| `animation` | `"braille"`, `"shimmer"`, `"orbit"`, `"drop"`, `"tide"`, `"trace"`, `"sand"`, `"typing"` | `"braille"` | What moves in the status row while the agent works ([animations](configuration.md#themes-looks-banners-and-bottoms)). |
 | `retainTranscriptOnExit` | `true`, `false` | `false` | On exit, the conversation, the prompt and the footer stay in the terminal's scrollback. |
 | `collapseChangelog` | `true`, `false` | `false` | What's new and `/changelog` show each version's title line only. |
 | `lastChangelogVersion` | a version | none | Written by Scramjet: the version What's new last showed. |
