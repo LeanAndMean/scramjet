@@ -1542,6 +1542,7 @@ mod tests {
                 warnings: Vec::new(),
                 worktree: None,
                 seconds: None,
+                started: None,
             }],
         };
         let call = Event::ToolCall("subagent".into(), "scout\nLook around".into(), None);

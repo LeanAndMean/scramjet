@@ -1080,6 +1080,7 @@ fn waiting(
         warnings: Vec::new(),
         worktree: None,
         seconds: None,
+        started: None,
     }
 }
 
@@ -1491,7 +1492,6 @@ fn run_jobs(
     let mut runs: Vec<Option<Run>> = jobs.iter().map(|_| None).collect();
     let next = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel::<(usize, Event)>();
-    let mut started: Vec<Option<std::time::Instant>> = jobs.iter().map(|_| None).collect();
     std::thread::scope(|scope| {
         for _ in 0..jobs.len().min(MAX_CONCURRENCY) {
             let (sender, next) = (sender.clone(), &next);
@@ -1527,7 +1527,7 @@ fn run_jobs(
             let child = &mut shown.runs[first + index];
             match event {
                 Event::Started => {
-                    started[index] = Some(std::time::Instant::now());
+                    child.started = Some(std::time::Instant::now());
                     child.state = ChildState::Running;
                 }
                 Event::Item(mut item) => {
@@ -1552,7 +1552,7 @@ fn run_jobs(
                     child.usage = run.shown_usage();
                     child.responses = run.responses.clone();
                     child.worktree = run.kept.clone();
-                    child.seconds = started[index].map(|at| at.elapsed().as_secs_f64());
+                    child.seconds = (child.started.take()).map(|at| at.elapsed().as_secs_f64());
                     runs[index] = Some(run);
                 }
             }

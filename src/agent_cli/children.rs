@@ -361,6 +361,10 @@ impl Rows<'_> {
             (ChildState::Waiting, _) if self.ended => "not run".to_owned(),
             (ChildState::Waiting, _) => "waiting".to_owned(),
             (_, Some(seconds)) if seconds >= 1.0 => took(seconds),
+            // A running child's time, a second at a time, as its running calls show theirs.
+            (ChildState::Running, None) => (run.started)
+                .map(|at| super::terminal::elapsed(at.elapsed().as_secs()))
+                .map_or(String::new(), |time| time.trim_start().to_owned()),
             _ => String::new(),
         });
         right.retain(|part| !part.is_empty());
@@ -510,6 +514,7 @@ mod tests {
             warnings: Vec::new(),
             worktree: None,
             seconds: Some(4.25),
+            started: None,
         }
     }
 
@@ -808,6 +813,7 @@ mod tests {
             effort: None,
             usage: ChildUsage::default(),
             seconds: Some(0.01),
+            started: None,
             task: "Do nothing".into(),
             ..run(
                 "nope",
@@ -828,12 +834,14 @@ mod tests {
         });
         let running = ChildRun {
             seconds: None,
+            started: Some(std::time::Instant::now() - std::time::Duration::from_secs(12)),
             usage: ChildUsage::default(),
             ..run("scout", ChildState::Running, items)
         };
         let waiting = ChildRun {
             agent: "critic".into(),
             seconds: None,
+            started: None,
             usage: ChildUsage::default(),
             ..run("critic", ChildState::Waiting, Vec::new())
         };
@@ -854,7 +862,7 @@ mod tests {
         assert_eq!(
             rows(&parallel, &look, false),
             [
-                " ─ ○ scout ───────────────────── gpt-6-luna · low",
+                " ─ ○ scout ─────────────── gpt-6-luna · low · 12s",
                 "  Look at the parser",
                 "    … 1 earlier call, Ctrl+O to expand",
                 "    ✓ read src/parser.rs:1-40",

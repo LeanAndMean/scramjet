@@ -456,6 +456,9 @@ pub struct ChildRun {
     /// How long it ran, once it ended; `None` while it runs or when it never started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds: Option<f64>,
+    /// When it started, while it runs, for its time.
+    #[serde(skip)]
+    pub started: Option<std::time::Instant>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

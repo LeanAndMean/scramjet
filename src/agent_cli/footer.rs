@@ -630,6 +630,7 @@ mod tests {
             warnings: Vec::new(),
             worktree: None,
             seconds: None,
+            started: None,
         };
         let children = |runs| Children {
             mode: Delegation::Parallel,

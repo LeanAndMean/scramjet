@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.486.0 — A running subagent's time
+
+### Changed
+
+- Each running child of a parallel or chain subagent call shows its time in its heading as it runs, a second at a time, rather than only once it ended.
+
 ## 2.485.0 — The animations' room
 
 ### Changed
