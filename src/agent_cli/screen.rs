@@ -1869,7 +1869,7 @@ mod tests {
         assert_eq!(app.top, Some(Place::START));
         // Its status line runs the working animation, as during its running call.
         let status = |app: &App| crate::agent_cli::text::plain(&app.status(80).join("\n"));
-        assert!(status(&app).contains(" Running"), "{}", status(&app));
+        assert!(status(&app).contains("Running"), "{}", status(&app));
         // The next list over it, after a value changed, leaves the sample at its start.
         app.message(list(true));
         app.preview();

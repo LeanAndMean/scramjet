@@ -47,7 +47,7 @@ A command's `next` frontmatter says what may follow it. When the command complet
 
 A command with no `next` ends the chain. The steps show as a list, the recommended one first: Enter runs one, Left and Right pick the model it runs on, Shift+Tab the effort, Tab whether it starts in a fresh session (a clean context, which suits a large step), and Escape takes none.
 
-Each step from one command to another can be set to `chain` (run at once, without the list) or `pause` (always offer the list), in `/settings` → Next steps or in `autonomy.yaml`: the project's `.scramjet/autonomy.yaml`, then your `~/.config/scramjet/autonomy.yaml`. A set's `autonomy-defaults.yaml` suggests settings, which hold once you apply them there. With neither, `/autopilot on` runs the recommended step after 3 seconds (off by default, kept per session). In `-p`, where nobody chooses, only a `chain` step or autopilot goes on.
+Each step from one command to another can be set to `chain` (run at once, without the list) or `pause` (always offer the list), in `/settings` → Next steps or in `autonomy.yaml`: the project's `.scramjet/autonomy.yaml`, then your `~/.config/scramjet/autonomy.yaml`. A set's `autonomy-defaults.yaml` suggests settings, which hold once you apply them there. With neither, `/autopilot on` runs the recommended step after 3 seconds (off by default, kept per session). In `-p`, where nobody chooses, the run ends with its command and names the step a `chain` edge or autopilot would take next.
 
 ## Another command's instructions
 
