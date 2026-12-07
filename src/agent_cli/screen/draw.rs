@@ -977,9 +977,13 @@ mod tests {
     #[test]
     fn a_spinner_turns_before_what_the_agent_does_but_not_while_it_waits_for_you() {
         let working = plain(&Activity::new("Working").shown(true));
-        let (frame, rest) = working.split_at(working.chars().next().unwrap().len_utf8());
-        assert!("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(frame), "{working}");
-        assert_eq!(rest, " Working (Esc to interrupt)");
+        let mut chars = working.chars();
+        let room: String = chars.by_ref().take(2).collect();
+        assert!(
+            room.chars().all(|c| c == ' ' || ('⠀'..='⣿').contains(&c)),
+            "{working}"
+        );
+        assert_eq!(chars.as_str(), "Working (Esc to interrupt)");
         let retry = Event::Retrying("busy".into(), 1, 3, Duration::from_secs(2));
         let retrying = Activity::after(&retry).unwrap().shown(true);
         assert!(

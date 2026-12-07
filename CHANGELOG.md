@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.487.0 — Orbit by default
+
+### Changed
+
+- `orbit` is the default working animation and the one `/settings` recommends, in place of `braille`. A setting that names an animation keeps it; `"animation": "braille"` brings the spinner back.
+
 ## 2.486.0 — A running subagent's time
 
 ### Changed

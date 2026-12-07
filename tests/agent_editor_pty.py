@@ -366,9 +366,9 @@ forking = serve_replies([(['Reply one.'], 'Reply one.'), (['Reply two.'], 'Reply
 calling = serve_call('setsid sleep 5 & sleep 30')
 # Prints a line, then another after the first second of running.
 talking = serve_call('echo first; sleep 1.5; echo second; sleep 30')
-# The look and bottom the journeys were written against, which are not the defaults: `pi`'s footer
-# shows the token counts they check.
-PINNED = {'look': 'panels', 'bottom': 'pi'}
+# The look, bottom and animation the journeys were written against, which are not the defaults:
+# `pi`'s footer shows the token counts they check, and `braille`'s spinner tells a running turn.
+PINNED = {'look': 'panels', 'bottom': 'pi', 'animation': 'braille'}
 
 
 # A command whose raw text would show only `echo hello` on a terminal.
@@ -2971,17 +2971,17 @@ def defaults_shown(read, until, send, output):
     on_screen('\u258c gpt-6-luna \u2022 medium')
     send(b'/settings\r')
     rows = on_screen('Settings  \u2191\u2193 move \u00b7 Enter or \u2190\u2192 change \u00b7 Esc close')
-    assert '  ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, braille') in rows, rows
+    assert '  ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, orbit') in rows, rows
     rows = open_appearance(read, shown, send, on_screen)
     assert '\u203a ' + appearance('Theme', 'scramjet-dark (recommended)') in rows, rows
     assert '  ' + appearance('Look', 'tinted (recommended)') in rows, rows
     assert '  ' + appearance('Bottom', 'bar (recommended)') in rows, rows
     assert '  ' + appearance('Banner', 'header (recommended)') in rows, rows
-    assert '  ' + appearance('Animation', 'braille (recommended)') in rows, rows
+    assert '  ' + appearance('Animation', 'orbit (recommended)') in rows, rows
     # The sample session shows in the conversation's place, after the banner.
     assert any('The words test fails. Fix it.' in row for row in rows), rows
     send(b'\x1b')
-    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, braille'))
+    on_screen('\u203a ' + setting('Appearance', 'scramjet-dark, tinted, bar, header, orbit'))
     send(b'\x1b')
     on_screen('Settings  \u2191\u2193', gone=True)
     send(b'\x04')

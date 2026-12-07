@@ -430,8 +430,8 @@ impl Row {
                  prompt and dialogs in a box, or composer, on the prompt's background."
             }
             Self::Animation => {
-                "What moves in the status row while the agent works: braille, the default and \
-                 the one recommended, or shimmer, orbit, drop, tide, trace, sand or typing."
+                "What moves in the status row while the agent works: orbit, the default and the \
+                 one recommended, or braille, shimmer, drop, tide, trace, sand or typing."
             }
             Self::Steering => {
                 let with = with(Binding::Submit, " with ");
@@ -4912,7 +4912,7 @@ or false; ignored"
         );
         assert_eq!(
             seen(Row::Animation, &mut settings),
-            ["braille (recommended)", "shimmer", "orbit", "drop"]
+            ["orbit (recommended)", "drop", "tide", "trace"]
         );
         let (default, other) = match cfg!(target_os = "macos") {
             true => ("on", "off"),
@@ -5050,7 +5050,7 @@ or false; ignored"
                 "look": "ribbons",
                 "banner": "card",
                 "bottom": "composer",
-                "animation": "drop",
+                "animation": "trace",
             })
         );
         let reread = Settings::read(Some(path.clone()));

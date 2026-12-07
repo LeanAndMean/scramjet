@@ -203,9 +203,9 @@ All but `pi` leave out the session's token counts and `auto`, which `/usage` and
 
 The working animation (the `animation` setting, Appearance's Animation row) is what moves in the status row while the agent works, in the full screen and in line mode, in the room the row has: the mark's cell and the space after it, or the text's own cells. The text is where `braille` puts it, after those two cells, in every one:
 
-- `braille`, the default and the one recommended: Scramjet's braille spinner.
+- `braille`: Scramjet's braille spinner, the default before 2.487.0.
 - `shimmer`: a wide bold highlight in the accent sweeping across what the agent does (`Running`, `Thinking`), not its seconds, with no mark before it.
-- `orbit`: a dot lapping a racetrack: up a braille cell in the space before what the agent does, along it as a bright head with a fading tail, down a braille cell in the space after it, and back in the text's color.
+- `orbit`, the default and the one recommended: a dot lapping a racetrack: up a braille cell in the space before what the agent does, along it as a bright head with a fading tail, down a braille cell in the space after it, and back in the text's color.
 - `drop`: a dot falls down the mark's cell, splashes, and a ripple of brightness runs out through what the agent does, fading with distance; then it rests.
 - `tide`: a faint tint fills the background behind what the agent does from the left, its edge soft, then drains; the text does not move. It needs the theme's exact colors and background: with the terminal's own, it is `braille`.
 - `trace`: a heartbeat line scrolling through the mark's cell and the space after it, the newer bright, the older faded.

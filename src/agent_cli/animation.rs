@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Animation {
     /// Scramjet's braille spinner.
-    #[default]
     Braille,
     /// A highlight sweeping across what the agent does, after Codex's.
     Shimmer,
     /// A dot lapping a racetrack: up through the space before what the agent does, along it,
     /// down the space after it and back.
+    #[default]
     Orbit,
     /// A dot falling down the mark, splashing, and a ripple spreading through the text.
     Drop,
@@ -32,7 +32,7 @@ pub(super) enum Animation {
 
 impl Animation {
     /// The default and the one `/settings` recommends.
-    pub(super) const RECOMMENDED: Self = Self::Braille;
+    pub(super) const RECOMMENDED: Self = Self::Orbit;
 
     pub(super) const ALL: [Self; 8] = [
         Self::Braille,
@@ -77,7 +77,7 @@ impl Animation {
     }
 }
 
-static CHOSEN: AtomicU8 = AtomicU8::new(0);
+static CHOSEN: AtomicU8 = AtomicU8::new(Animation::RECOMMENDED as u8);
 
 /// Draws the status row with `animation` from now on.
 pub(super) fn set(animation: Animation) {
