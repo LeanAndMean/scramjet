@@ -283,6 +283,10 @@ After trying 2.484.0's animations, agreed in this order:
 
 Kept: a running child's latest text stays under Ctrl+O until it ends. A child's text reaches the parent only per completed response, so a text shown while it runs is one between calls, never a reply in progress; streaming a child's reply as it comes is not agreed.
 
+### Orbit the default animation (steer of 2026-12-07)
+
+**Item 157:** `orbit` becomes the default working animation and the one `/settings` recommends, in place of `braille` (which stayed the default "until there is something better", item 153). It draws with every theme, palette ones included. A setting that names an animation keeps it; the user's own already names `orbit`. `braille` stays, under its name.
+
 ### Other tools' workflows as command sets (steer of 2026-12-07)
 
 The user's claim to demonstrate: a command set, with commands and next steps as a directed graph, reproduces the workflows other tools program, because an agent can do much of what they make deterministic in code. Agreed: build it with **today's features only** and see what holds; where a shortcoming shows, record it and recommend `/darkstar:steer`, which decides what addressing it looks like. No harness feature is built for it unasked.
