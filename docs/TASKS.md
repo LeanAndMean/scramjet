@@ -18,7 +18,10 @@ Last steer: b46cd86
 
 ## Current focus
 
-None: the second steer of 2026-12-09's two items (2.487.0's release, publishing `scramjet-workflows`) are done.
+The third steer of 2026-12-09's two items ([design](DESIGN.md#more-harnesses-sessions-and-orbit-first-third-steer-of-2026-12-09)), in this order:
+
+- **158, more harnesses' sessions:** `reading-past-sessions` covers GitHub Copilot (VS Code's chat and Copilot CLI), Cursor (IDE and `cursor-agent`) and Gemini CLI. VS Code's chat checked against the files under the Windows `%APPDATA%\Code\User\workspaceStorage` (key names only, no content); the rest from fetched docs, dated and marked unverified, with "look at a file first". No installs, sign-ins or live requests. `src/agent/directives.md` and `docs/guide/command-sets.md` name them too.
+- **159, orbit first:** the animations listed default first (`orbit`, then the rest in their order) in `/settings`, its cycle and the guides; the enum and `Animation::ALL` move together, since the chosen one is kept as the enum's number.
 
 Item 156 is done: `LeanAndMean/scramjet-workflows` is public at `v0.1.0` (2026-12-09; later pushes need the user's ask), all seven sets (`gsd`, `archon`, `superpowers`, `speckit`, `ce`, `opsx`, `agile`) built, tried and labelled ([design](DESIGN.md#other-tools-workflows-as-command-sets-steer-of-2026-12-07); the `docs: item 156` commits have the runs, the sets' commits in `~/repos/workflows` their choices, all reviewed and kept up to `1555d38`, later ones the loop's). The harness gaps it found wait for a later steer (Open questions).
 
@@ -26,7 +29,7 @@ New product scope comes only from a steer (`CLAUDE.md`, When to stop for the use
 
 ## Next candidates
 
-83 and 86 are settled (the fourth steer of 2026-12-04): every look, bottom and banner stays under its name, the five after their models as they are; Flightdeck draws no other look for the time being. 87 of 2.472.0–2.484.0's 101 `Choice:` trailers wait for a later steer (the sixth steer of 2026-12-04 reviewed 10, the steer of 2026-12-05 four of 2.483.0's and 2.484.0's), with 2.485.0's three and 2.486.0's one and the older ones.
+83 and 86 are settled (the fourth steer of 2026-12-04): every look, bottom and banner stays under its name, the five after their models as they are; Flightdeck draws no other look for the time being. 87 of 2.472.0–2.484.0's 101 `Choice:` trailers wait for a later steer (the sixth steer of 2026-12-04 reviewed 10, the steer of 2026-12-05 four of 2.483.0's and 2.484.0's), with the older ones; 2.485.0's three, 2.486.0's one and 2.487.0's two were reviewed at the third steer of 2026-12-09.
 
 The private package's `docs/TASKS.md` says what its side takes up of 141 and 142 (b85335e there).
 
