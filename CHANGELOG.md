@@ -4,6 +4,16 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.493.0 — An update hint for managed installs
+
+### Added
+
+- `SCRAMJET_UPDATE_HINT` says how an install made for its users is updated (`module load scramjet`, say): `scramjet update self`, `scramjet update`, the start's notice of a newer release and a package's "needs a later Scramjet" say it instead of `scramjet update self`, and nothing is replaced.
+
+### Changed
+
+- `scramjet update self` on a program in another user's directory outside your home (a managed install) says it is updated as it was installed, and exits 0, rather than failing; the start's notice says the same.
+
 ## 2.492.0 — MCP servers from SCRAMJET_MCP_CONFIG
 
 ### Added

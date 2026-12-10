@@ -201,7 +201,7 @@ fn a_release_list_lagging_behind_latest_takes_latest() {
     );
     // The start's check likewise.
     let file = release.directory.join("state/version.json");
-    start_check_in(&file, &release.releases, "2.466.0", 1000)
+    start_check_in(&file, &release.releases, "2.466.0", 1000, "")
         .1
         .unwrap()
         .join()
@@ -344,7 +344,15 @@ fn the_start_says_what_the_last_daily_check_found() {
     let release = release("start", "v2.142.0", "2.142.0", str::to_owned);
     let file = release.directory.join("state/version.json");
     let read = || serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap();
-    let at = |now: u64, current: &str| start_check_in(&file, &release.releases, current, now);
+    let at = |now: u64, current: &str| {
+        start_check_in(
+            &file,
+            &release.releases,
+            current,
+            now,
+            "`scramjet update self` installs it",
+        )
+    };
     let (said, check) = at(1000, "2.141.0");
     assert_eq!(said, None);
     check.unwrap().join().unwrap();
@@ -363,7 +371,7 @@ fn the_start_says_what_the_last_daily_check_found() {
     }
     assert_eq!(requests(&release), ["/releases", "/releases/latest"]);
     let gone = release.releases.replace("/releases", "/gone");
-    let (said, check) = start_check_in(&file, &gone, "2.141.0", 1000 + CHECK_EVERY);
+    let (said, check) = start_check_in(&file, &gone, "2.141.0", 1000 + CHECK_EVERY, "");
     assert!(said.is_some());
     check.unwrap().join().unwrap();
     assert_eq!(

@@ -95,28 +95,29 @@ fn directory(directory: &Path) -> Option<Blocked> {
     })
 }
 
-/// `Err` saying what keeps this user from replacing `program`, and how to fix it, when they
-/// cannot write in its directory: in the home directory the command that gives it back, else
-/// to update it as its owner, who installed it there.
+/// Whether `program` sits outside the home directory where another user keeps this one from
+/// writing: installed for it (a cluster's module, a package manager), not by it.
+#[cfg(unix)]
+pub(super) fn managed(program: &Path) -> bool {
+    let home = std::env::home_dir();
+    (program.parent().and_then(directory)).is_some_and(|blocked| {
+        blocked.owner.is_some() && home.is_some_and(|home| !blocked.path.starts_with(home))
+    })
+}
+
+/// `Err` saying what keeps this user from replacing `program` and the command that gives it
+/// back, when they cannot write in its directory (one `managed` is not asked about).
 #[cfg(unix)]
 pub(super) fn program(program: &Path) -> Result<(), String> {
     let Some(blocked) = program.parent().and_then(directory) else {
         return Ok(());
     };
-    let home = std::env::home_dir();
     let heading = format!("cannot replace {}", scramjet::os::tilde(program));
-    match (blocked.owner, &home) {
-        (Some(_), Some(home)) if !blocked.path.starts_with(home) => Err(format!(
-            "{heading}: {} belongs to another user; update it as they installed it, or install \
-             into your own ~/.local/bin (see install.sh)",
-            blocked.path.display()
-        )),
-        _ => Err(message(
-            &[blocked],
-            home.as_deref(),
-            (&heading, "run `scramjet update self` again"),
-        )),
-    }
+    Err(message(
+        &[blocked],
+        std::env::home_dir().as_deref(),
+        (&heading, "run `scramjet update self` again"),
+    ))
 }
 
 /// The owner of what `metadata` describes, when that is not this user.

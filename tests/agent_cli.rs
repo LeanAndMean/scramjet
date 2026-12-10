@@ -10704,3 +10704,39 @@ fn mcp_config_gives_a_runs_servers_and_strict_mcp_config_only_those() {
         "{error}"
     );
 }
+
+#[test]
+fn an_update_hint_says_how_the_program_is_updated_and_replaces_nothing() {
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("scramjet-cli-update-hint-{}", std::process::id())),
+    );
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let releases = format!("http://{}/releases", closed.local_addr().unwrap());
+    drop(closed);
+    let run = |arguments: &[&str]| {
+        let output = program(&binary())
+            .args(arguments)
+            .env("SCRAMJET_UPDATE_HINT", " module load scramjet ")
+            .env("SCRAMJET_RELEASES", &releases)
+            .env("XDG_CONFIG_HOME", scratch.0.join("config"))
+            .env("XDG_DATA_HOME", scratch.0.join("data"))
+            .env("XDG_STATE_HOME", scratch.0.join("state"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{arguments:?}: {stderr}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let said = format!(
+        "This scramjet ({}) is updated another way here: module load scramjet\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    for arguments in [
+        &["update", "self"][..],
+        &["update", "self", "--force"],
+        &["update"],
+    ] {
+        assert!(run(arguments).ends_with(&said), "{arguments:?}");
+    }
+}

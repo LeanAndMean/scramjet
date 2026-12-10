@@ -472,7 +472,10 @@ replaces what is installed under its sets' names (an earlier archive, a clone, a
 `update` downloads again those from a URL, and `remove NAME` deletes the files.
 `update self` replaces the program with the newest
 release of LeanAndMean/scramjet (--force: even when it is not newer); the full screen's start
-says when one newer than this is out, looking at most once a day (not with --offline). A plain
+says when one newer than this is out, looking at most once a day (not with --offline).
+SCRAMJET_UPDATE_HINT, set where Scramjet is installed for its users, says how it is updated
+instead (`module load scramjet`, say): update self and that notice say it and replace nothing,
+as for a program in another user's directory outside the home directory. A plain
 `update` does both, `update --extensions` only the packages, `--extension
 NAME|REPO` one of them, and `--self` only the program. `lint DIR...` checks the sets in DIR as the harness loads
 them (`lint --help`). `import` copies Scramjet

@@ -30,7 +30,7 @@ If Scramjet fails you, Scramjet 1 is still there: neither installer nor `scramje
 
 ## Updating
 
-`scramjet update self` takes the newest release over HTTPS (the start says when one is out); `scramjet update` pulls the [packages](command-sets.md) not pinned to a ref, then updates the program. An update keeps reading your settings, sessions, key bindings, themes and command sets as they are: [compatibility](compatibility.md) says what that covers.
+`scramjet update self` takes the newest release over HTTPS (the start says when one is out); `scramjet update` pulls the [packages](command-sets.md) not pinned to a ref, then updates the program. Where Scramjet is installed for its users (a cluster's module, a package manager), whoever installs it sets `SCRAMJET_UPDATE_HINT` to how it is updated (`module load scramjet`, say): `update self`, `update` and the start's notice say that instead, and replace nothing. Without it, a program in another user's directory outside your home is not replaced either: `update self` says it is managed, to be updated as it was installed. An update keeps reading your settings, sessions, key bindings, themes and command sets as they are: [compatibility](compatibility.md) says what that covers.
 
 ## Where Scramjet keeps its files
 

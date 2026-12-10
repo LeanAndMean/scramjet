@@ -33,6 +33,29 @@ fn releases() -> String {
     std::env::var("SCRAMJET_RELEASES").unwrap_or_else(|_| RELEASES.to_owned())
 }
 
+/// Whether another user installed `program` for this one, so that it is updated as they did.
+fn managed(program: &Path) -> bool {
+    #[cfg(unix)]
+    return super::writable::managed(program);
+    #[cfg(not(unix))]
+    {
+        let _ = program;
+        false
+    }
+}
+
+/// What the notice of a newer release says to do about it.
+fn advice() -> String {
+    let program = std::env::current_exe().ok();
+    match scramjet::agent::update_hint() {
+        Some(hint) => hint,
+        None if program.as_deref().is_some_and(managed) => {
+            "update it as it was installed".to_owned()
+        }
+        None => "`scramjet update self` installs it".to_owned(),
+    }
+}
+
 /// What the full screen's start says of a newer release, from what the last check found in
 /// `version.json` (state directory), and a check in the background when that one is a day old,
 /// unless `SCRAMJET_OFFLINE` is set. Its finding shows at the next start, as Codex's.
@@ -44,7 +67,14 @@ pub(super) fn start_check() -> Option<String> {
         .ok()?
         .join("version.json");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    start_check_in(&file, &releases(), env!("CARGO_PKG_VERSION"), now).0
+    start_check_in(
+        &file,
+        &releases(),
+        env!("CARGO_PKG_VERSION"),
+        now,
+        &advice(),
+    )
+    .0
 }
 
 fn start_check_in(
@@ -52,6 +82,7 @@ fn start_check_in(
     releases: &str,
     current: &str,
     now: u64,
+    advice: &str,
 ) -> (Option<String>, Option<JoinHandle<()>>) {
     let last: Value = fs::read(file)
         .ok()
@@ -69,12 +100,10 @@ fn start_check_in(
     let newer = || {
         let latest = Version::parse(last["latest"].as_str()?).ok()?;
         let running = Version::parse(current).ok()?;
-        latest.cmp_precedence(&running).is_gt().then(|| {
-            format!(
-                "Update available: scramjet {latest} (this is {current}); `scramjet update self` \
-                 installs it"
-            )
-        })
+        latest
+            .cmp_precedence(&running)
+            .is_gt()
+            .then(|| format!("Update available: scramjet {latest} (this is {current}); {advice}"))
     };
     (newer(), check)
 }
@@ -91,22 +120,31 @@ fn check(file: &Path, releases: &str, now: u64, before: Value) {
     let _ = scramjet::agent::write_replacing(file, &format!("{record:#}\n"));
 }
 
-/// Replaces the program with the newest release when it is newer, or whatever it is if `force`.
+/// Replaces the program with the newest release when it is newer, or whatever it is if `force`;
+/// says how it is updated instead when `SCRAMJET_UPDATE_HINT` says, or another user installed it.
 pub(super) fn update_self(force: bool) -> Result<(), String> {
     let program =
         std::env::current_exe().map_err(|error| format!("cannot find this program: {error}"))?;
+    let current = env!("CARGO_PKG_VERSION");
+    if let Some(hint) = scramjet::agent::update_hint() {
+        outln!("This scramjet ({current}) is updated another way here: {hint}");
+        return Ok(());
+    }
+    if managed(&program) {
+        let directory = program.parent().unwrap_or(&program);
+        outln!(
+            "This scramjet ({current}) is managed: {} is another user's, so it is updated as it \
+             was installed (or install your own into ~/.local/bin, see install.sh)",
+            scramjet::os::tilde(directory)
+        );
+        return Ok(());
+    }
     #[cfg(unix)]
     super::writable::program(&program)?;
     let releases = releases();
     outln!(
         "{}",
-        replace(
-            &releases,
-            &program,
-            env!("CARGO_PKG_VERSION"),
-            std::env::consts::ARCH,
-            force
-        )?
+        replace(&releases, &program, current, std::env::consts::ARCH, force)?
     );
     Ok(())
 }

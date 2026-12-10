@@ -1798,11 +1798,20 @@ pub fn unmet_engine(text: &[u8]) -> Option<String> {
     let running = env!("CARGO_PKG_VERSION");
     (version(running)? < earliest).then(|| {
         format!(
-            "needs Scramjet {}.{}.{} or later, and this is {running}; `scramjet update self` \
-             updates it",
-            earliest[0], earliest[1], earliest[2]
+            "needs Scramjet {}.{}.{} or later, and this is {running}; {}",
+            earliest[0],
+            earliest[1],
+            earliest[2],
+            update_hint().unwrap_or_else(|| "`scramjet update self` updates it".to_owned())
         )
     })
+}
+
+/// How this install is updated when `scramjet update self` is not how: `SCRAMJET_UPDATE_HINT`'s
+/// text, which whoever installs it for its users sets (a cluster's modulefile).
+pub fn update_hint() -> Option<String> {
+    let hint = std::env::var("SCRAMJET_UPDATE_HINT").ok()?;
+    Some(hint.trim().to_owned()).filter(|hint| !hint.is_empty())
 }
 
 /// `X.Y.Z`'s numbers.

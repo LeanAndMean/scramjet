@@ -41,6 +41,16 @@ fn names_each_path_and_gives_one_command_per_kind() {
 }
 
 #[test]
+fn a_program_in_a_directory_of_roots_is_managed_and_ones_own_is_not() {
+    assert!(managed(Path::new("/scramjet")));
+    assert!(managed(Path::new("/usr/bin/scramjet")));
+    let own = std::env::temp_dir().join(format!("managed-{}", std::process::id()));
+    std::fs::create_dir_all(&own).unwrap();
+    assert!(!managed(&own.join("scramjet")));
+    std::fs::remove_dir_all(&own).unwrap();
+}
+
+#[test]
 fn quotes_what_a_shell_would_split() {
     assert_eq!(quoted(Path::new("/a/b.c")), "/a/b.c");
     assert_eq!(quoted(Path::new("/a/it's")), r"'/a/it'\''s'");

@@ -88,7 +88,7 @@ pub use mcp::{
 };
 pub use problem::{Problem, ProblemFile};
 pub use providers::{
-    BUILTIN, Builtin, KeyFrom, Providers, Sources, builtin, near_miss, unmet_engine,
+    BUILTIN, Builtin, KeyFrom, Providers, Sources, builtin, near_miss, unmet_engine, update_hint,
 };
 pub use publish::TOOLS as PUBLICATION_TOOLS;
 pub use question::{Choice, Reply, TYPE_SOMETHING};
