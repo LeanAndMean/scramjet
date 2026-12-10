@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.497.0 — Hooks as sessions start and end
+
+### Added
+
+- Claude Code's `SessionStart` hooks run before a session's first prompt, matched on how it began (`startup`, `resume`, `fork`, `clear`, or `compact` after a compaction); what they print, and their `additionalContext`, go to the model before the prompt ([hooks](docs/guide/configuration.md#hooks)).
+- Claude Code's `SessionEnd` hooks run as such a session ends, matched on why (`clear`, `resume`, `prompt_input_exit` when you quit, `other`), within Claude Code's 1.5-second budget unless their `timeout` or `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` gives more.
+
 ## 2.496.0 — Hooks as subagents start and finish
 
 ### Added

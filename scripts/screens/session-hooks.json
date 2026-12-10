@@ -1,0 +1,33 @@
+{
+  "size": "100x34",
+  "settings": {
+    "hooks": {
+      "SessionStart": [
+        {"matcher": "startup|clear", "hooks": [{"type": "command", "command": "echo \"The branch is main.\""}]},
+        {"hooks": [{"type": "command", "command": "cat >> \"${TMPDIR:-/tmp}/session-hooks.jsonl\"; echo >> \"${TMPDIR:-/tmp}/session-hooks.jsonl\""}]}
+      ],
+      "SessionEnd": [
+        {"hooks": [{"type": "command", "command": "cat >> \"${TMPDIR:-/tmp}/session-hooks.jsonl\"; echo >> \"${TMPDIR:-/tmp}/session-hooks.jsonl\""}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"text": "On main."}],
+    [{"text": "Still on main."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "which branch?\r"},
+    {"until": "On main."},
+    {"sleep": 0.3},
+    {"type": "/clear\r"},
+    {"sleep": 0.8},
+    {"type": "and now?\r"},
+    {"until": "Still on main."},
+    {"sleep": 0.5},
+    {"shot": "after"},
+    {"type": "/quit\r"},
+    {"sleep": 1.5}
+  ]
+}

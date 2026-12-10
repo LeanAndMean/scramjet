@@ -967,6 +967,8 @@ impl Agent {
         self.conversation.extend(kept);
         // A command's instructions got earlier may be summarized away, so it may run again.
         self.retrieved.clear();
+        // What `SessionStart` hooks told the model may be summarized away too.
+        self.session_start.get_or_insert("compact");
         // Unknown until the next response reports it.
         self.usage.context_tokens = None;
         ui.usage(

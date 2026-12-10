@@ -213,13 +213,13 @@ fn claude_codes_hooks_are_read_with_one_warning_for_what_does_not_run() {
         &scratch,
         r#"{"hooks": {"PostToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "cargo fmt"}]}],
             "Notification": [{"hooks": [{"type": "command", "command": "notify-send hi"}]}],
-            "SessionEnd": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
+            "PreCompact": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
     );
     assert!(!settings.hooks.is_empty());
     assert_eq!(settings.warnings.len(), 1, "{:?}", settings.warnings);
     assert!(
         settings.warnings[0]
-            .ends_with(": Scramjet does not run Notification and SessionEnd hooks; skipped"),
+            .ends_with(": Scramjet does not run Notification and PreCompact hooks; skipped"),
         "{:?}",
         settings.warnings
     );

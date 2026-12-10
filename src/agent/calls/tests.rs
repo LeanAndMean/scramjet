@@ -2664,6 +2664,66 @@ fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
 }
 
 #[test]
+fn session_start_and_end_hooks_run_as_sessions_start_clear_and_end() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let reply = || stream(&fixture::text_events("done", fixture::known_usage()));
+    let (endpoint, server) = serve(vec![reply(), reply()]);
+    let (mut agent, _scratch) = agent(endpoint, "session-hooks");
+    let root = agent.root().to_owned();
+    let cleared = r#"echo '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "cleared"}}'"#;
+    let settings = json!({
+        "SessionStart": [
+            {"matcher": "startup", "hooks": [{"type": "command", "command": "echo from the start"}]},
+            {"matcher": "clear", "hooks": [{"type": "command", "command": cleared}]},
+            {"hooks": [{"type": "command", "command": "cat >> starts.jsonl; echo >> starts.jsonl"}]},
+        ],
+        "SessionEnd": [{"hooks": [{"type": "command", "command": "cat >> ends.jsonl; echo >> ends.jsonl"}]}],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    let cancel = AtomicBool::new(false);
+    agent.turn("hello", &mut ui, &cancel).unwrap();
+    let first = agent.session_path().to_owned();
+    agent.new_session().unwrap();
+    // A session never prompted neither starts nor ends for hooks.
+    agent.new_session().unwrap();
+    agent.turn("again", &mut ui, &cancel).unwrap();
+    let last = agent.session_path().to_owned();
+    drop(agent);
+    let bodies = server.join().unwrap();
+    let sent = |at: usize| bodies[at]["input"].to_string();
+    let started = "SessionStart:startup hook success: from the start";
+    assert!(sent(0).find(started) < sent(0).find("hello"), "{}", sent(0));
+    assert!(sent(0).find(started).is_some(), "{}", sent(0));
+    let context = "SessionStart:clear hook additional context: cleared";
+    assert!(sent(1).contains(context), "{}", sent(1));
+    assert!(!sent(1).contains(started), "{}", sent(1));
+    let lines = |name: &str| -> Vec<Value> {
+        (std::fs::read_to_string(root.join(name)).unwrap().lines())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    let starts = lines("starts.jsonl");
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[0]["hook_event_name"], "SessionStart");
+    assert_eq!(starts[0]["source"], "startup");
+    assert!(starts[0]["model"].is_string(), "{}", starts[0]);
+    assert_eq!(starts[1]["source"], "clear");
+    let ends = lines("ends.jsonl");
+    assert_eq!(ends.len(), 2);
+    assert_eq!(ends[0]["hook_event_name"], "SessionEnd");
+    assert_eq!(ends[0]["reason"], "clear");
+    assert_eq!(ends[0]["transcript_path"], first.to_string_lossy().as_ref());
+    assert_eq!(ends[1]["reason"], "other");
+    assert_eq!(ends[1]["transcript_path"], last.to_string_lossy().as_ref());
+}
+
+#[test]
 fn a_stop_hook_that_always_blocks_lets_the_turn_end_after_eight_times() {
     if crate::agent::tests::missing("bash") {
         return;

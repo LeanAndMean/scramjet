@@ -54,6 +54,7 @@ impl Agent {
         ui: &mut dyn AgentUi,
         cancel: &AtomicBool,
     ) -> Result<(), AgentError> {
+        self.session_start_hooks(ui, cancel)?;
         let Some(told) = self.prompt_hooks(prompt, ui, cancel) else {
             return Ok(());
         };
@@ -453,6 +454,7 @@ finish and is not checked on. Reply to continue.",
                     self.settle_mcp(ui, cancel)?;
                     self.follow_runtime(ui, false, cancel);
                     self.compact_within_turn(ui, cancel)?;
+                    self.session_start_hooks(ui, cancel)?;
                     if let Some(most) = self.max_turns.filter(|most| self.turns_made >= *most) {
                         return Err(AgentError::MaxTurns(most));
                     }

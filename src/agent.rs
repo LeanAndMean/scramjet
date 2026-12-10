@@ -796,9 +796,15 @@ pub struct Agent {
     model_scope: Vec<String>,
     /// Whether the coding tools keep out of the credential stores (`sandbox::Hidden`).
     hide_credentials: bool,
-    /// The settings' hooks, run around the agent's tools and its subagents', as prompts are sent
-    /// and as turns end (`set_hooks`).
+    /// The settings' hooks, run around the agent's tools and its subagents', as prompts are sent,
+    /// as turns end and as sessions start and end (`set_hooks`).
     hooks: Arc<Hooks>,
+    /// How the session began since `SessionStart` hooks last ran: `startup`, `resume`, `fork`,
+    /// `clear` or `compact`.
+    session_start: Option<&'static str>,
+    /// Whether `SessionStart` hooks ran for this session, so that `SessionEnd` hooks run as it
+    /// ends.
+    hooks_began: bool,
     /// How many times in a row, with no tool call between, `Stop` hooks kept this turn going.
     stop_blocks: usize,
     /// Whether `Stop` hooks kept this turn going, their `stop_hook_active`.
@@ -966,6 +972,7 @@ impl Agent {
             SessionChoice::Continue => Session::latest(&directory()?)?,
             _ => None,
         };
+        let forked = matches!(choice, SessionChoice::Fork(_));
         let (session, conversation, prompts) = match (choice, latest) {
             (_, Some(path)) | (SessionChoice::Open(path), _) => Session::open(&path)?,
             (SessionChoice::Fork(source), _) => {
@@ -1026,6 +1033,12 @@ impl Agent {
             model_scope: Vec::new(),
             hide_credentials: false,
             hooks: Arc::default(),
+            session_start: Some(match (forked, conversation.is_empty()) {
+                (true, _) => "fork",
+                (false, true) => "startup",
+                (false, false) => "resume",
+            }),
+            hooks_began: false,
             stop_blocks: 0,
             stop_active: false,
             reads: Reads::default(),
@@ -1416,7 +1429,7 @@ impl Agent {
     pub fn fork_session_file(&mut self, path: &Path) -> Result<(), AgentError> {
         let directory = self.session_directory().to_owned();
         let opened = Session::fork_from(&directory, &self.config.root, path)?;
-        self.switch_session(opened)
+        self.switch_session(opened, "fork")
     }
 
     /// Names the saved session `path`, the current one too, as `set_session_name` does, as
@@ -1566,7 +1579,7 @@ impl Agent {
     /// apply. A session left here that still holds lines in memory is taken back with them.
     pub fn resume_session(&mut self, path: &Path) -> Result<(), AgentError> {
         let opened = self.reopened(path)?;
-        self.switch_session(opened)
+        self.switch_session(opened, "resume")
     }
 
     /// Continues in the saved session `path` as `resume_session` does, with the project `root`
@@ -1575,6 +1588,8 @@ impl Agent {
     /// a session's folder. The process's own directory stays.
     pub fn resume_session_in(&mut self, path: &Path, root: &Path) -> Result<(), AgentError> {
         let opened = self.reopened(path)?;
+        // In the project the session ending was in.
+        self.end_session("resume");
         if root != self.config.root {
             self.config.root = root.to_owned();
             self.autonomy_diagnostics.clear();
@@ -1583,7 +1598,7 @@ impl Agent {
             self.mcp = None;
             self.start_mcp();
         }
-        self.switch_session(opened)
+        self.switch_session(opened, "resume")
     }
 
     /// The saved session `path`, opened to continue in, or taken back from those left here.
@@ -1672,7 +1687,7 @@ impl Agent {
         if conversation.is_empty() {
             session.record_model(&self.config.model)?;
         }
-        self.switch_session((session, conversation, prompts))?;
+        self.switch_session((session, conversation, prompts), "fork")?;
         Ok(Some((prompt, offer)))
     }
 
@@ -1685,7 +1700,7 @@ impl Agent {
             return Ok(false);
         }
         let opened = self.session.clone_at_leaf(&self.config.root)?;
-        self.switch_session(opened)?;
+        self.switch_session(opened, "fork")?;
         Ok(true)
     }
 
@@ -1710,7 +1725,7 @@ impl Agent {
     pub fn import_session(&mut self, path: &Path) -> Result<(), AgentError> {
         let directory = self.session.path().parent().unwrap_or(Path::new("."));
         let opened = Session::import(directory, path)?;
-        self.switch_session(opened)
+        self.switch_session(opened, "resume")
     }
 
     /// The instructions the model's next request starts with: those of the session, then the
@@ -1814,13 +1829,17 @@ impl Agent {
         Some(CODING_TOOLS.into_iter().filter(named).collect())
     }
 
+    /// Continues in the session opened, `source` for `SessionStart` hooks: `resume` or `fork`.
     fn switch_session(
         &mut self,
         (session, conversation, prompts): (Session, Vec<Value>, Vec<String>),
+        source: &'static str,
     ) -> Result<(), AgentError> {
         let model = session.model().map(str::to_owned);
         let context_tokens = session.context_tokens();
         let effort = session.effort().map(str::to_owned);
+        self.end_session("resume");
+        self.session_start = Some(source);
         self.autopilot = session.autopilot().unwrap_or(self.autopilot);
         self.replace_session(session);
         self.conversation = conversation;
@@ -1856,6 +1875,8 @@ impl Agent {
         if let Some(profile) = &self.profile {
             session.record_profile(profile)?;
         }
+        self.end_session("clear");
+        self.session_start = Some("clear");
         self.replace_session(session);
         self.conversation.clear();
         self.prompts.clear();

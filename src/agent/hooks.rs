@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 8] = [
+pub const EVENTS: [&str; 10] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -20,11 +20,12 @@ pub const EVENTS: [&str; 8] = [
     "StopFailure",
     "SubagentStart",
     "SubagentStop",
+    "SessionStart",
+    "SessionEnd",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 27] = [
-    "SessionStart",
+const NOT_RUN: [&str; 25] = [
     "Setup",
     "InstructionsLoaded",
     "UserPromptExpansion",
@@ -48,7 +49,6 @@ const NOT_RUN: [&str; 27] = [
     "PostCompact",
     "PreModelSwitch",
     "PostModelSwitch",
-    "SessionEnd",
     "Elicitation",
     "ElicitationResult",
 ];
@@ -58,6 +58,10 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Claude Code's time limit for a `UserPromptSubmit` hook, which holds up every prompt.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Claude Code's budget for `SessionEnd` hooks, and the most a hook's own timeout raises it to.
+const SESSION_END_TIMEOUT: Duration = Duration::from_millis(1500);
+const SESSION_END_MOST: Duration = Duration::from_secs(60);
 
 /// How many times in a row `Stop` hooks may keep a turn going, as Claude Code caps them.
 pub(super) const STOP_BLOCKS: usize = 8;
@@ -75,10 +79,14 @@ enum Event {
     StopFailure,
     SubagentStart,
     SubagentStop,
+    /// Its matcher names the source: `startup`, `resume`, `clear`, `compact` or `fork`.
+    SessionStart,
+    /// Its matcher names the reason: `clear`, `resume`, `prompt_input_exit` or `other`.
+    SessionEnd,
 }
 
 impl Event {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
@@ -87,6 +95,8 @@ impl Event {
         Self::StopFailure,
         Self::SubagentStart,
         Self::SubagentStop,
+        Self::SessionStart,
+        Self::SessionEnd,
     ];
 
     fn name(self) -> &'static str {
@@ -98,10 +108,23 @@ impl Event {
         !matches!(self, Self::UserPromptSubmit | Self::Stop)
     }
 
-    fn timeout(self) -> Duration {
+    /// How long `command` may run: its own `timeout`, else the event's. `SessionEnd` hooks,
+    /// which hold up leaving, share Claude Code's budget: 1.5 s, raised by a hook's own timeout
+    /// up to a minute, or `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` in place of both.
+    fn limit(self, command: &Command) -> Duration {
         match self {
-            Self::UserPromptSubmit => PROMPT_TIMEOUT,
-            _ => TIMEOUT,
+            Self::UserPromptSubmit => command.timeout.unwrap_or(PROMPT_TIMEOUT),
+            Self::SessionEnd => {
+                let budget = (std::env::var("CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS").ok())
+                    .and_then(|ms| ms.trim().parse().ok())
+                    .map(Duration::from_millis);
+                match budget {
+                    Some(budget) => command.timeout.unwrap_or(budget).min(budget),
+                    None => (command.timeout)
+                        .map_or(SESSION_END_TIMEOUT, |given| given.min(SESSION_END_MOST)),
+                }
+            }
+            _ => command.timeout.unwrap_or(TIMEOUT),
         }
     }
 }
@@ -876,6 +899,46 @@ impl Bound {
         );
     }
 
+    /// Runs the `SessionStart` hooks matching `source` for a session on `model`, named `title`:
+    /// what they tell the model.
+    pub fn session_started(
+        &self,
+        source: &str,
+        model: &str,
+        title: Option<&str>,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Vec<String> {
+        let event = Event::SessionStart;
+        let commands = self.hooks.matching_on(event, Some(source));
+        if commands.is_empty() {
+            return Vec::new();
+        }
+        let mut input = json!({"source": source, "model": model});
+        if let Some(title) = title {
+            input["session_title"] = json!(title);
+        }
+        let label = format!("{}:{source}", event.name());
+        told(
+            &label,
+            self.run(event, &label, &commands, input, cwd, notice, cancel),
+        )
+    }
+
+    /// Runs the `SessionEnd` hooks matching `reason` as the session ends, waiting for them; what
+    /// they say goes nowhere, as nothing follows.
+    pub fn session_ended(&self, reason: &str, cwd: &Path) {
+        let event = Event::SessionEnd;
+        let commands = self.hooks.matching_on(event, Some(reason));
+        if !commands.is_empty() {
+            let input = json!({"reason": reason});
+            let label = format!("{}:{reason}", event.name());
+            let cancel = AtomicBool::new(false);
+            self.run(event, &label, &commands, input, cwd, &mut |_| {}, &cancel);
+        }
+    }
+
     /// A tool event's input but the session's fields.
     fn tool_event(&self, call: &Call, names: &[String], cwd: &Path) -> Value {
         let mut input = json!({"tool_name": names[0], "tool_input": tool_input(call, cwd)});
@@ -918,7 +981,7 @@ impl Bound {
                 .name("background hook".into())
                 .spawn(move || {
                     let cancel = AtomicBool::new(false);
-                    let limit = command.timeout.unwrap_or(event.timeout());
+                    let limit = event.limit(&command);
                     let _ = run_hook(&command, &input, &cwd, &project, limit, &cancel);
                 });
             drop(spawned);
@@ -928,7 +991,7 @@ impl Bound {
                 .map(|command| {
                     let input = &input;
                     scope.spawn(move || {
-                        let limit = command.timeout.unwrap_or(event.timeout());
+                        let limit = event.limit(command);
                         (
                             *command,
                             run_hook(command, input, cwd, project, limit, cancel),
@@ -1166,11 +1229,48 @@ impl Agent {
         }
     }
 
+    /// Runs the `SessionStart` hooks for the start, resume, fork, clear or compaction since they
+    /// last ran, adding what they tell the model.
+    pub(super) fn session_start_hooks(
+        &mut self,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Result<(), AgentError> {
+        let (Some(source), Some(hooks)) = (self.session_start.take(), self.bound_hooks()) else {
+            return Ok(());
+        };
+        self.hooks_began = true;
+        let title = self.session_name().map(str::to_owned);
+        let notice = &mut |text: &str| ui.notice(text);
+        let root = self.config.root.clone();
+        let model = self.model_id().to_owned();
+        let told = hooks.session_started(source, &model, title.as_deref(), &root, notice, cancel);
+        self.add_hook_context(told)
+    }
+
+    /// Runs the `SessionEnd` hooks for `reason` once a session whose `SessionStart` hooks ran
+    /// ends: `clear`, `resume` (another session continues), `prompt_input_exit` (the user
+    /// quit) or `other`.
+    pub fn end_session(&mut self, reason: &str) {
+        if !std::mem::take(&mut self.hooks_began) {
+            return;
+        }
+        if let Some(hooks) = self.bound_hooks() {
+            hooks.session_ended(reason, &self.config.root);
+        }
+    }
+
     /// The model's last text in the conversation.
     fn last_text(&self) -> Option<String> {
         (self.conversation.iter().rev())
             .find(|item| item["type"] == "message" && item["role"] == "assistant")
             .map(super::message_text)
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        self.end_session("other");
     }
 }
 
@@ -1204,7 +1304,7 @@ fn said(
 ) -> Said {
     let mut said = Said::default();
     // As Claude Code, which reads nothing of what they say.
-    if event == Event::StopFailure {
+    if matches!(event, Event::StopFailure | Event::SessionEnd) {
         return said;
     }
     let failed = |said: &mut Said, why: &str, notice: &mut dyn FnMut(&str)| {
@@ -1247,8 +1347,8 @@ fn said(
         stderr.contains("no such file") || stderr.contains("can't open")
     };
     match (exited.code, &answer) {
-        // As Claude Code, where the subagent goes on and the user sees why.
-        (Some(2), _) if event == Event::SubagentStart => {
+        // As Claude Code, where the session or subagent goes on and the user sees why.
+        (Some(2), _) if matches!(event, Event::SubagentStart | Event::SessionStart) => {
             failed(&mut said, stderr, notice);
             return said;
         }
@@ -1313,7 +1413,7 @@ fn said(
                 .and_then(Value::as_bool)
                 == Some(true);
         }
-        Event::StopFailure | Event::SubagentStart => {}
+        Event::StopFailure | Event::SubagentStart | Event::SessionStart | Event::SessionEnd => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
