@@ -93,7 +93,7 @@ fn a_server_asking_for_sign_in_is_signed_in_to_and_its_tokens_renewed() {
     // Not signed in, it says how to sign in.
     let servers = started(&server, &scratch.0, &auth);
     let failures = servers.unreported_failures();
-    let [(_, why)] = &failures[..] else {
+    let [(_, why, _)] = &failures[..] else {
         panic!("{failures:?}");
     };
     assert!(why.starts_with(NEEDS_SIGN_IN), "{why}");

@@ -95,6 +95,12 @@ pub enum Transport {
         headers: Vec<(String, String)>,
         oauth: oauth::OAuth,
     },
+    /// An entry naming `variable`, which the environment does not set and the entry gives no
+    /// default for: not started. `entry` is it as written, its other values left out.
+    Unset {
+        variable: String,
+        entry: Box<Transport>,
+    },
 }
 
 /// Leaves the headers' values out: they hold keys.
@@ -117,6 +123,10 @@ impl std::fmt::Debug for Transport {
                     &headers.iter().map(|(name, _)| name).collect::<Vec<_>>(),
                 )
                 .field("oauth", oauth)
+                .finish(),
+            Self::Unset { variable, entry } => (f.debug_struct("Unset"))
+                .field("variable", variable)
+                .field("entry", entry)
                 .finish(),
         }
     }
@@ -169,7 +179,11 @@ impl Server {
     /// What `/mcp` shows of where it is, after its label: the program run, or the URL without
     /// its query, which may hold a key.
     pub fn address(&self) -> (&'static str, String) {
-        match &self.transport {
+        Self::address_of(&self.transport)
+    }
+
+    fn address_of(transport: &Transport) -> (&'static str, String) {
+        match transport {
             Transport::Program { command, args, .. } => {
                 let words = (std::iter::once(command).chain(args)).map(|word| {
                     match word.contains(char::is_whitespace) || word.is_empty() {
@@ -183,8 +197,20 @@ impl Server {
                 Some((url, _)) => ("URL:", format!("{url}?…")),
                 None => ("URL:", url.clone()),
             },
+            Transport::Unset { entry, .. } => Self::address_of(entry),
         }
     }
+}
+
+impl Transport {
+    fn is_unset(&self) -> bool {
+        matches!(self, Self::Unset { .. })
+    }
+}
+
+/// Why a server whose entry names the unset `variable` is not started.
+fn unset(variable: &str) -> String {
+    format!("${{{variable}}} is not set, so it is not started; set it before Scramjet starts")
 }
 
 /// What `/mcp` shows of a server.
@@ -387,6 +413,10 @@ impl Servers {
     /// Starts `config`'s server in the background.
     fn launch(&self, config: &Server, root: &Path) -> Arc<Running> {
         let server = Running::new(config);
+        if let Transport::Unset { variable, .. } = &config.transport {
+            server.set(Status::Failed(unset(variable)));
+            return server;
+        }
         self.spawn_start(&server, root);
         server
     }
@@ -394,7 +424,7 @@ impl Servers {
     /// Starts `server` again if it failed or ended at least `RETRY` ago and nothing of its last
     /// process is left to wait for, as Scramjet 1 does at a server's next use.
     fn revive(&self, server: &Arc<Running>) {
-        if self.runtime.is_none() {
+        if self.runtime.is_none() || server.config.transport.is_unset() {
             return;
         }
         let mut state = lock(&server.state);
@@ -509,15 +539,16 @@ impl Servers {
         }
     }
 
-    /// The servers that failed and were not said to, each said once: their names and why, with
-    /// the end of their standard error.
-    pub fn unreported_failures(&self) -> Vec<(String, String)> {
+    /// The servers that failed and were not said to, each said once: their names, why, with the
+    /// end of their standard error, and whether a use starts them again.
+    pub fn unreported_failures(&self) -> Vec<(String, String, bool)> {
         let mut failures = Vec::new();
         for server in &self.servers {
             if let Status::Failed(why) = &*lock(&server.state)
                 && !server.reported.swap(true, Ordering::Relaxed)
             {
-                failures.push((server.config.name.clone(), server.failure(why)));
+                let again = !server.config.transport.is_unset();
+                failures.push((server.config.name.clone(), server.failure(why), again));
             }
         }
         failures
@@ -805,6 +836,9 @@ impl Running {
         match &*lock(&self.state) {
             Status::Ready(ready) => Ok(ready.clone()),
             Status::Starting => Err(format!("{} is still starting", self.config.name)),
+            Status::Failed(why) if self.config.transport.is_unset() => {
+                Err(format!("{} is not available: {why}", self.config.name))
+            }
             Status::Failed(why) => {
                 let since = lock(&self.failed_at).map_or(RETRY, |at| at.elapsed());
                 let left = RETRY.saturating_sub(since).as_secs().max(1);
@@ -877,6 +911,7 @@ async fn start(
             let lifecycle = ClientLifecycleMode::Initialize;
             run(server, program, root, client, lifecycle).await?
         }
+        Transport::Unset { variable, .. } => return Err(unset(variable)),
         Transport::Http { url, headers, .. } => {
             // Headers that authorize it leave its sign-in out, as Claude Code's do.
             let authorized =

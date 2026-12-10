@@ -2126,9 +2126,15 @@ fn system_prompt(prompt: &scramjet::agent::context::SystemPrompt) -> Value {
 /// program by its name alone, as its arguments may hold a key, and a URL without its query.
 fn mcp_entry(server: &McpServer, state: Option<&McpState>) -> Value {
     let mut entry = json!({"name": server.name});
-    match &server.transport {
+    let transport = match &server.transport {
+        McpTransport::Unset { entry, .. } => entry,
+        transport => transport,
+    };
+    match transport {
         McpTransport::Program { command, .. } => entry["command"] = json!(command),
-        McpTransport::Http { .. } => entry["url"] = json!(server.address().1),
+        McpTransport::Http { .. } | McpTransport::Unset { .. } => {
+            entry["url"] = json!(server.address().1);
+        }
     }
     let Some(state) = state else {
         entry["state"] = json!("disabled");

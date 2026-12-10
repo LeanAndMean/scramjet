@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.491.0 — MCP servers with an unset variable
+
+### Changed
+
+- An MCP server whose entry names an environment variable that is not set (`${VAR}` without a `:-default`) is not started, and `/mcp` shows it with the variable to set, while the other servers start. Before, `--mcp-config` refused to start Scramjet, and the settings' entry was dropped with a warning.
+
 ## 2.490.2 — A command after options
 
 ### Fixed

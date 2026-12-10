@@ -1,6 +1,7 @@
 //! MCP servers in Claude Code's entries, as the settings' `mcpServers` and `--mcp-config` give them.
 use scramjet::agent::{McpOAuth, McpServer, McpTransport};
 use serde_json::Value;
+use std::cell::RefCell;
 
 /// The settings' `mcpServers` (`given`) at `path`, each entry it cannot take named in `warnings`.
 pub(super) fn servers(given: &Value, path: &str, warnings: &mut Vec<String>) -> Vec<McpServer> {
@@ -39,7 +40,8 @@ pub(in crate::agent_cli) fn mcp_config(text: &str, what: &str) -> Result<Vec<Mcp
 
 /// An entry of `mcpServers`, as Claude Code's: `command`, with `args` and `env`, or for a server
 /// over streamable HTTP (`type` `http`), `url` with `headers`. Their `${VAR}` and `${VAR:-default}`
-/// are the environment's variables, as Claude Code expands them.
+/// are the environment's variables, as Claude Code expands them; an entry naming one unset, with
+/// no default, is kept as written and not started.
 fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
     let Value::Object(entry) = entry else {
         return Err("must be an object with a command or a url".to_owned());
@@ -56,11 +58,13 @@ fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
         }
         Some(_) => return Err(r#"type must be "stdio" or "http""#.to_owned()),
     };
+    let unset = RefCell::new(None);
+    let expanded = |text: &str| expanded(text, &unset);
     let strings = |key: &str| match entry.get(key) {
         None => Ok(Vec::new()),
         Some(Value::Object(values)) => (values.iter())
             .map(|(name, value)| match value.as_str() {
-                Some(value) => Ok((name.clone(), expanded(value)?)),
+                Some(value) => Ok((name.clone(), expanded(value))),
                 None => Err(format!("the values of {key} must be strings")),
             })
             .collect(),
@@ -68,14 +72,22 @@ fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
     };
     if http {
         let url = match entry.get("url") {
-            Some(Value::String(url)) if !url.trim().is_empty() => expanded(url.trim())?,
+            Some(Value::String(url)) if !url.trim().is_empty() => expanded(url.trim()),
             _ => return Err("url must be the server's address".to_owned()),
         };
-        let server = McpServer::http(name, &url, strings("headers")?)?;
-        return Ok(server.with_oauth(oauth(entry.get("oauth"))?));
+        let (headers, oauth) = (strings("headers")?, oauth(entry.get("oauth"), &expanded)?);
+        if let Some(variable) = unset.take() {
+            let entry = McpTransport::Http {
+                url,
+                headers: Vec::new(),
+                oauth: McpOAuth::default(),
+            };
+            return Ok(unset_server(name, variable, entry));
+        }
+        return Ok(McpServer::http(name, &url, headers)?.with_oauth(oauth));
     }
     let command = match entry.get("command") {
-        Some(Value::String(command)) if !command.trim().is_empty() => expanded(command)?,
+        Some(Value::String(command)) if !command.trim().is_empty() => expanded(command),
         _ => return Err("command must be the program to run".to_owned()),
     };
     let args = match entry.get("args") {
@@ -85,23 +97,38 @@ fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
                 arg.as_str()
                     .ok_or("args must be a list of strings".to_owned())
             })
-            .map(|arg| expanded(arg?))
+            .map(|arg| arg.map(expanded))
             .collect::<Result<_, _>>()?,
         Some(_) => return Err("args must be a list of strings".to_owned()),
     };
-    Ok(McpServer {
-        name: name.to_owned(),
-        transport: McpTransport::Program {
+    let env = strings("env")?;
+    if let Some(variable) = unset.take() {
+        let entry = McpTransport::Program {
             command,
             args,
-            env: strings("env")?,
-        },
+            env: Vec::new(),
+        };
+        return Ok(unset_server(name, variable, entry));
+    }
+    Ok(McpServer {
+        name: name.to_owned(),
+        transport: McpTransport::Program { command, args, env },
     })
+}
+
+fn unset_server(name: &str, variable: String, entry: McpTransport) -> McpServer {
+    McpServer {
+        name: name.to_owned(),
+        transport: McpTransport::Unset {
+            variable,
+            entry: Box::new(entry),
+        },
+    }
 }
 
 /// An entry's `oauth`, as Claude Code's: `clientId`, `callbackPort`, `authServerMetadataUrl` and
 /// `scopes`.
-fn oauth(given: Option<&Value>) -> Result<McpOAuth, String> {
+fn oauth(given: Option<&Value>, expanded: &dyn Fn(&str) -> String) -> Result<McpOAuth, String> {
     let Some(given) = given else {
         return Ok(McpOAuth::default());
     };
@@ -110,7 +137,7 @@ fn oauth(given: Option<&Value>) -> Result<McpOAuth, String> {
     };
     let text = |key: &str| match given.get(key) {
         None => Ok(None),
-        Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(expanded(text.trim())?)),
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(expanded(text.trim()))),
         Some(_) => Err(format!("oauth: {key} must be text")),
     };
     let callback_port = match given.get("callbackPort") {
@@ -136,8 +163,9 @@ fn oauth(given: Option<&Value>) -> Result<McpOAuth, String> {
 }
 
 /// `text` with each `${VAR}` replaced by the environment's variable `VAR`, and each
-/// `${VAR:-default}` by it or, when it is not set, by `default`.
-fn expanded(text: &str) -> Result<String, String> {
+/// `${VAR:-default}` by it or, when it is not set, by `default`. A `${VAR}` not set is left as it
+/// is, the first such named in `unset`.
+fn expanded(text: &str, unset: &RefCell<Option<String>>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("${") {
@@ -158,10 +186,13 @@ fn expanded(text: &str) -> Result<String, String> {
         match (std::env::var(name), default) {
             (Ok(value), _) => out.push_str(&value),
             (Err(_), Some(default)) => out.push_str(default),
-            (Err(_), None) => return Err(format!("${{{name}}} is not set")),
+            (Err(_), None) => {
+                unset.borrow_mut().get_or_insert_with(|| name.to_owned());
+                out.push_str(&rest[at..at + 3 + inner.len()]);
+            }
         }
         rest = &after[inner.len() + 1..];
     }
     out.push_str(rest);
-    Ok(out)
+    out
 }

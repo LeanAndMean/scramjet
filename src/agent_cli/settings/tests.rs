@@ -929,6 +929,9 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
                 "home": {"command": "${HOME}/bin/server", "args": ["$HOME", "${HOME", "${1x}"]},
                 "unset": {"type": "http", "url": "https://example.com/mcp",
                           "headers": {"X-Key": "${SCRAMJET_RS_TEST_UNSET}"}},
+                "unsetarg": {"command": "${SCRAMJET_RS_TEST_UNSET_TOO}/server",
+                             "args": ["${SCRAMJET_RS_TEST_UNSET}", "${HOME}"],
+                             "env": {"KEY": "${SCRAMJET_RS_TEST_UNSET}"}},
                 "old": {"type": "sse", "url": "https://example.com/sse"},
                 "signed": {"url": "https://example.com/mcp",
                            "oauth": {"clientId": "abc", "callbackPort": 8080, "scopes": "read"}},
@@ -963,6 +966,13 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
             oauth: McpOAuth::default(),
         },
     };
+    let unset = |name: &str, variable: &str, entry: McpServer| McpServer {
+        name: name.to_owned(),
+        transport: McpTransport::Unset {
+            variable: variable.to_owned(),
+            entry: Box::new(entry.transport),
+        },
+    };
     assert_eq!(
         settings.mcp_servers,
         [
@@ -990,6 +1000,21 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
                 scopes: Some("read".to_owned()),
             }),
             program("time", "uvx", &["mcp-server-time"], &[("TZ", "UTC")]),
+            unset(
+                "unset",
+                "SCRAMJET_RS_TEST_UNSET",
+                http("", "https://example.com/mcp", &[])
+            ),
+            unset(
+                "unsetarg",
+                "SCRAMJET_RS_TEST_UNSET_TOO",
+                program(
+                    "",
+                    "${SCRAMJET_RS_TEST_UNSET_TOO}/server",
+                    &["${SCRAMJET_RS_TEST_UNSET}", &home],
+                    &[]
+                )
+            ),
         ]
     );
     let path = shown(&scratch.0.join("settings.json"));
@@ -1011,7 +1036,6 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
                 "plainmeta",
                 "oauth: authServerMetadataUrl must use https://"
             ),
-            warning("unset", "${SCRAMJET_RS_TEST_UNSET} is not set"),
         ]
     );
     let wrong = settings_with(&scratch, r#"{"mcpServers": ["time"]}"#);
@@ -1038,6 +1062,7 @@ fn mcp_config_servers_are_over_the_settings_and_kept_at_reload() {
             .map(|server| match &server.transport {
                 McpTransport::Program { command, .. } => command.clone(),
                 McpTransport::Http { url, .. } => url.clone(),
+                McpTransport::Unset { variable, .. } => format!("unset {variable}"),
             })
             .collect::<Vec<_>>()
     };
@@ -1050,6 +1075,10 @@ fn mcp_config_servers_are_over_the_settings_and_kept_at_reload() {
     assert_eq!(commands(&settings), ["given"]);
     settings.set_run_mcp((Vec::new(), true));
     assert!(settings.mcp_servers.is_empty());
+
+    let unset = r#"{"mcpServers": {"c": {"command": "${SCRAMJET_RS_TEST_UNSET}"}}}"#;
+    settings.set_run_mcp((mcp_config(unset, "--x").unwrap(), true));
+    assert_eq!(commands(&settings), ["unset SCRAMJET_RS_TEST_UNSET"]);
 
     assert_eq!(
         mcp_config("{", "--x").unwrap_err(),

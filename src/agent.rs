@@ -1245,11 +1245,13 @@ impl Agent {
                 return Err(AgentError::Cancelled);
             }
         }
-        for (name, why) in mcp.unreported_failures() {
-            ui.notice(&format!(
-                "MCP server {name} is not available: {why}\nIt starts again when used a minute \
-                 after it stopped, or now with /mcp reconnect."
-            ));
+        for (name, why, again) in mcp.unreported_failures() {
+            let mut notice = format!("MCP server {name} is not available: {why}");
+            if again {
+                notice += "\nIt starts again when used a minute after it stopped, or now with \
+                           /mcp reconnect.";
+            }
+            ui.notice(&notice);
         }
         Ok(())
     }

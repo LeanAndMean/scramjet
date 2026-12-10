@@ -134,7 +134,7 @@ Each is off by default, and `/settings` → Claude Code's files turns it on, say
 
 | Key | Values | Default | What it does |
 |---|---|---|---|
-| `mcpServers` | an object of servers by name | none | Each server is a program, `{"command": ..., "args": [...], "env": {...}}` (`"type": "stdio"` optional), or an HTTP server, `{"type": "http", "url": ..., "headers": {...}}` (`"streamable-http"` is the same; `"sse"`, the older transport, is refused), with `oauth` for its sign-in: `clientId`, `callbackPort`, `authServerMetadataUrl` (`https://`) and `scopes`, as Claude Code's. `${VAR}` and `${VAR:-default}` in them take the environment's values ([MCP servers](configuration.md#mcp-servers)). |
+| `mcpServers` | an object of servers by name | none | Each server is a program, `{"command": ..., "args": [...], "env": {...}}` (`"type": "stdio"` optional), or an HTTP server, `{"type": "http", "url": ..., "headers": {...}}` (`"streamable-http"` is the same; `"sse"`, the older transport, is refused), with `oauth` for its sign-in: `clientId`, `callbackPort`, `authServerMetadataUrl` (`https://`) and `scopes`, as Claude Code's. `${VAR}` and `${VAR:-default}` in them take the environment's values; a server naming one unset, without a default, is not started, `/mcp` saying why ([MCP servers](configuration.md#mcp-servers)). |
 | `disabledMcpServers` | a list of server names | none | Servers not started; `/mcp disable` and `enable` edit it. |
 
 ## Retries

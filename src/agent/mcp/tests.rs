@@ -344,8 +344,8 @@ fn servers_that_cannot_start_say_why_once_and_the_others_run() {
     assert_eq!(
         failures,
         [
-            ("exits".to_owned(), "it ended before it answered; it wrote:\ntest server starting\nno configuration found".to_owned()),
-            ("missing".to_owned(), format!("could not run /nonexistent/mcp-server: {absent}")),
+            ("exits".to_owned(), "it ended before it answered; it wrote:\ntest server starting\nno configuration found".to_owned(), true),
+            ("missing".to_owned(), format!("could not run /nonexistent/mcp-server: {absent}"), true),
         ]
     );
     assert!(servers.unreported_failures().is_empty());
@@ -373,6 +373,36 @@ fn servers_that_cannot_start_say_why_once_and_the_others_run() {
         refused.starts_with("missing is not available: could not run"),
         "{refused}"
     );
+}
+
+#[test]
+fn a_server_naming_an_unset_variable_is_not_started_and_says_why_once() {
+    let scratch = scratch("unset");
+    let entry = program("", "${NEEDED}/server", Vec::new(), &[]).transport;
+    let unset = Server {
+        name: "needs".to_owned(),
+        transport: Transport::Unset {
+            variable: "NEEDED".to_owned(),
+            entry: Box::new(entry),
+        },
+    };
+    assert_eq!(unset.address(), ("Command:", "${NEEDED}/server".to_owned()));
+    let mut servers = started(std::slice::from_ref(&unset), &scratch.0);
+    let why = "${NEEDED} is not set, so it is not started; set it before Scramjet starts";
+    assert_eq!(
+        servers.unreported_failures(),
+        [("needs".to_owned(), why.to_owned(), false)]
+    );
+    assert!(servers.unreported_failures().is_empty());
+    assert_eq!(servers.states()[0].1, State::Failed(why.to_owned()));
+    let arguments = json!({"server": "needs", "tool": "echo"});
+    let refused = servers.call(&arguments, &AtomicBool::new(false));
+    assert_eq!(
+        refused.unwrap_err(),
+        format!("needs is not available: {why}")
+    );
+    servers.reconnect(None, &scratch.0).unwrap();
+    assert_eq!(servers.states()[0].1, State::Failed(why.to_owned()));
 }
 
 #[test]
@@ -1292,7 +1322,12 @@ fn http_servers_that_cannot_be_reached_or_refuse_say_why() {
     ];
     let servers = started(&configs, &scratch.0);
     let failures = servers.unreported_failures();
-    let [(refused, why_refused), (closed, why_closed), (_, why_wrong)] = &failures[..] else {
+    let [
+        (refused, why_refused, _),
+        (closed, why_closed, _),
+        (_, why_wrong, _),
+    ] = &failures[..]
+    else {
         panic!("{failures:?}");
     };
     assert_eq!((refused.as_str(), closed.as_str()), ("refused", "closed"));
@@ -1430,7 +1465,7 @@ fn redirects_on_the_same_host_are_followed_and_the_others_say_where() {
         assert_eq!(echoed.text, format!("echo: {name}"));
     }
     let failures = servers.unreported_failures();
-    let [(away, why_away), (gone, why_gone)] = &failures[..] else {
+    let [(away, why_away, _), (gone, why_gone, _)] = &failures[..] else {
         panic!("{failures:?}");
     };
     assert_eq!((away.as_str(), gone.as_str()), ("away", "gone"));

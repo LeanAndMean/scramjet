@@ -94,6 +94,9 @@ impl SignIn {
             oauth,
         } = &server.transport
         else {
+            if let Transport::Unset { variable, .. } = &server.transport {
+                return Err(super::unset(variable));
+            }
             return Err(format!(
                 "{} runs as a program: only servers over HTTP sign in",
                 server.name
