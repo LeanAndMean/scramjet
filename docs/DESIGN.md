@@ -238,6 +238,10 @@ The user asked what next steps would be useful. Agreed, in this order:
 
 Item 163, after 162: native sets' commands and agents get `${CLAUDE_PLUGIN_ROOT}` as their set's directory, as Claude Code plugins' commands do and 161's `hooks/hooks.json` will, so a set ships scripts its commands call. Written with forward slashes (`C:/…`; plugins' too), checked on the Windows build; a script's portability is the set's. Not built from the same talk: per-set consent for writing subagents, a command's own `sandbox:`, a declared fresh session, loop caps, `-p` chaining, a skills hook; each comes back only if a run shows the need.
 
+### MCP sign-in, and Scramjet on a shared cluster (fourth steer of 2026-12-10)
+
+Item 164, after 160 and before 161 (the user: MCP OAuth into the objectives): HTTP servers sign in by the MCP authorization spec, as Claude Code's and Codex's do, written on Scramjet's own HTTP code rather than rmcp's `auth` (a second HTTP stack, no paste). With it, from a cluster whose modulefile installs Scramjet: servers from an environment variable, a server with an unset `${VAR}` skipped rather than stopping the start, a managed install's update hint, and options before a subcommand never sent as a prompt. Not built: `headersHelper`, a provider's base URL from the environment (until a run shows the need). The detail is in [TASKS.md](TASKS.md#current-focus).
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
