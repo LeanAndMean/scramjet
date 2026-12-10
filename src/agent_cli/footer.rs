@@ -44,6 +44,8 @@ pub(super) struct Shown {
     pub(super) autopilot: bool,
     /// The `/loop`'s interval, while one runs.
     pub(super) looping: Option<String>,
+    /// The `Notification` hooks, run as the screen waits for the user.
+    pub(super) notifier: Option<scramjet::agent::Notifier>,
 }
 
 impl Shown {
@@ -67,6 +69,7 @@ impl Shown {
             sandbox: agent.sandbox().map(|sandbox| sandbox.mode.name()),
             autopilot: agent.autopilot(),
             looping: (agent.looping()).map(|looping| interval(looping.every)),
+            notifier: agent.notifier(),
         }
     }
 }

@@ -94,6 +94,9 @@ impl App {
         if matches!(key, Key::Text(_) | Key::Paste(_) | Key::Press(_)) {
             self.typed = Some(Instant::now());
         }
+        if !matches!(key, Key::Idle | Key::Mouse(_)) {
+            self.touched = Instant::now();
+        }
         if key != Key::Idle
             && let Some(Open {
                 shown: Shown::Pick(picker),

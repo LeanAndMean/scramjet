@@ -1,0 +1,73 @@
+{
+  "size": "100x30",
+  "arguments": [
+    "--ask"
+  ],
+  "settings": {
+    "hooks": {
+      "Notification": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "{ date +%s.%N; cat; echo; } >> \"${TMPDIR:-/tmp}/notification-hooks.log\""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replies": [
+    [
+      {
+        "call": "bash",
+        "arguments": {
+          "command": "echo asked"
+        }
+      }
+    ],
+    [
+      {
+        "text": "Done."
+      }
+    ]
+  ],
+  "steps": [
+    {
+      "until": "[Skills]"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "go\r"
+    },
+    {
+      "until": "Allow bash"
+    },
+    {
+      "sleep": 3.0
+    },
+    {
+      "type": "\u001b[B"
+    },
+    {
+      "sleep": 7.5
+    },
+    {
+      "shot": "asked"
+    },
+    {
+      "type": "y"
+    },
+    {
+      "until": "Done."
+    },
+    {
+      "sleep": 62.0
+    },
+    {
+      "shot": "idle"
+    }
+  ]
+}

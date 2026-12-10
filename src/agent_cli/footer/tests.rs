@@ -36,6 +36,7 @@ fn opus() -> Shown {
         sandbox: None,
         autopilot: false,
         looping: None,
+        notifier: None,
     }
 }
 

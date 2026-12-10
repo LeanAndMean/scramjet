@@ -142,6 +142,7 @@ fn the_bottoms_other_than_pi_keep_all_the_footer_tells_however_narrow() {
         sandbox: Some("read-only"),
         autopilot: true,
         looping: None,
+        notifier: None,
     });
     app.queue()
         .messages
@@ -440,4 +441,64 @@ fn a_list_that_samples_shows_the_sample_after_the_banner_and_stays_there_as_it_c
     assert!(!shows(&mut app, "The words test fails. Fix it."));
     assert_eq!(app.top, None);
     assert!(!status(&app).contains("Running"), "{}", status(&app));
+}
+
+#[test]
+fn notification_hooks_are_told_once_a_reply_or_a_question_has_waited_untouched() {
+    let (mut app, _from) = app();
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    assert_eq!(app.waited(at(600)), None, "no turn has ended yet");
+    app.message(ToScreen::Turn(EffortCycle::default()));
+    assert_eq!(app.waited(at(600)), None, "the agent works");
+    app.message(ToScreen::Ended { finished: true });
+    let ended = Instant::now();
+    let after = |seconds| ended + Duration::from_secs(seconds);
+    assert_eq!(app.waited(ended), None);
+    assert_eq!(app.waited(after(59)), None);
+    assert_eq!(app.waited(after(60)), Some(Waits::Input));
+    assert_eq!(app.waited(after(120)), None, "told once");
+
+    app.message(ToScreen::Turn(EffortCycle::default()));
+    app.activity = Some(Activity::asking());
+    let asked = Instant::now();
+    assert_eq!(app.waited(asked), None);
+    app.touched = asked + Duration::from_secs(4);
+    assert_eq!(app.waited(asked + Duration::from_secs(9)), None);
+    let answer = app.waited(asked + Duration::from_secs(10));
+    assert_eq!(answer, Some(Waits::Answer), "6 s after the last key");
+    assert_eq!(
+        app.waited(asked + Duration::from_secs(60)),
+        None,
+        "told once"
+    );
+    app.touched = asked;
+    let (reply, _answer) = mpsc::channel();
+    app.message(ToScreen::Dialog(
+        Dialog::Press("Next".into(), String::new()),
+        reply,
+        true,
+    ));
+    let next = Instant::now();
+    assert_eq!(app.waited(next), None);
+    let told = app.waited(next + Duration::from_secs(6));
+    assert_eq!(
+        told,
+        Some(Waits::Answer),
+        "the next question is told of too"
+    );
+
+    app.message(ToScreen::Ended { finished: true });
+    let ended = Instant::now();
+    app.touched = ended + Duration::from_secs(2);
+    assert_eq!(app.waited(ended), None);
+    let later = ended + Duration::from_secs(300);
+    assert_eq!(app.waited(later), None, "touched since the turn ended");
+    app.message(ToScreen::Turn(EffortCycle::default()));
+    app.message(ToScreen::Ended { finished: true });
+    app.footer.shown.looping = Some("5m".into());
+    let ended = Instant::now();
+    assert_eq!(app.waited(ended), None);
+    let later = ended + Duration::from_secs(300);
+    assert_eq!(app.waited(later), None, "/loop sends it again");
 }

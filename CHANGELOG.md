@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.501.0 — Hooks as Scramjet waits for you
+
+### Added
+
+- Claude Code's `Notification` hooks run on the full screen as Scramjet waits for you: `permission_prompt` once a question of the turn has waited 6 seconds untouched, `idle_prompt` once the prompt has waited a minute after a turn; given `message` and `notification_type` ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.500.0 — Hooks that end the turn after a tool call
 
 ### Added

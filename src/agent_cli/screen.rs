@@ -48,6 +48,40 @@ mod mouse;
 mod transcript;
 
 use draw::Activity;
+
+/// What the agent waits for the user to do, which `Notification` hooks are told of after a while.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Waits {
+    /// An answer to a question of the turn's.
+    Answer,
+    /// A prompt, the turn having ended.
+    Input,
+}
+
+impl Waits {
+    /// How long the user is left before the hooks are told: Claude Code's times.
+    fn after(self) -> Duration {
+        match self {
+            Self::Answer => Duration::from_secs(6),
+            Self::Input => Duration::from_secs(60),
+        }
+    }
+
+    /// Claude Code's `notification_type` for it.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Answer => "permission_prompt",
+            Self::Input => "idle_prompt",
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Answer => "Scramjet needs your answer",
+            Self::Input => "Scramjet is waiting for your input",
+        }
+    }
+}
 use input::Source;
 pub(super) use link::{Handle, Relisting, keep_draft};
 use mouse::{Click, Copying, Edge, Pasting, Pressing, Selection, Thumb};
@@ -334,6 +368,10 @@ struct App {
     held_keys: Vec<(Key, bool)>,
     /// When the last key was typed (`TYPING`).
     typed: Option<Instant>,
+    /// When the user last pressed any key, which puts off telling that the agent waits.
+    touched: Instant,
+    /// What the agent waits for the user to do, since when, and whether it was told.
+    waiting: Option<(Waits, Instant, bool)>,
     footer: Footer,
     theme: Option<Watched>,
     /// The theme follows the terminal's background (`theme::following`).
@@ -425,6 +463,8 @@ impl App {
             dialog: None,
             held_keys: Vec::new(),
             typed: None,
+            touched: Instant::now(),
+            waiting: None,
             theme: None,
             following: false,
             top: None,
@@ -540,6 +580,7 @@ impl App {
             self.footer.check_branch();
             self.check_theme();
             self.tell_progress()?;
+            self.tell_waiting();
             if self
                 .edge
                 .as_ref()
@@ -808,6 +849,9 @@ impl App {
                 if self.conversation.is_none() {
                     self.top = None;
                 }
+                if asks {
+                    self.waiting = None;
+                }
                 if let Some(activity) = &mut self.activity
                     && asks
                 {
@@ -1017,6 +1061,48 @@ impl App {
 
     /// The status line says again what the turn did before the agent asked; a dialog the user
     /// opened left it as it was.
+    /// Runs the `Notification` hooks when `waited` says the agent has waited long enough.
+    fn tell_waiting(&mut self) {
+        if let Some(waits) = self.waited(Instant::now())
+            && let Some(notifier) = &self.footer.shown.notifier
+        {
+            notifier.notify(waits.kind(), waits.message());
+        }
+    }
+
+    /// What the agent waits for, once at `now` for each wait, when the user is to be told, as
+    /// Claude Code tells: a question of the turn's untouched for `Waits::Answer`'s time since it
+    /// was asked or a key was last pressed, or the prompt untouched for `Waits::Input`'s since a
+    /// turn ended, unless `/loop` sends it again.
+    fn waited(&mut self, now: Instant) -> Option<Waits> {
+        let waits = match &self.activity {
+            Some(activity) if activity.asks() => Some(Waits::Answer),
+            Some(_) => None,
+            None if self.handed.is_some() && self.footer.shown.looping.is_none() => {
+                Some(Waits::Input)
+            }
+            None => None,
+        };
+        let Some(waits) = waits else {
+            self.waiting = None;
+            return None;
+        };
+        let (_, since, told) = match &mut self.waiting {
+            Some(waiting) if waiting.0 == waits => waiting,
+            slot => slot.insert((waits, now, false)),
+        };
+        let quiet = match waits {
+            Waits::Answer => now.saturating_duration_since((*since).max(self.touched)),
+            Waits::Input if self.touched > *since => return None,
+            Waits::Input => now.saturating_duration_since(*since),
+        };
+        if *told || quiet < waits.after() {
+            return None;
+        }
+        *told = true;
+        Some(waits)
+    }
+
     fn after_dialog(&mut self) {
         let doing = self.before_dialog.take();
         if let Some(activity) = &mut self.activity {

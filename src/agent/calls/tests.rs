@@ -2706,6 +2706,40 @@ fn interrupt_hooks_run_when_the_user_stops_the_turn() {
 }
 
 #[test]
+fn notification_hooks_run_by_their_type_with_the_message() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, _server) = serve(Vec::new());
+    let (mut agent, _scratch) = agent(endpoint, "notification-hooks");
+    assert!(agent.notifier().is_none(), "no Notification hooks");
+    let root = agent.root().to_owned();
+    let settings = json!({
+        "Notification": [
+            {"matcher": "idle_prompt", "hooks": [{"type": "command", "command": "cat > idle.tmp; mv idle.tmp idle.json"}]},
+            {"matcher": "permission_prompt", "hooks": [{"type": "command", "command": "touch wrong"}]},
+        ],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let notifier = agent.notifier().expect("Notification hooks");
+    notifier.notify("idle_prompt", "Scramjet is waiting for your input");
+    let written = root.join("idle.json");
+    let start = std::time::Instant::now();
+    while !written.exists() && start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let input: Value = serde_json::from_str(&std::fs::read_to_string(written).unwrap()).unwrap();
+    assert_eq!(input["hook_event_name"], "Notification");
+    assert_eq!(input["notification_type"], "idle_prompt");
+    assert_eq!(input["message"], "Scramjet is waiting for your input");
+    assert_eq!(input["session_id"], json!(agent.session_id()));
+    assert!(!root.join("wrong").exists());
+}
+
+#[test]
 fn session_start_and_end_hooks_run_as_sessions_start_clear_and_end() {
     if crate::agent::tests::missing("bash") {
         return;

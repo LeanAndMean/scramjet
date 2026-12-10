@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 13] = [
+pub const EVENTS: [&str; 14] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -25,10 +25,11 @@ pub const EVENTS: [&str; 13] = [
     "PreCompact",
     "PostCompact",
     "Interrupt",
+    "Notification",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 22] = [
+const NOT_RUN: [&str; 21] = [
     "Setup",
     "InstructionsLoaded",
     "UserPromptExpansion",
@@ -37,7 +38,6 @@ const NOT_RUN: [&str; 22] = [
     "PermissionRequest",
     "PostToolBatch",
     "PermissionDenied",
-    "Notification",
     "TaskCreated",
     "TaskCompleted",
     "TeammateIdle",
@@ -100,10 +100,12 @@ enum Event {
     PostCompact,
     /// Its matcher names the source: `user` for the user's stop.
     Interrupt,
+    /// Its matcher names the notification's type: `permission_prompt` or `idle_prompt`.
+    Notification,
 }
 
 impl Event {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
@@ -117,6 +119,7 @@ impl Event {
         Self::PreCompact,
         Self::PostCompact,
         Self::Interrupt,
+        Self::Notification,
     ];
 
     fn name(self) -> &'static str {
@@ -1084,6 +1087,17 @@ impl Bound {
         drop(spawned);
     }
 
+    /// The `Notification` hooks of this session, if there are any, for the screen to run as it
+    /// waits for the user.
+    pub fn notifier(self, cwd: &Path) -> Option<Notifier> {
+        (self.hooks.groups.iter())
+            .any(|group| group.event == Event::Notification)
+            .then(|| Notifier {
+                bound: self,
+                cwd: cwd.to_owned(),
+            })
+    }
+
     /// A tool event's input but the session's fields.
     fn tool_event(&self, call: &Call, names: &[String], cwd: &Path) -> Value {
         let mut input = json!({"tool_name": names[0], "tool_input": tool_input(call, cwd)});
@@ -1151,6 +1165,55 @@ impl Bound {
         (ran.into_iter())
             .map(|(command, ran)| said(event, label, command, ran, notice))
             .collect()
+    }
+}
+
+/// A session's `Notification` hooks, which the screen runs as it waits for the user.
+#[derive(Clone, Debug)]
+pub struct Notifier {
+    bound: Bound,
+    cwd: PathBuf,
+}
+
+impl PartialEq for Notifier {
+    fn eq(&self, other: &Self) -> bool {
+        let (one, other_bound) = (&self.bound, &other.bound);
+        Arc::ptr_eq(&one.hooks, &other_bound.hooks)
+            && one.session_id == other_bound.session_id
+            && one.transcript == other_bound.transcript
+            && one.mode == other_bound.mode
+            && self.cwd == other.cwd
+    }
+}
+
+impl Notifier {
+    /// Runs the hooks matching `kind`, Claude Code's `notification_type`, on `message` in a
+    /// thread of their own, so that nothing waits for them; what they say is not read.
+    pub fn notify(&self, kind: &'static str, message: &str) {
+        let event = Event::Notification;
+        let notifier = self.clone();
+        let input = json!({"message": message, "notification_type": kind});
+        let spawned = std::thread::Builder::new()
+            .name("notification hooks".into())
+            .spawn(move || {
+                let bound = &notifier.bound;
+                let commands = bound.hooks.matching_on(event, Some(kind));
+                if commands.is_empty() {
+                    return;
+                }
+                let label = format!("{}:{kind}", event.name());
+                let cancel = AtomicBool::new(false);
+                bound.run(
+                    event,
+                    &label,
+                    &commands,
+                    input,
+                    &notifier.cwd,
+                    &mut |_| {},
+                    &cancel,
+                );
+            });
+        drop(spawned);
     }
 }
 
@@ -1463,6 +1526,11 @@ impl Agent {
         }
     }
 
+    /// The `Notification` hooks, if the settings have any, for the screen to run.
+    pub fn notifier(&self) -> Option<Notifier> {
+        self.bound_hooks()?.notifier(&self.config.root)
+    }
+
     /// The model's last text in the conversation.
     fn last_text(&self) -> Option<String> {
         (self.conversation.iter().rev())
@@ -1509,7 +1577,7 @@ fn said(
     // As Claude Code, which reads nothing of what they say.
     if matches!(
         event,
-        Event::StopFailure | Event::SessionEnd | Event::Interrupt
+        Event::StopFailure | Event::SessionEnd | Event::Interrupt | Event::Notification
     ) {
         return said;
     }
@@ -1637,7 +1705,8 @@ fn said(
         | Event::SessionStart
         | Event::SessionEnd
         | Event::PostCompact
-        | Event::Interrupt => {}
+        | Event::Interrupt
+        | Event::Notification => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
