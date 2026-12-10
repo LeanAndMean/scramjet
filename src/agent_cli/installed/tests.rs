@@ -1,0 +1,420 @@
+use super::*;
+use scramjet::agent::{Commands, Sets, Skills};
+use std::{fs, path::PathBuf};
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn only_problems_in_a_claude_code_plugins_files_are_the_plugins() {
+    let set = |name: &str, origin| Set {
+        name: name.into(),
+        directory: PathBuf::from("/cache").join(name),
+        origin,
+        skills: None,
+    };
+    let sets = [
+        set("toolkit", Origin::ClaudeCode),
+        set("mine", Origin::Installed),
+    ];
+    let at = |path: &str| Problem::in_file("skipping", Path::new(path));
+    assert!(in_plugin(&at("/cache/toolkit/agents/a.md"), &sets));
+    assert!(!in_plugin(&at("/cache/mine/agents/a.md"), &sets));
+    assert!(!in_plugin(&at("/cache/toolkit-2/agents/a.md"), &sets));
+    assert!(!in_plugin(
+        &at("/home/.claude/plugins/installed_plugins.json"),
+        &sets
+    ));
+    assert!(!in_plugin(&Problem::new("skipping"), &sets));
+    assert!(!in_plugin(&Problem::in_settings("skipping"), &sets));
+}
+
+#[test]
+fn lists_what_is_loaded_with_its_source_under_headings_problems_first() {
+    let base = std::env::temp_dir().join(format!("scramjet-installed-{}", std::process::id()));
+    let _scratch = Scratch(base.clone());
+    let set = scramjet::os::join(&base, "sets/demo");
+    write(
+        &scramjet::os::join(&set, "commands/greet.md"),
+        "---\ndescription: Greet someone\n---\nHi $ARGUMENTS\n",
+    );
+    write(
+        &scramjet::os::join(&set, "commands/inner.md"),
+        "---\ndescription: Help\nuser-invocable: false\n---\nHelp\n",
+    );
+    write(&scramjet::os::join(&set, "agents/helper.md"), "");
+    let root = base.join("project");
+    write(
+        &scramjet::os::join(&root, ".scramjet/skills/pdf/SKILL.md"),
+        "---\nname: pdf\ndescription: Fills PDF forms.\n---\nUse ./fill.sh\n",
+    );
+    let settings = scramjet::os::join(&base, "config/settings.json");
+    write(&settings, "{}");
+    let sets = Sets::find(std::slice::from_ref(&set), &root.join(".scramjet"));
+    let commands = Commands::discover(&sets);
+    let skills = Skills::discover(&[], sets.list(), &Default::default(), &root, true);
+    let agent = |name: &str, path: PathBuf, source| AgentFile {
+        name: name.to_owned(),
+        description: format!("Does {name}."),
+        path,
+        source,
+        tools: None,
+        disallowed: Vec::new(),
+        model: None,
+        worktree: false,
+    };
+    let found = Installed {
+        sets: sets.list().to_vec(),
+        agents: vec![
+            AgentFile {
+                tools: Some(vec!["read".into(), "grep".into(), "bash".into()]),
+                disallowed: vec!["bash".into()],
+                model: Some("haiku".into()),
+                worktree: true,
+                ..agent(
+                    "mine",
+                    scramjet::os::join(&base, "user/mine.md"),
+                    AgentSource::User,
+                )
+            },
+            agent(
+                "demo:helper",
+                scramjet::os::join(&set, "agents/helper.md"),
+                AgentSource::Set("demo".into()),
+            ),
+        ],
+        context_files: vec![root.join("AGENTS.md")],
+        prompt_files: vec![
+            (scramjet::os::join(&root, ".scramjet/SYSTEM.md"), true),
+            (base.join("more.md"), false),
+        ],
+        autonomy: (
+            scramjet::os::join(&root, ".scramjet/autonomy.yaml"),
+            Some(scramjet::os::join(&base, "config/autonomy.yaml")),
+        ),
+        problems: Vec::new(),
+    };
+    let problems = [
+        Problem::in_settings("settings: x: wrong"),
+        Problem::new("skills: y"),
+    ];
+    let loaded = Loaded {
+        installed: &found,
+        commands: commands.list(),
+        skills: skills.list(),
+        settings: Some(&settings),
+        problems: &problems,
+    };
+    let shown = |path: &Path| scramjet::os::tilde(path);
+    let list = listing(&loaded);
+    let project_file = shown(&scramjet::os::join(&root, ".scramjet/autonomy.yaml"));
+    let width = project_file.len();
+    assert_eq!(
+        list.rows,
+        [
+            "Needs attention".to_owned(),
+            "  settings: x: wrong".into(),
+            "  skills: y".into(),
+            "Command sets".into(),
+            format!("  demo  installed  {}", shown(&set)),
+            "Commands".into(),
+            "  /demo:greet  Greet someone".into(),
+            "  /demo:inner  Help".into(),
+            "Agents".into(),
+            "  mine         user".into(),
+            "  demo:helper  demo".into(),
+            "Skills".into(),
+            format!(
+                "  pdf  {}",
+                shown(&scramjet::os::join(&root, ".scramjet/skills/pdf/SKILL.md"))
+            ),
+            "System prompt".into(),
+            format!(
+                "  {}  replaces the opening",
+                shown(&scramjet::os::join(&root, ".scramjet/SYSTEM.md"))
+            ),
+            format!(
+                "  {:w$}  after the opening",
+                shown(&base.join("more.md")),
+                w = shown(&scramjet::os::join(&root, ".scramjet/SYSTEM.md")).len()
+            ),
+            "Context files".into(),
+            format!("  {}", shown(&root.join("AGENTS.md"))),
+            "Settings files".into(),
+            format!("  {:width$}  settings", shown(&settings)),
+            format!(
+                "  {:width$}  keys",
+                shown(&scramjet::os::join(&base, "config/keybindings.json"))
+            ),
+            format!(
+                "  {:width$}  next steps and publishing, all projects",
+                shown(&scramjet::os::join(&base, "config/autonomy.yaml"))
+            ),
+            format!("  {project_file}  next steps, this project"),
+        ]
+    );
+    let headings: Vec<usize> = (0..list.rows.len())
+        .filter(|&at| list.headings[at])
+        .collect();
+    assert_eq!(headings, [0, 3, 5, 8, 11, 13, 16, 18]);
+    assert_eq!(list.notes.len(), list.rows.len());
+    assert_eq!(list.files.len(), list.rows.len());
+    // Enter opens the files of problems, commands, agents, skills, system prompt, context
+    // and settings files that exist; not those of headings, problems without one, sets or files not
+    // written yet.
+    let files: Vec<(usize, &Path)> = (list.files.iter().enumerate())
+        .filter_map(|(at, file)| Some((at, file.as_deref()?)))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            (1, settings.as_path()),
+            (6, &scramjet::os::join(&set, "commands/greet.md")),
+            (7, &scramjet::os::join(&set, "commands/inner.md")),
+            (9, &scramjet::os::join(&base, "user/mine.md")),
+            (10, &scramjet::os::join(&set, "agents/helper.md")),
+            (
+                12,
+                &scramjet::os::join(&root, ".scramjet/skills/pdf/SKILL.md")
+            ),
+            (14, &scramjet::os::join(&root, ".scramjet/SYSTEM.md")),
+            (15, &base.join("more.md")),
+            (17, &root.join("AGENTS.md")),
+            (19, &settings),
+        ]
+    );
+    assert_eq!(
+        list.notes[9..11],
+        [
+            format!(
+                "{}\nIn your agent directory. Does mine.\nTools: read, grep. Model: haiku. \
+                     Each task runs in a git worktree of its own.",
+                shown(&scramjet::os::join(&base, "user/mine.md"))
+            ),
+            format!(
+                "{}\nFrom the command set demo. Does demo:helper.\nTools: the main agent's \
+                     read-only ones. Model: the main agent's.",
+                shown(&scramjet::os::join(&set, "agents/helper.md"))
+            ),
+        ]
+    );
+    assert!(list.notes[15].ends_with(
+        "\nIn the instructions after their opening, as \
+            --append-system-prompt does; /reload reads it again."
+    ));
+    // After an edit, the list comes back on the row Enter was pressed on, not the
+    // problem's row of the same file.
+    let rows = [19, 1, 11, 3].map(|near| list.row_of(&settings, near));
+    assert_eq!(rows, [Some(19), Some(1), Some(19), Some(1)]);
+    assert_eq!(list.row_of(&base.join("gone.md"), 4), None);
+    let opens = format!("settings: x: wrong\nEnter opens {}.", shown(&settings));
+    assert_eq!((&list.notes[1], &list.notes[2][..]), (&opens, "skills: y"));
+    assert_eq!(
+        list.notes[4],
+        format!(
+            "{}\n2 commands, 1 agent. Installed by reference, listed in {} (commandSets); \
+                 `scramjet remove demo` takes it out.",
+            shown(&set),
+            shown(&settings)
+        )
+    );
+    assert_eq!(
+        list.notes[7],
+        format!(
+            "{}\nRun by other commands, so not in the / list; typed in full, it runs.\nHelp",
+            shown(&scramjet::os::join(&set, "commands/inner.md"))
+        )
+    );
+    assert!(
+        list.notes[12].ends_with("\nOffered to the model; /skill:pdf runs it. Fills PDF forms.")
+    );
+    // The settings file is there; the autonomy.yaml files are not yet.
+    assert!(list.notes[19].ends_with("saved as you change them."));
+    assert!(
+        list.notes[20].ends_with(
+            "those /hotkeys changes. Not there yet: changing a key in /hotkeys writes it."
+        )
+    );
+    assert!(list.notes[21].ends_with(
+        " Not there yet: changing a next step or publishing for all projects writes it."
+    ));
+    assert!(
+        list.notes[22]
+            .ends_with(" Not there yet: changing a next step for this project writes it.")
+    );
+    assert_eq!(
+        summary(&loaded),
+        "2 problems · 1 command set, 2 commands, 2 agents, 1 skill"
+    );
+    let nothing = Installed {
+        sets: Vec::new(),
+        agents: Vec::new(),
+        context_files: Vec::new(),
+        prompt_files: Vec::new(),
+        autonomy: (scramjet::os::join(&root, ".scramjet/autonomy.yaml"), None),
+        problems: Vec::new(),
+    };
+    let empty = Loaded {
+        installed: &nothing,
+        commands: &[],
+        skills: &[],
+        settings: None,
+        problems: &[],
+    };
+    assert_eq!(summary(&empty), "no command sets, agents or skills");
+    assert_eq!(listing(&empty).rows.len(), 2);
+}
+
+#[test]
+fn project_agents_say_whether_the_approval_covers_them_and_offer_to_forget_it() {
+    let directory = scramjet::os::join(Path::new(""), "/repo/.scramjet/agents");
+    let shown = |name: &str| directory.join(name).display().to_string();
+    let agent = |name: &str, approval| AgentFile {
+        name: name.to_owned(),
+        description: format!("Does {name}."),
+        path: directory.join(format!("{name}.md")),
+        source: AgentSource::Project(approval),
+        tools: None,
+        disallowed: vec!["bash".into()],
+        model: None,
+        worktree: false,
+    };
+    let found = Installed {
+        sets: Vec::new(),
+        agents: vec![
+            agent("kept", ProjectApproval::Approved),
+            agent("edited", ProjectApproval::Changed),
+            agent("added", ProjectApproval::NotApproved),
+        ],
+        context_files: Vec::new(),
+        prompt_files: Vec::new(),
+        autonomy: (PathBuf::from("/repo/.scramjet/autonomy.yaml"), None),
+        problems: Vec::new(),
+    };
+    let loaded = Loaded {
+        installed: &found,
+        commands: &[],
+        skills: &[],
+        settings: None,
+        problems: &[],
+    };
+    let list = listing(&loaded);
+    assert_eq!(
+        list.rows[..4],
+        [
+            "Agents",
+            "  kept    project  approved",
+            "  edited  project  changed since approved",
+            "  added   project  not approved",
+        ]
+    );
+    assert_eq!(list.approved, [false, true, true, false, false, false]);
+    assert_eq!(
+        list.notes[1..4],
+        [
+            format!(
+                "{}\nIn this project's .scramjet/agents. You approved running this \
+                     project's agents with this file as it is; Enter opens it or forgets the \
+                     approval. Does kept.\nTools: the main agent's read-only ones but bash. Model: the main agent's.",
+                shown("kept.md")
+            ),
+            format!(
+                "{}\nIn this project's .scramjet/agents, changed since you approved running \
+                     this project's agents: a subagent call naming one asks again. Enter opens it \
+                     or forgets the approval. Does edited.\nTools: the main agent's read-only ones but bash. Model: the main agent's.",
+                shown("edited.md")
+            ),
+            format!(
+                "{}\nIn this project's .scramjet/agents, not approved: a subagent call naming \
+                     one of this project's agents asks before it runs. Does added.\nTools: the main agent's read-only ones but bash. Model: the main agent's.",
+                shown("added.md")
+            ),
+        ]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_problem_opens_its_file_or_offers_to_remove_a_link_that_leads_nowhere() {
+    let base = std::env::temp_dir().join(format!("scramjet-problems-{}", std::process::id()));
+    let _scratch = Scratch(base.clone());
+    let (file, link, gone) = (base.join("a.md"), base.join("b.md"), base.join("gone.md"));
+    write(&file, "x");
+    std::os::unix::fs::symlink(&gone, &link).unwrap();
+    let working = base.join("c.md");
+    std::os::unix::fs::symlink(&file, &working).unwrap();
+    assert_eq!(broken_link(&link), Some(gone.clone()));
+    for not_broken in [&file, &working, &gone] {
+        assert_eq!(broken_link(not_broken), None, "{not_broken:?}");
+    }
+    let problems = [
+        Problem::in_file("agents: a", &file),
+        Problem::in_file("agents: b", &link),
+        Problem::in_file("agents: gone", &gone),
+        Problem::in_settings("skills: listed"),
+        Problem::new("scramjet: directory"),
+    ];
+    let found = Installed {
+        sets: Vec::new(),
+        agents: Vec::new(),
+        context_files: Vec::new(),
+        prompt_files: Vec::new(),
+        autonomy: (base.join(".scramjet/autonomy.yaml"), None),
+        problems: Vec::new(),
+    };
+    let loaded = Loaded {
+        installed: &found,
+        commands: &[],
+        skills: &[],
+        settings: None,
+        problems: &problems,
+    };
+    let list = listing(&loaded);
+    let shown = |path: &Path| path.display().to_string();
+    assert_eq!(
+        (&list.files[1..6], &list.notes[1..6]),
+        (
+            &[Some(file.clone()), Some(link.clone()), None, None, None][..],
+            &[
+                format!("agents: a\nEnter opens {}.", shown(&file)),
+                "agents: b\nA link that leads nowhere: Enter removes it once you confirm."
+                    .to_owned(),
+                "agents: gone".to_owned(),
+                "skills: listed".to_owned(),
+                "scramjet: directory".to_owned(),
+            ][..]
+        )
+    );
+    // With a settings file, what it lists opens it.
+    let settings = base.join("settings.json");
+    write(&settings, "{}");
+    let loaded = Loaded {
+        settings: Some(&settings),
+        ..loaded
+    };
+    assert_eq!(listing(&loaded).files[4], Some(settings));
+}
+
+#[test]
+fn launch_says_one_line_at_most() {
+    assert_eq!(attention(&[]), None);
+    assert_eq!(
+        attention(&[Problem::new("skills: y")]).as_deref(),
+        Some("skills: y")
+    );
+    let three = ["a", "b", "c"].map(Problem::new);
+    assert_eq!(
+        attention(&three).as_deref(),
+        Some("3 problems in what was loaded: see Installed in /settings")
+    );
+}
