@@ -1,4 +1,5 @@
 //! A session as ACP drives it: its thread, and the front end `drive::run_turn` drives.
+use super::drive::Unset;
 use super::updates::listed;
 use super::*;
 
@@ -700,12 +701,12 @@ impl Acp {
                 if !agent.reasons() || !agent.effort_levels().iter().any(|known| known == level) {
                     return Err(format!("{} takes no thinking level {level}", agent.model()));
                 }
-                agent.set_effort(level).map_err(|error| error.to_string())?;
-                if self.session.remembers
-                    && let Err(error) = self.session.settings.set_default_thinking_level(level)
-                {
-                    self.ui
-                        .say("warning", &format!("Settings not saved: {error}"));
+                match self.session.set_effort(level) {
+                    Err(Unset::Refused(error)) => return Err(error.to_string()),
+                    Err(Unset::Unsaved(error)) => {
+                        (self.ui).say("warning", &format!("Settings not saved: {error}"))
+                    }
+                    Ok(()) => {}
                 }
             }
             "autopilot" => {

@@ -1,16 +1,17 @@
 //! Choosing models: `/model`, and the scope Ctrl+P cycles through, as Scramjet's: the models the
 //! patterns of `--models` or the settings' `enabledModels` choose, else all the providers';
 //! `/scoped-models` chooses them.
+use super::drive::{Session, Unset};
 use super::editor::{self, Note};
 use super::fuzzy::{self, Haystack};
 use super::interactive::{Interactive, model_line};
 use super::keymap::{self, Binding};
 use super::select::{self, Act, Picked, Picker, Spot};
-use super::settings::{Settings, card_level};
+use super::settings::card_level;
 use super::style::{MODEL_OFF, MODEL_ON, MUTED, RESET};
 use super::terminal;
 use super::text::{clip, visible};
-use scramjet::agent::{Agent, ModelOption, login};
+use scramjet::agent::{ModelOption, login};
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
 
@@ -338,14 +339,9 @@ pub(super) fn step<'a>(scope: &'a [Scoped], current: &str, steps: isize) -> Opti
 /// effort a pattern sets. As in Scramjet, the model is remembered for sessions started later
 /// and the effort saved as the settings' default. Returns what to say, as Scramjet's status says
 /// it but for a switch, which the footer shows.
-pub(super) fn cycle(
-    agent: &mut Agent,
-    settings: &mut Settings,
-    patterns: &[String],
-    steps: isize,
-) -> Option<Note> {
-    let models = agent.model_options();
-    let (scoped, _) = resolve(patterns, &models);
+pub(super) fn cycle(session: &mut Session, steps: isize) -> Option<Note> {
+    let models = session.agent.model_options();
+    let (scoped, _) = resolve(&session.scope, &models);
     let all = scoped.is_empty();
     let scope = match all {
         true => (models.iter())
@@ -356,7 +352,7 @@ pub(super) fn cycle(
             .collect(),
         false => scoped,
     };
-    let Some(next) = step(&scope, agent.model(), steps) else {
+    let Some(next) = step(&scope, session.agent.model(), steps) else {
         return Some(Note::Info(
             match all {
                 true => "Only one model available",
@@ -365,18 +361,17 @@ pub(super) fn cycle(
             .to_owned(),
         ));
     };
-    if let Err(error) = agent.set_model(&next.model) {
+    if let Err(error) = session.agent.set_model(&next.model) {
         return Some(Note::Error(format!("Error: {error}")));
     }
-    agent.load_model_info();
-    let remembered =
-        settings.remember_model(agent.root(), agent.model_provider(), agent.model_id());
-    let mut unsaved = remembered.err();
+    session.agent.load_model_info();
+    let mut unsaved = session.remember_model().err();
     if let Some(level) = &next.level {
-        if let Err(error) = agent.set_effort(level.clone()) {
-            return Some(Note::Error(format!("Error: {error}")));
+        match session.set_effort(level) {
+            Err(Unset::Refused(error)) => return Some(Note::Error(format!("Error: {error}"))),
+            Err(Unset::Unsaved(error)) => unsaved = unsaved.or(Some(error)),
+            Ok(()) => {}
         }
-        unsaved = unsaved.or(settings.set_default_thinking_level(level).err());
     }
     unsaved.map(|error| Note::Error(format!("Error: settings not saved: {error}")))
 }

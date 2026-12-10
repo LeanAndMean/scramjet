@@ -624,11 +624,8 @@ impl Interactive {
     }
 
     fn set_thinking_level(&mut self, level: &str) {
-        if let Err(error) = self.session.agent.set_effort(level.to_owned()) {
-            return self.say(&format!("Error: {error}"));
-        }
-        if let Err(error) = self.session.settings.set_default_thinking_level(level) {
-            self.say(&format!("Error: settings not saved: {error}"));
+        if let Err(error) = self.session.set_effort(level) {
+            self.say(&error.to_string());
         }
     }
 

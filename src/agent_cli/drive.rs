@@ -25,7 +25,56 @@ pub(super) struct Session {
     pub(super) remembers: bool,
 }
 
+/// Why a level was not set, or not kept for later sessions.
+pub(super) enum Unset {
+    Refused(AgentError),
+    Unsaved(std::io::Error),
+}
+
+impl std::fmt::Display for Unset {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Unset::Refused(error) => write!(f, "Error: {error}"),
+            Unset::Unsaved(error) => write!(f, "Error: settings not saved: {error}"),
+        }
+    }
+}
+
 impl Session {
+    /// Sets the effort, saved as the settings' default when the session remembers.
+    pub(super) fn set_effort(&mut self, level: &str) -> Result<(), Unset> {
+        self.agent.set_effort(level).map_err(Unset::Refused)?;
+        self.save_effort(level).map_err(Unset::Unsaved)
+    }
+
+    /// Saves `level`, already set, as the settings' default when the session remembers.
+    pub(super) fn save_effort(&mut self, level: &str) -> std::io::Result<()> {
+        match self.remembers {
+            true => self.settings.set_default_thinking_level(level),
+            false => Ok(()),
+        }
+    }
+
+    /// Shift+Tab: the next effort level, saved as `set_effort` saves one.
+    pub(super) fn cycle_effort(&mut self) -> Result<Option<String>, Unset> {
+        let cycled = self.agent.cycle_effort().map_err(Unset::Refused)?;
+        if let Some(level) = &cycled {
+            self.save_effort(level).map_err(Unset::Unsaved)?;
+        }
+        Ok(cycled)
+    }
+
+    /// Remembers the model as the one chosen last, here and anywhere, which sessions started
+    /// later begin with (`Settings::remember_model`), when the session remembers.
+    pub(super) fn remember_model(&mut self) -> std::io::Result<()> {
+        if !self.remembers {
+            return Ok(());
+        }
+        let agent = &self.agent;
+        let (provider, id) = (agent.model_provider(), agent.model_id());
+        self.settings.remember_model(agent.root(), provider, id)
+    }
+
     /// Keeps the directories the user granted always for the project during the turn in its
     /// `allowWrite`, as `/sandbox`'s add-here does; the warning if they could not be.
     pub(super) fn keep_grants(&mut self) -> Vec<String> {
@@ -803,15 +852,10 @@ fn take_route(front: &mut dyn Front, routed: Routed) {
             Err(error) => front.say(&format!("Error: model not set to {model}: {error}")),
         }
     }
-    if let Some(level) = &routed.effort {
-        let session = front.session();
-        if let Err(error) = session.agent.set_effort(level) {
-            front.say(&format!("Error: {error}"));
-        } else if session.remembers
-            && let Err(error) = session.settings.set_default_thinking_level(level)
-        {
-            front.say(&format!("Error: settings not saved: {error}"));
-        }
+    if let Some(level) = &routed.effort
+        && let Err(error) = front.session().set_effort(level)
+    {
+        front.say(&error.to_string());
     }
     let line = format!(
         "Next step runs with {}",
@@ -978,17 +1022,7 @@ pub(super) fn folder(session: &SessionInfo) -> String {
 /// Remembers the session's model as the one chosen last, here and anywhere, which sessions
 /// started later begin with (`Settings::remember_model`).
 pub(super) fn remember_model(front: &mut dyn Front) {
-    let Session {
-        agent,
-        settings,
-        remembers,
-        ..
-    } = front.session();
-    if !*remembers {
-        return;
-    }
-    let (provider, id) = (agent.model_provider(), agent.model_id());
-    if let Err(error) = settings.remember_model(agent.root(), provider, id) {
+    if let Err(error) = front.session().remember_model() {
         front.say(&format!("Error: settings not saved: {error}"));
     }
 }

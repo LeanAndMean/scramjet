@@ -9368,6 +9368,61 @@ fn acp_offers_again_the_next_step_list_a_fork_or_move_goes_back_to() {
 }
 
 #[test]
+fn acp_profiled_sessions_set_the_model_and_level_without_saving_them() {
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("scramjet-cli-acp-unsaved-{}", std::process::id())),
+    );
+    let project = scratch.0.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let models = serde_json::json!([
+        {"id": "claude-test", "contextWindow": 1000, "reasoning": true},
+        {"id": "claude-other", "contextWindow": 2000, "reasoning": true},
+    ]);
+    let settings = serde_json::json!({"hideCredentials": "never"});
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    let (mut child, mut stdin, messages) = acp_models(
+        &scratch.0,
+        port,
+        models,
+        settings.clone(),
+        &["--no-session"],
+    );
+    let mut id = 0;
+    let mut ask = |method: &str, params: serde_json::Value| {
+        id += 1;
+        send(
+            &mut stdin,
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+        );
+        until(&messages, |message| message["id"] == id).0
+    };
+    ask("initialize", serde_json::json!({"protocolVersion": 1}));
+    let started = ask(
+        "session/new",
+        serde_json::json!({"cwd": project, "mcpServers": [],
+            "_meta": {"io.github.leanandmean.scramjet": {"profile": {}}}}),
+    );
+    let session = started["result"]["sessionId"].clone();
+    for (option, value) in [("thought_level", "high"), ("model", "test/claude-other")] {
+        let answer = ask(
+            "session/set_config_option",
+            serde_json::json!({"sessionId": session, "configId": option, "value": value}),
+        );
+        let options = answer["result"]["configOptions"].as_array().unwrap();
+        let set = options.iter().find(|known| known["id"] == option).unwrap();
+        assert_eq!(set["currentValue"], value, "{answer}");
+    }
+    let saved = std::fs::read_to_string(scratch.0.join("config/scramjet/settings.json")).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        settings
+    );
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 #[cfg(unix)]
 fn acp_sets_the_model_and_thinking_level_between_and_during_turns() {
     let scratch = Scratch(

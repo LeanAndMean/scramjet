@@ -653,14 +653,10 @@ tools into its page",
                 agent.model()
             ));
         };
-        let level = level.to_owned();
-        if let Err(error) = self.session.agent.set_effort(level.clone()) {
-            return self.say(&format!("Error: {error}"));
+        if let Err(error) = self.session.set_effort(level) {
+            return self.say(&error.to_string());
         }
-        if let Err(error) = self.session.settings.set_default_thinking_level(&level) {
-            return self.say(&format!("Error: settings not saved: {error}"));
-        }
-        self.say(&format!("Thinking level: {}", scramjet_level(&level)));
+        self.say(&format!("Thinking level: {}", scramjet_level(level)));
     }
 
     /// `/theme [NAME]`: uses the theme named and saves it as the settings' `theme`; without

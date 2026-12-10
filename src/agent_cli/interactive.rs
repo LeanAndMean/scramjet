@@ -3,7 +3,7 @@
 use super::banner::{self, Opening};
 use super::changelog;
 use super::completion::Completions;
-use super::drive::{self, Change, Front, Offer, Picked, Session, Start};
+use super::drive::{self, Change, Front, Offer, Picked, Session, Start, Unset};
 use super::editor::Note;
 use super::live;
 use super::record::{self, Event};
@@ -323,18 +323,12 @@ impl Interactive {
                     screen::Input::Prompt(prompt) => return Ok(Read::Prompt(prompt)),
                     screen::Input::DoubleEscape => return Ok(Read::DoubleEscape),
                     screen::Input::CycleEffort => {
-                        if let Some(note) =
-                            cycle_effort(&mut self.session.agent, &mut self.session.settings)
-                        {
+                        if let Some(note) = cycle_effort(&mut self.session) {
                             screen.note(note);
                         }
                     }
                     screen::Input::CycleModel(steps) => {
-                        let (agent, settings) =
-                            (&mut self.session.agent, &mut self.session.settings);
-                        if let Some(note) =
-                            scope::cycle(agent, settings, &self.session.scope, steps)
-                        {
+                        if let Some(note) = scope::cycle(&mut self.session, steps) {
                             screen.note(note);
                         }
                     }
@@ -430,12 +424,9 @@ impl Interactive {
             (screen.take_effort()).and_then(|level| self.session.agent.set_effort(level).err());
         let changed =
             (self.session.agent.effort()).filter(|level| effort.as_deref() != Some(level));
-        let unsaved = changed.and_then(|level| {
-            self.session
-                .settings
-                .set_default_thinking_level(level)
-                .err()
-        });
+        let unsaved = changed
+            .map(str::to_owned)
+            .and_then(|level| self.session.save_effort(&level).err());
         if let Some(error) = unset {
             self.say(&format!("Error: {error}"));
         }
@@ -463,12 +454,7 @@ impl Interactive {
         }
         self.in_turn = false;
         if steps != 0 {
-            let note = scope::cycle(
-                &mut self.session.agent,
-                &mut self.session.settings,
-                &self.session.scope,
-                steps,
-            );
+            let note = scope::cycle(&mut self.session, steps);
             if let (Some(screen), Some(note)) = (&self.screen, note) {
                 screen.note(note);
             }
@@ -1053,14 +1039,15 @@ pub(super) fn thinking(agent: &Agent) -> Option<String> {
 }
 
 /// Shift+Tab: the next effort level, saved as the settings' default; returns what to say.
-fn cycle_effort(agent: &mut Agent, settings: &mut Settings) -> Option<Note> {
-    let cycled = agent.cycle_effort();
-    if let Ok(Some(level)) = &cycled
-        && let Err(error) = settings.set_default_thinking_level(level)
-    {
-        return Some(Note::Error(format!("Error: settings not saved: {error}")));
-    }
-    effort_note(cycled, agent.takes_no_effort())
+fn cycle_effort(session: &mut drive::Session) -> Option<Note> {
+    let cycled = match session.cycle_effort() {
+        Err(Unset::Unsaved(error)) => {
+            return Some(Note::Error(format!("Error: settings not saved: {error}")));
+        }
+        Err(Unset::Refused(error)) => Err(error),
+        Ok(level) => Ok(level),
+    };
+    effort_note(cycled, session.agent.takes_no_effort())
 }
 
 /// What a Shift+Tab says, as Scramjet reports it but for a level set, which the footer shows,
