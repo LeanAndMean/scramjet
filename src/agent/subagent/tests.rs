@@ -564,3 +564,78 @@ fn the_call_line_names_the_agents_and_their_tasks() {
         "r [user]\ngo"
     );
 }
+
+#[test]
+fn a_childs_call_that_does_not_parse_leaves_the_others_their_own_numbers() {
+    let call = |id: &str, arguments: &str| json!({"type":"function_call","call_id":id,"name":"ls","arguments":arguments});
+    let calls = vec![call("a", "{\"path\":"), call("b", "{}"), call("c", "{}")];
+    // One call announced in an earlier reply.
+    let mut announced = 1;
+    let numbers = call_numbers(&calls, &mut announced);
+    assert_eq!(numbers, [None, Some(1), Some(2)]);
+    assert_eq!(announced, 3);
+    let run: batch::Run =
+        std::sync::Arc::new(|call: &Call, ui: &mut dyn AgentUi, _: &AtomicBool| {
+            ui.tool_running(std::time::Instant::now());
+            ui.tool_result(call.name, "", None, false);
+            (Output::failure(String::new()), Usage::default())
+        });
+    let mut events = Vec::new();
+    let mut report = |event: Event| match event {
+        Event::Item(ChildItem::Call { .. }) => events.push("call".to_owned()),
+        Event::Running(nth) => events.push(format!("running {nth}")),
+        Event::Ran(nth, _) => events.push(format!("ran {nth}")),
+        _ => {}
+    };
+    let mut shown = ChildUi {
+        report: &mut report,
+        numbers,
+        of: None,
+    };
+    let mut batch = Batch::start(calls, Path::new("/"), run, true, true);
+    let Waited::Ended(ended) = batch.wait(&mut shown, &AtomicBool::new(false)) else {
+        panic!("paused");
+    };
+    assert_eq!(ended.len(), 3);
+    drop(shown);
+    events.sort();
+    assert_eq!(
+        events,
+        ["call", "call", "ran 1", "ran 2", "running 1", "running 2"]
+    );
+}
+
+#[test]
+fn a_childs_threshold_on_a_local_runtime_counts_the_request_as_the_agent_does() {
+    // The runtime reported only what it kept of a request that passed its window.
+    let input = vec![json!({"role":"user","content":"word ".repeat(4_000)})];
+    let request = json!({"input": input});
+    let settings = crate::agent::Compacting {
+        automatic: true,
+        reserve: 200,
+        keep_recent: 50,
+        branch_reserve: 200,
+    };
+    let full = |runtime| {
+        let info = ModelInfo {
+            window: Some(2_000),
+            runtime,
+            ..ModelInfo::guess("m")
+        };
+        let compacting = ChildCompaction {
+            files: compaction::FileLists::default(),
+            summarizing: compaction::Summarizing {
+                info: &info,
+                max_output_tokens: None,
+                cache_key: String::new(),
+                effort: None,
+            },
+            context: Some((1_000, input.len())),
+            failed: false,
+            model: "test/m",
+        };
+        compacting.full(&request, &input, settings)
+    };
+    assert!(!full(None));
+    assert!(full(Some(crate::agent::local::Runtime::Ollama)));
+}

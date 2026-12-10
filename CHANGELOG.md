@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.489.2 — Subagents' call outcomes and compaction usage
+
+### Fixed
+
+- A subagent's reply with a call whose arguments did not parse no longer shows each later call with another call's time and outcome, for the rest of its run.
+- `/usage` counts a subagent's compaction requests, and a subagent on a local runtime compacts when its request passes the window though the runtime reported less, as the main agent does.
+
 ## 2.489.1 — Subagents run their calls together and compact
 
 ### Fixed

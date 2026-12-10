@@ -211,7 +211,7 @@ fn overflow_events() -> Vec<Value> {
 
 /// The requests of a child that compacted, after the parent's first: the child's call, then
 /// the summary request, then the child's request that starts from the summary.
-fn assert_compacted(requests: &[(String, Value)], ui: &Recorder, agent: &Agent) {
+fn assert_compacted(requests: &[(String, Value)], ui: &Recorder, agent: &Agent, refused: usize) {
     let count = requests.len() as u64;
     use crate::agent::compaction::{SUMMARY_PREFIX, SYSTEM_PROMPT};
     let summaries: Vec<_> = (requests.iter())
@@ -234,8 +234,22 @@ fn assert_compacted(requests: &[(String, Value)], ui: &Recorder, agent: &Agent) 
         ui.shown
     );
     assert_eq!(last_output(&requests.last().unwrap().1), "looked");
-    // The summary's request counts with the child's.
+    // The summary's request counts with the child's, and is saved with its responses, as are
+    // all the child's but those refused.
     assert_eq!(agent.usage.requests, count);
+    let ToolDetail::Subagents(ended) = ui.details.last().unwrap() else {
+        panic!("{:?}", ui.details);
+    };
+    let parents = (requests.iter())
+        .filter(|(_, body)| {
+            !(body["instructions"].as_str()).is_some_and(|i| i.starts_with("You are a subagent"))
+                && body["instructions"] != SYSTEM_PROMPT
+        })
+        .count();
+    assert_eq!(
+        ended.runs[0].responses.len(),
+        requests.len() - parents - refused
+    );
 }
 
 #[test]
@@ -249,7 +263,7 @@ fn a_subagent_that_fills_its_window_compacts_and_goes_on() {
         .turn("look", &mut ui, &AtomicBool::new(false))
         .unwrap();
     let requests = server.join().unwrap();
-    assert_compacted(&requests, &ui, &agent);
+    assert_compacted(&requests, &ui, &agent, 0);
 }
 
 #[test]
@@ -262,7 +276,7 @@ fn a_subagent_whose_request_is_too_long_compacts_and_sends_it_again() {
         .turn("look", &mut ui, &AtomicBool::new(false))
         .unwrap();
     let requests = server.join().unwrap();
-    assert_compacted(&requests, &ui, &agent);
+    assert_compacted(&requests, &ui, &agent, 1);
 }
 
 #[test]

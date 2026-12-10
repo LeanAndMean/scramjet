@@ -1785,6 +1785,7 @@ uncommitted.",
         },
         context: None,
         failed: false,
+        model: &job.model,
     };
     let mut overflow_recovered = false;
     for _ in 0..MAX_STEPS {
@@ -1916,10 +1917,9 @@ uncommitted.",
         });
         let mut shown = ChildUi {
             report: &mut *report,
-            first: announced,
+            numbers: call_numbers(&calls, &mut announced),
             of: None,
         };
-        announced += calls.len();
         let items = calls.clone();
         let mut batch = Batch::start(calls, &job.cwd, runner, true, true);
         let Waited::Ended(ran) = batch.wait(&mut shown, cancel) else {
@@ -1962,6 +1962,8 @@ struct ChildCompaction<'a> {
     context: Option<(u64, usize)>,
     /// Whether a compaction before a request failed, so none is tried again: each costs one.
     failed: bool,
+    /// The model's reference, as its rates are recorded.
+    model: &'a str,
 }
 
 impl ChildCompaction<'_> {
@@ -1978,6 +1980,12 @@ impl ChildCompaction<'_> {
                 tokens + compaction::estimate(input.get(at..).unwrap_or_default())
             }
             None => compaction::request_estimate(request),
+        };
+        // A local runtime may cut the prompt and report only what it kept, as the agent's
+        // `compact_within_turn` says.
+        let tokens = match info.runtime {
+            Some(_) => tokens.max(compaction::request_estimate(request)),
+            None => tokens,
         };
         let (reserve, _) = settings.within(Some(window));
         compaction::should_compact(tokens, window, info.input, reserve)
@@ -2019,6 +2027,13 @@ impl ChildCompaction<'_> {
                         },
                     )?;
                     run.usage.count(&reply);
+                    run.responses.push(json!({
+                        "usage": super::turn::saved_usage(&reply),
+                        "timing": reply.timing.as_ref().map(super::turn::saved_timing),
+                    }));
+                    if let Some(path) = parent.rates {
+                        let _ = rates::record(path, self.model, &reply);
+                    }
                     Ok(reply)
                 })
         })?;
@@ -2091,10 +2106,22 @@ fn child_runner(kit: ChildTools) -> batch::Run {
 
 /// What a child's calls show, as `Batch` shows each in its place, told to the agent that
 /// started it as the child's events.
+/// Each of a reply's `calls`' number among a child's calls announced so far (`announced`), if
+/// it is announced: one whose arguments do not parse is not (`Batch::start`).
+fn call_numbers(calls: &[Value], announced: &mut usize) -> Vec<Option<usize>> {
+    (calls.iter())
+        .map(|item| {
+            let number = Call::parse(item).is_ok().then_some(*announced);
+            *announced += usize::from(number.is_some());
+            number
+        })
+        .collect()
+}
+
 struct ChildUi<'a> {
     report: &'a mut dyn FnMut(Event),
-    /// The child's calls announced before this reply's.
-    first: usize,
+    /// Each of this reply's calls' number among the child's announced calls, if announced.
+    numbers: Vec<Option<usize>>,
     /// Whose display shows now, of this reply's calls.
     of: Option<usize>,
 }
@@ -2115,13 +2142,13 @@ impl AgentUi for ChildUi<'_> {
         }));
     }
     fn tool_running(&mut self, _: std::time::Instant) {
-        if let Some(index) = self.of {
-            (self.report)(Event::Running(self.first + index));
+        if let Some(nth) = self.of.and_then(|index| self.numbers[index]) {
+            (self.report)(Event::Running(nth));
         }
     }
     fn tool_result(&mut self, _: &str, _: &str, _: Option<&ToolDetail>, failed: bool) {
-        if let Some(index) = self.of {
-            (self.report)(Event::Ran(self.first + index, failed));
+        if let Some(nth) = self.of.and_then(|index| self.numbers[index]) {
+            (self.report)(Event::Ran(nth, failed));
         }
     }
     fn waiting(&mut self, _: super::Purpose) {}
