@@ -956,6 +956,7 @@ impl App {
     fn exit(&mut self) {
         if !self.exiting {
             self.exiting = true;
+            agent::hooks_exiting();
             self.cancel.store(true, Ordering::Relaxed);
             for side in &self.queue().shells {
                 side.cancel.store(true, Ordering::Relaxed);

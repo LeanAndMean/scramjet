@@ -74,7 +74,7 @@ pub use commands::{Command, Commands, Origin, Set, Sets, scramjet_1_directory, s
 pub use compaction::{AutoCompaction, Compaction, SavedCompaction};
 pub use get_command::{FRAME as INSTRUCTIONS_FRAME, NAME as GET_COMMAND};
 pub use goal::{GoalCheck, Verdict};
-pub use hooks::{EVENTS as HOOK_EVENTS, Hooks};
+pub use hooks::{EVENTS as HOOK_EVENTS, Hooks, exiting as hooks_exiting};
 pub use image::{decode_base64, mime as image_type, set_images};
 pub use instructions::{Part, Section};
 pub use lint::{Diagnostic, Severity, lint};

@@ -2664,6 +2664,48 @@ fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
 }
 
 #[test]
+fn interrupt_hooks_run_when_the_user_stops_the_turn() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![tool_call(
+        "call_1",
+        "bash",
+        json!({"command": "touch started; sleep 30"}),
+    )]);
+    let (mut agent, _scratch) = agent(endpoint, "interrupt-hooks");
+    let root = agent.root().to_owned();
+    let settings = json!({
+        "Interrupt": [
+            {"matcher": "user", "hooks": [{"type": "command", "command": "cat > interrupt.tmp; mv interrupt.tmp interrupt.json"}]},
+            {"matcher": "system", "hooks": [{"type": "command", "command": "touch wrong"}]},
+        ],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    let cancel = stop_once_written(root.join("started"));
+    let stopped = agent.turn("go", &mut ui, &cancel);
+    assert!(matches!(stopped, Err(AgentError::Cancelled)), "{stopped:?}");
+    server.join().unwrap();
+    let written = root.join("interrupt.json");
+    let start = std::time::Instant::now();
+    while !written.exists() && start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let input: Value = serde_json::from_str(&std::fs::read_to_string(written).unwrap()).unwrap();
+    assert_eq!(input["hook_event_name"], "Interrupt");
+    assert_eq!(
+        (&input["source"], &input["reason"]),
+        (&json!("user"), &json!("stop"))
+    );
+    assert_eq!(input["session_id"], json!(agent.session_id()));
+    assert!(!root.join("wrong").exists());
+}
+
+#[test]
 fn session_start_and_end_hooks_run_as_sessions_start_clear_and_end() {
     if crate::agent::tests::missing("bash") {
         return;

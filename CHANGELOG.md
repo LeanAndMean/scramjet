@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.499.0 — Hooks as you stop a turn
+
+### Added
+
+- Claude Code's `Interrupt` hooks run once you stop a turn with Escape (or an ACP client cancels it), matched on `source` (`user`) and given `reason: "stop"`; they run without holding up the next prompt, and a quit runs none ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.498.0 — Hooks around compactions
 
 ### Added

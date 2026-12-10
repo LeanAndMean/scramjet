@@ -1,0 +1,97 @@
+{
+  "size": "100x30",
+  "settings": {
+    "hooks": {
+      "Interrupt": [
+        {
+          "matcher": "user",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "sleep 2; cat >> \"${TMPDIR:-/tmp}/interrupt-hooks.jsonl\"; echo >> \"${TMPDIR:-/tmp}/interrupt-hooks.jsonl\""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replies": [
+    [
+      {
+        "call": "bash",
+        "arguments": {
+          "command": "sleep 30"
+        }
+      }
+    ],
+    [
+      {
+        "text": "Back at once."
+      }
+    ],
+    [
+      {
+        "call": "bash",
+        "arguments": {
+          "command": "sleep 31"
+        }
+      }
+    ]
+  ],
+  "steps": [
+    {
+      "until": "[Skills]"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "wait\r"
+    },
+    {
+      "until": "sleep 30"
+    },
+    {
+      "sleep": 1.0
+    },
+    {
+      "type": "\u001b"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "and now?\r"
+    },
+    {
+      "until": "Back at once."
+    },
+    {
+      "shot": "after"
+    },
+    {
+      "sleep": 3.0
+    },
+    {
+      "type": "wait again\r"
+    },
+    {
+      "until": "sleep 31"
+    },
+    {
+      "sleep": 1.0
+    },
+    {
+      "type": "\u0004"
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "type": "\u0004"
+    },
+    {
+      "sleep": 4.0
+    }
+  ]
+}

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 12] = [
+pub const EVENTS: [&str; 13] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -24,10 +24,11 @@ pub const EVENTS: [&str; 12] = [
     "SessionEnd",
     "PreCompact",
     "PostCompact",
+    "Interrupt",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 23] = [
+const NOT_RUN: [&str; 22] = [
     "Setup",
     "InstructionsLoaded",
     "UserPromptExpansion",
@@ -39,7 +40,6 @@ const NOT_RUN: [&str; 23] = [
     "Notification",
     "TaskCreated",
     "TaskCompleted",
-    "Interrupt",
     "TeammateIdle",
     "ConfigChange",
     "CwdChanged",
@@ -56,7 +56,7 @@ const NOT_RUN: [&str; 23] = [
 /// Claude Code's time limit for a command hook.
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Claude Code's time limit for a `UserPromptSubmit` hook, which holds up every prompt.
+/// Claude Code's time limit for a `UserPromptSubmit` or `Interrupt` hook.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most of each `PreCompact` hook's output given to the summary, as Claude Code cuts it.
@@ -68,6 +68,14 @@ const SESSION_END_MOST: Duration = Duration::from_secs(60);
 
 /// How many times in a row `Stop` hooks may keep a turn going, as Claude Code caps them.
 pub(super) const STOP_BLOCKS: usize = 8;
+
+/// Set once the front end exits: a turn it stops then runs no `Interrupt` hooks, as Claude Code's.
+static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// Marks the process as exiting, for the turns stopped from now on.
+pub fn exiting() {
+    EXITING.store(true, Ordering::SeqCst);
+}
 
 /// The most of a hook's output that is read.
 const OUTPUT_BYTES: u64 = 64 * 1024;
@@ -90,10 +98,12 @@ enum Event {
     PreCompact,
     /// Its matcher names the trigger, as `PreCompact`'s.
     PostCompact,
+    /// Its matcher names the source: `user` for the user's stop.
+    Interrupt,
 }
 
 impl Event {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
@@ -106,6 +116,7 @@ impl Event {
         Self::SessionEnd,
         Self::PreCompact,
         Self::PostCompact,
+        Self::Interrupt,
     ];
 
     fn name(self) -> &'static str {
@@ -122,7 +133,7 @@ impl Event {
     /// up to a minute, or `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` in place of both.
     fn limit(self, command: &Command) -> Duration {
         match self {
-            Self::UserPromptSubmit => command.timeout.unwrap_or(PROMPT_TIMEOUT),
+            Self::UserPromptSubmit | Self::Interrupt => command.timeout.unwrap_or(PROMPT_TIMEOUT),
             Self::SessionEnd => {
                 let budget = (std::env::var("CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS").ok())
                     .and_then(|ms| ms.trim().parse().ok())
@@ -1001,6 +1012,28 @@ impl Bound {
         }
     }
 
+    /// Runs the `Interrupt` hooks matching `user` once the user stopped the turn, without
+    /// waiting for them, as the next prompt need not; what they say is not read.
+    pub fn interrupted(&self, cwd: &Path) {
+        let event = Event::Interrupt;
+        let source = "user";
+        if EXITING.load(Ordering::SeqCst) || self.hooks.matching_on(event, Some(source)).is_empty()
+        {
+            return;
+        }
+        let (bound, cwd) = (self.clone(), cwd.to_owned());
+        let spawned = std::thread::Builder::new()
+            .name("interrupt hooks".into())
+            .spawn(move || {
+                let commands = bound.hooks.matching_on(event, Some(source));
+                let input = json!({"source": source, "reason": "stop"});
+                let label = format!("{}:{source}", event.name());
+                let cancel = AtomicBool::new(false);
+                bound.run(event, &label, &commands, input, &cwd, &mut |_| {}, &cancel);
+            });
+        drop(spawned);
+    }
+
     /// A tool event's input but the session's fields.
     fn tool_event(&self, call: &Call, names: &[String], cwd: &Path) -> Value {
         let mut input = json!({"tool_name": names[0], "tool_input": tool_input(call, cwd)});
@@ -1291,6 +1324,13 @@ impl Agent {
         }
     }
 
+    /// Runs the `Interrupt` hooks once the user stopped the turn.
+    pub(super) fn interrupt_hooks(&self) {
+        if let Some(hooks) = self.bound_hooks() {
+            hooks.interrupted(&self.config.root);
+        }
+    }
+
     /// Runs the `SessionStart` hooks for the start, resume, fork, clear or compaction since they
     /// last ran, adding what they tell the model.
     pub(super) fn session_start_hooks(
@@ -1408,7 +1448,10 @@ fn said(
 ) -> Said {
     let mut said = Said::default();
     // As Claude Code, which reads nothing of what they say.
-    if matches!(event, Event::StopFailure | Event::SessionEnd) {
+    if matches!(
+        event,
+        Event::StopFailure | Event::SessionEnd | Event::Interrupt
+    ) {
         return said;
     }
     let failed = |said: &mut Said, why: &str, notice: &mut dyn FnMut(&str)| {
@@ -1534,7 +1577,8 @@ fn said(
         | Event::SubagentStart
         | Event::SessionStart
         | Event::SessionEnd
-        | Event::PostCompact => {}
+        | Event::PostCompact
+        | Event::Interrupt => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
