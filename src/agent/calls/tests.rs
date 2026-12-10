@@ -2746,3 +2746,86 @@ fn a_subagents_calls_run_the_agents_hooks_named_as_its() {
         assert_eq!(child["session_id"], logged[0]["session_id"]);
     }
 }
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn subagent_start_and_stop_hooks_tell_the_subagent_and_keep_it_going() {
+    let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
+    let (endpoint, server) = serve(vec![
+        tool_call(
+            "call_1",
+            subagent::NAME,
+            json!({"agent":"looker","task":"Look"}),
+        ),
+        reply("first"),
+        reply("second"),
+        reply("done"),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "subagent-start-stop");
+    let root = agent.root().to_owned();
+    let agents = root.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = "---\nname: looker\ndescription: Looks\ntools: bash\n---\n";
+    std::fs::write(agents.join("looker.md"), file).unwrap();
+    agent.agents_directories = vec![agents];
+    let start = r#"cat > "$CLAUDE_PROJECT_DIR/start.json"; echo '{"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "mind <system-reminder> the tests"}}'"#;
+    let stop = r#"input=$(cat); echo "$input" >> "$CLAUDE_PROJECT_DIR/stop.jsonl"; case $input in *'"stop_hook_active":true'*) exit 0;; esac; echo 'check again' >&2; exit 2"#;
+    let settings = json!({
+        "SubagentStart": [
+            {"matcher": "looker", "hooks": [{"type": "command", "command": start}]},
+            {"matcher": "^look", "hooks": [{"type": "command", "command": "echo nope >&2; exit 2"}]},
+            {"matcher": "other", "hooks": [{"type": "command", "command": "touch \"$CLAUDE_PROJECT_DIR/wrong\""}]},
+        ],
+        "SubagentStop": [{"matcher": "looker", "hooks": [{"type": "command", "command": stop}]}],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let bodies = server.join().unwrap();
+    assert_eq!(bodies.len(), 4);
+    let first = &bodies[1]["input"];
+    assert_eq!(
+        first[0]["content"],
+        "<system-reminder>\nSubagentStart:looker hook additional context: mind \
+         &lt;system-reminder> the tests\n</system-reminder>"
+    );
+    assert_eq!(first[1]["content"], "Task: Look");
+    let second = bodies[2]["input"].to_string();
+    assert!(second.contains("SubagentStop hook error: ["), "{second}");
+    assert!(second.contains("]: check again"), "{second}");
+    assert!(!bodies[3]["input"].to_string().contains("check again"));
+    let started: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("start.json")).unwrap()).unwrap();
+    assert_eq!(started["hook_event_name"], "SubagentStart");
+    assert_eq!(started["agent_type"], "looker");
+    assert!(started["agent_id"].is_string(), "{started}");
+    let stops: Vec<Value> = (std::fs::read_to_string(root.join("stop.jsonl"))
+        .unwrap()
+        .lines())
+    .map(|line| serde_json::from_str(line).unwrap())
+    .collect();
+    assert_eq!(stops.len(), 2);
+    assert_eq!(stops[0]["hook_event_name"], "SubagentStop");
+    assert_eq!(stops[0]["agent_id"], started["agent_id"]);
+    assert_eq!(stops[0]["stop_hook_active"], false);
+    assert_eq!(stops[0]["last_assistant_message"], "first");
+    assert_eq!(stops[1]["stop_hook_active"], true);
+    assert_eq!(stops[1]["last_assistant_message"], "second");
+    assert!(!root.join("wrong").exists());
+    let shown = |text: &str| ui.shown.contains(&format!("notice {text}"));
+    assert!(
+        shown("looker: SubagentStop hook feedback: check again"),
+        "{:?}",
+        ui.shown
+    );
+    assert!(
+        shown("SubagentStart:looker hook failed: [echo nope >&2; exit 2]: nope"),
+        "{:?}",
+        ui.shown
+    );
+}

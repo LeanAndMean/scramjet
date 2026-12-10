@@ -1761,7 +1761,23 @@ uncommitted.",
             worktree.branch
         );
     }
-    let mut input = vec![json!({"role":"user","content":task})];
+    // Claude Code's own agents by the names its hooks match.
+    let hook_name = agent
+        .name
+        .strip_prefix(CLAUDE_PREFIX)
+        .unwrap_or(&agent.name);
+    let hooks = parent.hooks.map(|hooks| hooks.for_agent(hook_name));
+    let mut input = Vec::new();
+    if let Some(hooks) = &hooks {
+        let notice = &mut |text: &str| report(Event::Notice(text.to_owned()));
+        let told = hooks.subagent_started(&job.cwd, notice, cancel);
+        if !told.is_empty() {
+            input.push(json!({"role": "user", "content": super::hooks::reminder(&told)}));
+        }
+    }
+    input.push(json!({"role":"user","content":task}));
+    // How many times in a row `SubagentStop` hooks kept it going, and whether they ever did.
+    let (mut stop_blocks, mut stop_active) = (0, false);
     // The calls announced so far, by which `Event::Ran` names each.
     let mut announced = 0;
     let cache_key = format!("{}:{}", parent.cache_key, agent.name);
@@ -1790,7 +1806,6 @@ uncommitted.",
         model: &job.model,
     };
     let mut overflow_recovered = false;
-    let hooks = parent.hooks.map(|hooks| hooks.for_agent(&agent.name));
     for _ in 0..MAX_STEPS {
         if cancel.load(Ordering::Relaxed) {
             run.error = Some((Some("aborted"), "Subagent was aborted".into()));
@@ -1904,8 +1919,30 @@ uncommitted.",
             return run;
         }
         if calls.is_empty() {
-            return run;
+            let Some(hooks) = hooks.as_ref().filter(|_| !cancel.load(Ordering::Relaxed)) else {
+                return run;
+            };
+            let notice = &mut |text: &str| report(Event::Notice(text.to_owned()));
+            let last = run.output.clone();
+            let stopping = hooks.subagent_stopping(stop_active, last, &job.cwd, notice, cancel);
+            let Some((why, shown)) = stopping else {
+                return run;
+            };
+            stop_blocks += 1;
+            if stop_blocks > super::hooks::STOP_BLOCKS {
+                notice(&format!(
+                    "A SubagentStop hook kept {} going {} times in a row; it finishes now.",
+                    agent.name,
+                    super::hooks::STOP_BLOCKS
+                ));
+                return run;
+            }
+            stop_active = true;
+            notice(&format!("{}: {shown}", agent.name));
+            input.push(json!({"role": "user", "content": why}));
+            continue;
         }
+        stop_blocks = 0;
         let hidden =
             sandbox::Hidden::current(parent.providers.credential_files(), &reads).scratch(&scratch);
         let touched = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

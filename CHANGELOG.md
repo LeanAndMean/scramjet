@@ -4,6 +4,16 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.496.0 — Hooks as subagents start and finish
+
+### Added
+
+- Claude Code's `SubagentStart` and `SubagentStop` hooks run, matched on the agent's name (Claude Code's own agents by the name Claude Code gives them): the first as a subagent starts, its `additionalContext` given to the subagent before its task; the second where a subagent would finish, able to keep it going as `Stop` keeps a turn (eight times in a row at most) or end it with `continue: false` ([hooks](docs/guide/configuration.md#hooks)).
+
+### Changed
+
+- In a hook's input, one of Claude Code's agents has its own name as `agent_type`, without Scramjet's `claude:`, so Claude Code's matchers reach it.
+
 ## 2.495.0 — Hooks as prompts are sent and turns end
 
 ### Added

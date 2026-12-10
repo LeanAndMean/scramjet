@@ -11,17 +11,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 6] = [
+pub const EVENTS: [&str; 8] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
     "UserPromptSubmit",
     "Stop",
     "StopFailure",
+    "SubagentStart",
+    "SubagentStop",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 29] = [
+const NOT_RUN: [&str; 27] = [
     "SessionStart",
     "Setup",
     "InstructionsLoaded",
@@ -32,8 +34,6 @@ const NOT_RUN: [&str; 29] = [
     "PostToolBatch",
     "PermissionDenied",
     "Notification",
-    "SubagentStart",
-    "SubagentStop",
     "TaskCreated",
     "TaskCompleted",
     "Interrupt",
@@ -73,16 +73,20 @@ enum Event {
     UserPromptSubmit,
     Stop,
     StopFailure,
+    SubagentStart,
+    SubagentStop,
 }
 
 impl Event {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
         Self::UserPromptSubmit,
         Self::Stop,
         Self::StopFailure,
+        Self::SubagentStart,
+        Self::SubagentStop,
     ];
 
     fn name(self) -> &'static str {
@@ -622,7 +626,15 @@ impl Bound {
             let event = Event::PreToolUse;
             let label = format!("{}:{}", event.name(), names[0]);
             let input = self.tool_event(call, &names, cwd);
-            let said = self.run(event, &label, &before, input, cwd, ui, cancel);
+            let said = self.run(
+                event,
+                &label,
+                &before,
+                input,
+                cwd,
+                &mut |text| ui.notice(text),
+                cancel,
+            );
             let blocked: Vec<&str> = (said.iter())
                 .filter_map(|said| said.blocking.as_deref())
                 .collect();
@@ -668,7 +680,15 @@ impl Bound {
                 _ => input["tool_response"] = tool_response(call, &output, cwd),
             }
             input["duration_ms"] = json!(took.as_millis() as u64);
-            for said in self.run(event, &label, &after, input, cwd, ui, cancel) {
+            for said in self.run(
+                event,
+                &label,
+                &after,
+                input,
+                cwd,
+                &mut |text| ui.notice(text),
+                cancel,
+            ) {
                 if let Some(replaced) = said.output.as_ref().and_then(output_text) {
                     output.text = replaced;
                 }
@@ -698,7 +718,15 @@ impl Bound {
         }
         let label = event.name();
         let input = json!({"prompt": prompt});
-        let said = self.run(event, label, &commands, input, cwd, ui, cancel);
+        let said = self.run(
+            event,
+            label,
+            &commands,
+            input,
+            cwd,
+            &mut |text| ui.notice(text),
+            cancel,
+        );
         let stopped = said.iter().any(|said| said.stop.is_some());
         if stopped || said.iter().any(|said| said.blocking.is_some()) {
             let why: Vec<&str> = (said.iter())
@@ -731,11 +759,65 @@ impl Bound {
         active: bool,
         last: Option<String>,
         cwd: &Path,
-        ui: &mut dyn AgentUi,
+        notice: &mut dyn FnMut(&str),
         cancel: &AtomicBool,
     ) -> Option<(String, String)> {
-        let event = Event::Stop;
-        let commands = self.hooks.matching_on(event, None);
+        self.ending(Event::Stop, "the turn", active, last, cwd, notice, cancel)
+    }
+
+    /// Runs the `SubagentStart` hooks matching this subagent as it starts: what they tell it, at
+    /// the start of its conversation.
+    pub fn subagent_started(
+        &self,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Vec<String> {
+        let event = Event::SubagentStart;
+        let Some((_, agent)) = &self.agent else {
+            return Vec::new();
+        };
+        let commands = self.hooks.matching_on(event, Some(agent));
+        if commands.is_empty() {
+            return Vec::new();
+        }
+        let label = format!("{}:{agent}", event.name());
+        let said = self.run(event, &label, &commands, json!({}), cwd, notice, cancel);
+        (said.into_iter())
+            .filter_map(|said| said.context.map(|context| additional(&label, &context)))
+            .collect()
+    }
+
+    /// Runs the `SubagentStop` hooks matching this subagent as it would finish after `last`, its
+    /// last text, as `Stop` hooks run where a turn would end.
+    pub fn subagent_stopping(
+        &self,
+        active: bool,
+        last: String,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Option<(String, String)> {
+        let agent = self.agent.as_ref().map_or("", |(_, agent)| agent);
+        let ending = format!("{agent}'s run");
+        let event = Event::SubagentStop;
+        self.ending(event, &ending, active, Some(last), cwd, notice, cancel)
+    }
+
+    /// `Stop` or `SubagentStop` hooks, which may keep `ending`, what would end, going.
+    #[allow(clippy::too_many_arguments)]
+    fn ending(
+        &self,
+        event: Event,
+        ending: &str,
+        active: bool,
+        last: Option<String>,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Option<(String, String)> {
+        let agent = self.agent.as_ref().map(|(_, agent)| agent.as_str());
+        let commands = self.hooks.matching_on(event, agent);
         if commands.is_empty() {
             return None;
         }
@@ -744,10 +826,10 @@ impl Bound {
             input["last_assistant_message"] = json!(last);
         }
         let label = event.name();
-        let said = self.run(event, label, &commands, input, cwd, ui, cancel);
+        let said = self.run(event, label, &commands, input, cwd, notice, cancel);
         if let Some(reason) = said.iter().find_map(|said| said.stop.as_deref()) {
             if !reason.is_empty() {
-                ui.notice(&format!("A Stop hook ended the turn: {reason}"));
+                notice(&format!("A {label} hook ended {ending}: {reason}"));
             }
             return None;
         }
@@ -755,10 +837,10 @@ impl Bound {
         for said in said {
             if let (Some(blocking), Some(why)) = (said.blocking, said.why) {
                 told.push(blocking);
-                shown.push(format!("Stop hook feedback: {why}"));
+                shown.push(format!("{label} hook feedback: {why}"));
             }
             if let Some(context) = said.context {
-                shown.push(format!("Stop hook says: {}", context.trim()));
+                shown.push(format!("{label} hook says: {}", context.trim()));
                 told.push(additional(label, &context));
             }
         }
@@ -783,7 +865,15 @@ impl Bound {
         let input = json!({"error": kind, "error_details": details,
             "last_assistant_message": format!("API Error: {details}")});
         let label = format!("{}:{kind}", event.name());
-        self.run(event, &label, &commands, input, cwd, ui, cancel);
+        self.run(
+            event,
+            &label,
+            &commands,
+            input,
+            cwd,
+            &mut |text| ui.notice(text),
+            cancel,
+        );
     }
 
     /// A tool event's input but the session's fields.
@@ -805,7 +895,7 @@ impl Bound {
         commands: &[&Command],
         mut input: Value,
         cwd: &Path,
-        ui: &mut dyn AgentUi,
+        notice: &mut dyn FnMut(&str),
         cancel: &AtomicBool,
     ) -> Vec<Said> {
         input["session_id"] = json!(self.session_id);
@@ -851,7 +941,7 @@ impl Bound {
                 .collect()
         });
         (ran.into_iter())
-            .map(|(command, ran)| said(event, label, command, ran, &mut |text| ui.notice(text)))
+            .map(|(command, ran)| said(event, label, command, ran, notice))
             .collect()
     }
 }
@@ -1026,12 +1116,7 @@ impl Agent {
         if told.is_empty() {
             return Ok(());
         }
-        let told = told
-            .join("\n")
-            .replace("<system-reminder>", "&lt;system-reminder>");
-        let told = told.replace("</system-reminder>", "&lt;/system-reminder>");
-        let note = format!("<system-reminder>\n{told}\n</system-reminder>");
-        self.add(json!({"role": "user", "content": note, PROBE: true}))
+        self.add(json!({"role": "user", "content": reminder(&told), PROBE: true}))
     }
 
     /// Where the turn would end: whether `Stop` hooks have it go on, with what they said added
@@ -1049,7 +1134,9 @@ impl Agent {
         }
         let active = self.stop_active;
         let root = self.config.root.clone();
-        let Some((why, shown)) = hooks.stopping(active, self.last_text(), &root, ui, cancel) else {
+        let last = self.last_text();
+        let notice = &mut |text: &str| ui.notice(text);
+        let Some((why, shown)) = hooks.stopping(active, last, &root, notice, cancel) else {
             return Ok(false);
         };
         self.stop_blocks += 1;
@@ -1085,6 +1172,15 @@ impl Agent {
             .find(|item| item["type"] == "message" && item["role"] == "assistant")
             .map(super::message_text)
     }
+}
+
+/// What hooks `told` the model, as a system reminder their text cannot close.
+pub(super) fn reminder(told: &[String]) -> String {
+    let told = told
+        .join("\n")
+        .replace("<system-reminder>", "&lt;system-reminder>");
+    let told = told.replace("</system-reminder>", "&lt;/system-reminder>");
+    format!("<system-reminder>\n{told}\n</system-reminder>")
 }
 
 fn additional(label: &str, context: &str) -> String {
@@ -1146,11 +1242,16 @@ fn said(
         false => None,
     };
     // A script that is not there, as Claude Code reads a `Stop` hook's exit 2.
-    let missing = event == Event::Stop && stdout.is_empty() && {
+    let missing = matches!(event, Event::Stop | Event::SubagentStop) && stdout.is_empty() && {
         let stderr = stderr.to_lowercase();
         stderr.contains("no such file") || stderr.contains("can't open")
     };
     match (exited.code, &answer) {
+        // As Claude Code, where the subagent goes on and the user sees why.
+        (Some(2), _) if event == Event::SubagentStart => {
+            failed(&mut said, stderr, notice);
+            return said;
+        }
         (Some(2), _) if !missing => {
             said.blocking = Some(blocking(label, command, stderr));
             said.why = Some(stderr.to_owned());
@@ -1202,7 +1303,7 @@ fn said(
                 said.blocking = Some(blocking(label, command, why));
             }
         }
-        Event::UserPromptSubmit | Event::Stop => {
+        Event::UserPromptSubmit | Event::Stop | Event::SubagentStop => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
                 said.blocking = Some(blocking(label, command, why));
@@ -1212,7 +1313,7 @@ fn said(
                 .and_then(Value::as_bool)
                 == Some(true);
         }
-        Event::StopFailure => {}
+        Event::StopFailure | Event::SubagentStart => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");

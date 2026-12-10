@@ -98,6 +98,33 @@ fn prompt_and_stop_hooks_read_no_matcher_and_stop_failures_match_the_error() {
 }
 
 #[test]
+fn subagent_hooks_match_the_agents_name_and_plugin_names_by_pattern() {
+    let hook = |command: &str| json!({"type": "command", "command": command});
+    let (hooks, warnings) = read(json!({
+        "SubagentStart": [
+            {"matcher": "looker|reviewer", "hooks": [hook("named")]},
+            {"matcher": "^mach12:code-.*$", "hooks": [hook("plugin")]},
+            {"hooks": [hook("any")]},
+        ],
+        "SubagentStop": [{"matcher": "looker", "hooks": [hook("stop")]}],
+    }));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let on = |event, value| -> Vec<&str> {
+        (hooks.matching_on(event, Some(value)).into_iter())
+            .map(|command| command.command.as_str())
+            .collect()
+    };
+    assert_eq!(on(Event::SubagentStart, "looker"), ["named", "any"]);
+    assert_eq!(
+        on(Event::SubagentStart, "mach12:code-reviewer"),
+        ["plugin", "any"]
+    );
+    assert_eq!(on(Event::SubagentStart, "look"), ["any"]);
+    assert_eq!(on(Event::SubagentStop, "looker"), ["stop"]);
+    assert!(on(Event::SubagentStop, "reviewer").is_empty());
+}
+
+#[test]
 fn matchers_take_claude_codes_codexs_and_scramjets_tool_names() {
     let command = |matcher: &str| json!([{"matcher": matcher, "hooks": [{"type": "command", "command": matcher}]}]);
     let (hooks, warnings) = read(json!({"PostToolUse": [
