@@ -4,10 +4,14 @@
 use super::sandbox_menu;
 use super::settings::{Delivery, PathList, Settings};
 use scramjet::agent::{
-    Agent, AgentError, AgentUi, Completed, McpServer, Navigated, Next, Providers, Reach, Reopened,
-    Sandbox, SandboxMode, SessionInfo, Source, Step, Suggested, shortened,
+    Agent, AgentError, AgentUi, Completed, Installed, McpServer, Navigated, Next, Problem,
+    Providers, Reach, Reopened, Sandbox, SandboxMode, SessionInfo, Shell, Source, Step, Suggested,
+    shortened,
 };
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// How long `/autopilot on` waits before it chooses the recommended next step, as Scramjet.
@@ -89,22 +93,39 @@ impl Session {
         }
     }
 
+    /// What is wrong in the settings, then in `own` (a front's own files), then in what the
+    /// agent `found` (`Agent::installed`).
+    pub(super) fn problems(
+        &self,
+        found: &Installed,
+        own: impl IntoIterator<Item = Problem>,
+    ) -> Vec<Problem> {
+        (self.settings.warnings.iter())
+            .map(|warning| Problem::in_settings(format!("settings: {warning}")))
+            .chain(own)
+            .chain(found.problems.iter().cloned())
+            .collect()
+    }
+
+    /// The problems start and `/reload` say (`problems`), but a Claude Code plugin's
+    /// (`installed::in_plugin`).
+    pub(super) fn problems_told(&self, own: impl IntoIterator<Item = Problem>) -> Vec<Problem> {
+        let found = self.agent.installed();
+        let mut problems = self.problems(&found, own);
+        problems.retain(|problem| !super::installed::in_plugin(problem, &found.sets));
+        problems
+    }
+
     /// `/reload`'s part in the session: the settings read again, with `servers` (a client's) over
     /// their MCP servers, and the shell, tools, command sets, skills, MCP servers, retries,
-    /// compaction, providers and `allowWrite`'s directories taken from them; returns what could
-    /// not be made writable.
+    /// compaction, providers and `allowWrite`'s directories taken from them; returns what to say
+    /// after the problems (`problems_told`): the providers' problems, then what could not be
+    /// made writable.
     pub(super) fn reload(&mut self, servers: &[McpServer]) -> Vec<String> {
         let listed = self.settings.allow_write();
         self.settings.reload();
         self.settings.with_servers(servers);
-        let settings = &self.settings;
-        scramjet::agent::set_shell(
-            settings.shell_path.clone(),
-            settings.shell_command_prefix.clone(),
-        );
-        scramjet::agent::set_user_shell(settings.default_shell);
-        scramjet::agent::set_launcher(settings.sandbox_launcher.clone());
-        scramjet::agent::set_images(settings.resize_images, settings.block_images);
+        self.settings.apply_to_process();
         self.load_files();
         let settings = &self.settings;
         self.agent.set_retries(settings.retries());
@@ -115,7 +136,9 @@ impl Session {
             settings.sources(),
             scramjet::agent::login::Logins::user(),
         ));
-        self.allow_write_again(&listed)
+        let mut told = self.agent.providers().problems().to_vec();
+        told.extend(self.allow_write_again(&listed));
+        told
     }
 
     /// The command sets, commands, agents, skills, context files and MCP servers loaded again,
@@ -1025,6 +1048,31 @@ pub(super) fn remember_model(front: &mut dyn Front) {
     if let Err(error) = front.session().remember_model() {
         front.say(&format!("Error: settings not saved: {error}"));
     }
+}
+
+/// The `!` or `!!` command `typed` (`!` already taken off), as whether its output goes to the
+/// model (`!`) and the command; `None` when no command follows.
+pub(super) fn bang(typed: &str) -> Option<(bool, &str)> {
+    let (include, command) = match typed.strip_prefix('!') {
+        Some(command) => (false, command.trim()),
+        None => (true, typed.trim()),
+    };
+    (!command.is_empty()).then_some((include, command))
+}
+
+/// Runs a `!` command during a turn, on a thread of its own, in `root` until it ends or
+/// `cancel` is set (`Shell::run`): `output` receives the end of its output as it grows, and
+/// `ended` the shell once it ended, to add to the conversation when the turn ends.
+pub(super) fn run_bang(
+    root: PathBuf,
+    (command, include): (String, bool),
+    cancel: Arc<AtomicBool>,
+    mut output: impl FnMut(&str) + Send + 'static,
+    ended: impl FnOnce(Shell) + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("shell".into())
+        .spawn(move || ended(Shell::run(&root, &command, include, &cancel, &mut output)))
 }
 
 /// Records and shows the next step chosen, or that the list was dismissed.

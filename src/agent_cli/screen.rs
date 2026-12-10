@@ -1129,16 +1129,9 @@ impl App {
     /// added to the session (`!`) or only shown (`!!`) when the turn ends. Returns whether it
     /// was one.
     fn shell(&mut self, typed: &str) -> bool {
-        let Some(command) = typed.strip_prefix('!') else {
+        let Some((include, command)) = typed.strip_prefix('!').and_then(super::drive::bang) else {
             return false;
         };
-        let (include, command) = match command.strip_prefix('!') {
-            Some(command) => (false, command.trim()),
-            None => (true, command.trim()),
-        };
-        if command.is_empty() {
-            return false;
-        }
         self.sides.started += 1;
         let mut queue = self.queue();
         if self.session_shell || queue.shells.iter().any(|side| side.ended.is_none()) {
@@ -1163,26 +1156,21 @@ impl App {
         drop(queue);
         let started = self.sides.wake.try_clone().and_then(|wake| {
             let (queue, root) = (self.queue.clone(), self.sides.root.clone());
-            let command = command.to_owned();
-            std::thread::Builder::new()
-                .name("shell".into())
-                .spawn(move || {
-                    let running = |change: &mut dyn FnMut(&mut Side)| {
-                        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
-                        if let Some(side) =
-                            queue.shells.iter_mut().find(|side| side.ended.is_none())
-                        {
-                            change(side);
-                        }
-                        drop(queue);
-                        let _ = (&wake).write(&[0]);
-                    };
-                    let shell = Shell::run(&root, &command, include, &cancel, &mut |output| {
-                        running(&mut |side| side.output = output.to_owned())
-                    });
-                    let mut shell = Some(shell);
-                    running(&mut |side| side.ended = shell.take());
-                })
+            let running = Arc::new(move |change: &mut dyn FnMut(&mut Side)| {
+                let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(side) = queue.shells.iter_mut().find(|side| side.ended.is_none()) {
+                    change(side);
+                }
+                drop(queue);
+                let _ = (&wake).write(&[0]);
+            });
+            let shown = running.clone();
+            let output = move |output: &str| shown(&mut |side| side.output = output.to_owned());
+            let ended = move |shell| {
+                let mut shell = Some(shell);
+                running(&mut |side| side.ended = shell.take());
+            };
+            super::drive::run_bang(root, (command.to_owned(), include), cancel, output, ended)
         });
         match started {
             Ok(thread) => {

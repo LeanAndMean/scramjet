@@ -207,13 +207,7 @@ pub fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), String> 
     settings.in_project(&root);
     settings.retries_given = options.retries;
     settings.set_run_mcp(run_mcp(&options)?);
-    scramjet::agent::set_shell(
-        settings.shell_path.clone(),
-        settings.shell_command_prefix.clone(),
-    );
-    scramjet::agent::set_user_shell(settings.default_shell);
-    scramjet::agent::set_launcher(settings.sandbox_launcher.clone());
-    scramjet::agent::set_images(settings.resize_images, settings.block_images);
+    settings.apply_to_process();
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let session_dir = (options.session_dir.as_deref())
         .or(settings.session_dir.as_deref())

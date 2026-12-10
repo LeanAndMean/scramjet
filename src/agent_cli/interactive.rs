@@ -488,14 +488,19 @@ impl Interactive {
         drive::remember_model(self);
     }
 
-    /// What is wrong in the settings, then in what the session `found` (`Agent::installed`).
+    /// What is wrong in the settings, the themes, the keybindings, then in what the session
+    /// `found` (`drive::Session::problems`).
     pub(super) fn problems(&self, found: &Installed) -> Vec<Problem> {
-        (self.session.settings.warnings.iter())
-            .map(|warning| Problem::in_settings(format!("settings: {warning}")))
-            .chain(self.themes.problems(self.session.settings.theme_name()))
-            .chain(self.keybindings.iter().cloned())
-            .chain(found.problems.iter().cloned())
-            .collect()
+        self.session.problems(found, self.own_problems())
+    }
+
+    /// What is wrong in the files only the full screen and line mode read.
+    fn own_problems(&self) -> impl Iterator<Item = Problem> {
+        (self
+            .themes
+            .problems(self.session.settings.theme_name())
+            .into_iter())
+        .chain(self.keybindings.iter().cloned())
     }
 
     /// After `/resume` moved the agent to another project: that project's themes, the screen's
@@ -513,12 +518,9 @@ impl Interactive {
     }
 
     /// What to say about the problems at start and after `/reload`: on the full screen one line
-    /// at most (`installed::attention`), else each problem; neither says a Claude Code plugin's
-    /// (`installed::in_plugin`).
+    /// at most (`installed::attention`), else each problem (`drive::Session::problems_told`).
     pub(super) fn problem_notices(&self) -> Vec<String> {
-        let found = self.session.agent.installed();
-        let mut problems = self.problems(&found);
-        problems.retain(|problem| !installed::in_plugin(problem, &found.sets));
+        let problems = self.session.problems_told(self.own_problems());
         match self.screen {
             Some(_) => installed::attention(&problems).into_iter().collect(),
             None => problems.into_iter().map(|problem| problem.text).collect(),

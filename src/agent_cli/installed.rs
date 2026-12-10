@@ -429,8 +429,6 @@ pub(super) fn summary(loaded: &Loaded) -> String {
     }
 }
 
-/// What the full screen says about `problems` at start and after `/reload`: the problem when
-/// there is one, else how many there are and where they are listed.
 /// Whether `problem` is in a file of one of Claude Code's plugins among `sets`: the user cannot
 /// fix its cache, and Claude Code skips such a file with a line in its debug log only, so start
 /// does not say it; `/settings`' Installed does.
@@ -441,6 +439,8 @@ pub(super) fn in_plugin(problem: &Problem, sets: &[Set]) -> bool {
     (sets.iter()).any(|set| set.origin == Origin::ClaudeCode && file.starts_with(&set.directory))
 }
 
+/// What the full screen says about `problems` at start and after `/reload`: the problem when
+/// there is one, else how many there are and where they are listed.
 pub(super) fn attention(problems: &[Problem]) -> Option<String> {
     match problems {
         [] => None,

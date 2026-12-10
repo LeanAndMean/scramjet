@@ -585,7 +585,7 @@ tools into its page",
     /// start.
     pub(super) fn reload(&mut self) {
         self.save_hide_thinking();
-        let unwritable = self.session.reload(&[]);
+        let told = self.session.reload(&[]);
         self.discover_themes();
         self.use_theme();
         self.keybindings = keymap::load(self.session.settings.path());
@@ -597,14 +597,8 @@ tools into its page",
             (screen.link).reloaded(completions(&self.session.agent), &self.session.settings);
             (screen.link).models(self.session.agent.models().unwrap_or_default());
         }
-        for notice in self.problem_notices() {
+        for notice in self.problem_notices().into_iter().chain(told) {
             self.ui().notice(&notice);
-        }
-        for problem in self.session.agent.providers().problems().to_vec() {
-            self.ui().notice(&problem);
-        }
-        for warning in unwritable {
-            self.ui().notice(&warning);
         }
         let done = "Reloaded settings, keybindings, themes, providers, command sets, agents, skills and context files";
         self.say_styled(style::MUTED, done);
@@ -692,14 +686,9 @@ tools into its page",
     /// `!command` runs a command without a model turn; `!!command` keeps it out of the context.
     /// Returns whether there was a command to run.
     fn bang(&mut self, command: &str) -> bool {
-        let (include, command) = match command.strip_prefix('!') {
-            Some(command) => (false, command),
-            None => (true, command),
-        };
-        let command = command.trim();
-        if command.is_empty() {
+        let Some((include, command)) = super::drive::bang(command) else {
             return false;
-        }
+        };
         let result =
             self.during_turn(|agent, ui, cancel| agent.shell(command, include, ui, cancel));
         match result {

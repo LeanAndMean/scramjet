@@ -120,13 +120,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), String> {
     refuse_unfit(&options)?;
     options.isolate()?;
     let settings = Settings::load_cloning();
-    scramjet::agent::set_shell(
-        settings.shell_path.clone(),
-        settings.shell_command_prefix.clone(),
-    );
-    scramjet::agent::set_user_shell(settings.default_shell);
-    scramjet::agent::set_launcher(settings.sandbox_launcher.clone());
-    scramjet::agent::set_images(settings.resize_images, settings.block_images);
+    settings.apply_to_process();
     for warning in &settings.warnings {
         eprintln!("scramjet: settings: {warning}");
     }
@@ -1083,15 +1077,15 @@ impl Connection {
         let (out, turn, jobs) = (self.out.clone(), handle.turn.clone(), handle.jobs.clone());
         let (root, scramjet, session) = (handle.root.clone(), self.scramjet, &params["sessionId"]);
         let log = handle.log.clone();
-        let mut said = json!({"sessionId": session, "command": command, "include": include});
-        std::thread::spawn(move || {
-            let tell = |params: &Value| {
-                if scramjet {
-                    lock(&log).notify(&out, USER_COMMAND, params.clone());
-                }
-            };
-            tell(&said);
-            let shell = Shell::run(&root, &command, include, &cancel, &mut |_| {});
+        let said = json!({"sessionId": session, "command": command, "include": include});
+        let tell = move |params: &Value| {
+            if scramjet {
+                lock(&log).notify(&out, USER_COMMAND, params.clone());
+            }
+        };
+        tell(&said);
+        let (out, answered) = (self.out.clone(), id.clone());
+        let ended = move |shell: Shell| {
             let result = ran(&shell.shown());
             let mut held = lock(&turn);
             held.bash = None;
@@ -1102,10 +1096,17 @@ impl Connection {
                 }
             }
             drop(held);
+            let mut said = said;
             said["result"] = result.clone();
             tell(&said);
-            out.respond(&id, result);
-        });
+            out.respond(&answered, result);
+        };
+        let started = drive::run_bang(root, (command, include), cancel, |_| {}, ended);
+        if let Err(error) = started {
+            lock(&handle.turn).bash = None;
+            let error = format!("cannot run the command: {error}");
+            self.out.error(&id, INTERNAL_ERROR, &error);
+        }
     }
 
     /// Stops the `bash` command running in the session `params` names, if one runs; whether

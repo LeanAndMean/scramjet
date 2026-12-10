@@ -791,6 +791,15 @@ impl Settings {
         self.mcp_servers.extend(servers.iter().cloned());
     }
 
+    /// Sets what the settings decide for the whole process: the agent's shell and its prefix,
+    /// the shell of `!` commands, the sandbox's launcher and how images are read.
+    pub(super) fn apply_to_process(&self) {
+        scramjet::agent::set_shell(self.shell_path.clone(), self.shell_command_prefix.clone());
+        scramjet::agent::set_user_shell(self.default_shell);
+        scramjet::agent::set_launcher(self.sandbox_launcher.clone());
+        scramjet::agent::set_images(self.resize_images, self.block_images);
+    }
+
     /// `/reload`: the file read again; one that cannot be read leaves the settings as they were,
     /// as Scramjet's reload does.
     pub(super) fn reload(&mut self) {

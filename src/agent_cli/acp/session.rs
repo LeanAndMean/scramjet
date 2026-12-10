@@ -131,7 +131,7 @@ impl Acp {
     /// `reload` in this session: the settings and what they name read again, what is wrong in
     /// them said, and the commands, options and context files listed again.
     pub(super) fn reload(&mut self) {
-        let unwritable = self.session.reload(&self.servers);
+        let told = self.session.reload(&self.servers);
         if let Some(profile) = &self.profile
             && let Err(error) = profile.confine(&mut self.session.agent, &self.session.settings)
         {
@@ -150,16 +150,9 @@ impl Acp {
         drop(log);
         let settings = &self.session.settings;
         (self.ui.steering, self.ui.follow_up) = (settings.steering_mode, settings.follow_up_mode);
-        let installed = self.session.agent.installed();
-        let problems = (settings.warnings.iter())
-            .map(|warning| format!("settings: {warning}"))
-            .chain(
-                (installed.problems.iter())
-                    .filter(|problem| !super::super::installed::in_plugin(problem, &installed.sets))
-                    .map(|problem| problem.text.clone()),
-            )
-            .chain(self.session.agent.providers().problems().iter().cloned())
-            .chain(unwritable);
+        let problems = (self.session.problems_told([]).into_iter())
+            .map(|problem| problem.text)
+            .chain(told);
         for problem in problems.collect::<Vec<_>>() {
             self.ui.say("warning", &problem);
         }

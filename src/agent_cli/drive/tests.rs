@@ -19,3 +19,11 @@ fn queued_messages_are_delivered_as_the_modes_say() {
     assert_eq!(messages.take(), ["steer", "later"]);
     assert!(messages.is_empty());
 }
+
+#[test]
+fn bang_commands_say_whether_the_model_sees_them() {
+    assert_eq!(bang(" ls -la "), Some((true, "ls -la")));
+    assert_eq!(bang("! git status"), Some((false, "git status")));
+    assert_eq!(bang("  "), None);
+    assert_eq!(bang("! "), None);
+}
