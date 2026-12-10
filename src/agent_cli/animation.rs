@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Animation {
-    /// Scramjet's braille spinner.
-    Braille,
-    /// A highlight sweeping across what the agent does, after Codex's.
-    Shimmer,
     /// A dot lapping a racetrack: up through the space before what the agent does, along it,
     /// down the space after it and back.
     #[default]
     Orbit,
+    /// Scramjet's braille spinner.
+    Braille,
+    /// A highlight sweeping across what the agent does, after Codex's.
+    Shimmer,
     /// A dot falling down the mark, splashing, and a ripple spreading through the text.
     Drop,
     /// A faint tint filling the background behind what the agent does, then draining.
@@ -35,9 +35,9 @@ impl Animation {
     pub(super) const RECOMMENDED: Self = Self::Orbit;
 
     pub(super) const ALL: [Self; 8] = [
+        Self::Orbit,
         Self::Braille,
         Self::Shimmer,
-        Self::Orbit,
         Self::Drop,
         Self::Tide,
         Self::Trace,
@@ -666,6 +666,15 @@ mod tests {
         }
         for unknown in ["spinner", "contrail", "pulse", "scan", "still"] {
             assert_eq!(Animation::named(unknown), None);
+        }
+    }
+
+    #[test]
+    fn the_default_is_listed_first_and_each_is_kept_as_its_place_in_the_list() {
+        assert_eq!(Animation::ALL[0], Animation::RECOMMENDED);
+        assert_eq!(Animation::default(), Animation::RECOMMENDED);
+        for (place, animation) in Animation::ALL.into_iter().enumerate() {
+            assert_eq!(animation as usize, place, "{animation:?}");
         }
     }
 }

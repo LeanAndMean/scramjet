@@ -4912,7 +4912,7 @@ or false; ignored"
         );
         assert_eq!(
             seen(Row::Animation, &mut settings),
-            ["orbit (recommended)", "drop", "tide", "trace"]
+            ["orbit (recommended)", "braille", "shimmer", "drop"]
         );
         let (default, other) = match cfg!(target_os = "macos") {
             true => ("on", "off"),
@@ -5050,7 +5050,7 @@ or false; ignored"
                 "look": "ribbons",
                 "banner": "card",
                 "bottom": "composer",
-                "animation": "trace",
+                "animation": "drop",
             })
         );
         let reread = Settings::read(Some(path.clone()));

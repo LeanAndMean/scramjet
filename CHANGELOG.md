@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.489.0 — Orbit listed first
+
+### Changed
+
+- `/settings` lists the working animations with the default, `orbit`, first, and its cycle starts there, as the looks, bottoms and banners do; the guides list them so too. A setting that names an animation keeps it.
+
 ## 2.488.0 — Copilot's, Gemini CLI's and Cursor's sessions
 
 ### Added
