@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.489.1 — Subagents run their calls together and compact
+
+### Fixed
+
+- A subagent runs the calls of one reply at the same time, as the main agent does (commands and edits of one file still wait for the calls before them), where it ran them one after another; each shows its own time and outcome as it runs.
+- A subagent whose conversation fills its model's window compacts it, as the main agent compacts its own (automatic compaction on), and goes on, where it failed; a request refused as too long is compacted and sent again once. A notice says when it compacted.
+
 ## 2.489.0 — Orbit listed first
 
 ### Changed

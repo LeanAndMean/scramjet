@@ -83,6 +83,190 @@ for=\"rs:top\">";
 
 #[test]
 #[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn a_subagents_calls_of_one_reply_run_together_as_the_agents_do() {
+    let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
+    // The first command waits for the file the second makes in the child's own `/tmp`: one
+    // after another, it would give up first.
+    let waits = "for i in $(seq 100); do [ -e /tmp/flag ] && break; sleep 0.05; done; \
+                 [ -e /tmp/flag ] && echo seen";
+    let (endpoint, server) = serve(vec![
+        tool_call(
+            "call_1",
+            subagent::NAME,
+            json!({"agent":"looker","task":"Look"}),
+        ),
+        tool_calls(&[
+            ("bash", json!({ "command": waits })),
+            ("bash", json!({"command":"touch /tmp/flag"})),
+        ]),
+        reply("looked"),
+        reply("done"),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "subagent-together");
+    let agents = agent.root().join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = "---\nname: looker\ndescription: Looks\ntools: bash\n---\n";
+    std::fs::write(agents.join("looker.md"), file).unwrap();
+    agent.agents_directories = vec![agents];
+    let mut ui = Recorder::default();
+    let started = std::time::Instant::now();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let bodies = server.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4));
+    let results = outputs(&bodies[2]);
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(results[0].0, "call_0");
+    assert_eq!(results[0].1.trim(), "seen", "{results:?}");
+    assert_eq!(results[1].0, "call_1");
+    let ToolDetail::Subagents(ended) = ui.details.last().unwrap() else {
+        panic!("{:?}", ui.details);
+    };
+    // Each call is shown in the reply's order, with its own outcome.
+    let items: Vec<_> = (ended.runs[0].items.iter())
+        .map(|item| match item {
+            ChildItem::Call {
+                summary,
+                failed,
+                since,
+                ..
+            } => (summary.clone(), *failed, since.is_some()),
+            ChildItem::Text(text) => (text.clone(), None, false),
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (waits.to_owned(), Some(false), false),
+            ("touch /tmp/flag".to_owned(), Some(false), false),
+            ("looked".to_owned(), None, false),
+        ]
+    );
+}
+
+/// A child that compacts: its agent's file and the requests the scripted server answers, a
+/// summary for a summary request, else a `seq` call to the child, then `child` once its
+/// conversation starts with a summary, and the parent's `subagent` call and final reply.
+fn compacting_child(
+    name: &str,
+    child: Vec<u8>,
+    count: usize,
+) -> (
+    Agent,
+    ScratchDir,
+    std::thread::JoinHandle<Vec<(String, Value)>>,
+) {
+    use crate::agent::compaction::{SUMMARY_PREFIX, SYSTEM_PROMPT};
+    let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
+    let mut parents = 0;
+    let (endpoint, server) = serve_answering(count, move |body| {
+        let instructions = body["instructions"].as_str().unwrap_or_default();
+        let input = body["input"].as_array().unwrap();
+        if instructions == SYSTEM_PROMPT {
+            return reply("summary");
+        }
+        if !instructions.starts_with("You are a subagent") {
+            parents += 1;
+            return match parents {
+                1 => tool_call(
+                    "call_1",
+                    subagent::NAME,
+                    json!({"agent":"looker","task":"Look"}),
+                ),
+                _ => reply("done"),
+            };
+        }
+        let summarized = input[0]["content"]
+            .as_str()
+            .is_some_and(|text| text.starts_with(SUMMARY_PREFIX));
+        match (summarized, input.len()) {
+            (true, _) => child.clone(),
+            (false, 1) => tool_call("call_2", "bash", json!({"command":"seq 1 3000"})),
+            (false, _) => stream(&overflow_events()),
+        }
+    });
+    let (mut agent, scratch) = agent(endpoint, name);
+    let agents = agent.root().join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = "---\nname: looker\ndescription: Looks\ntools: bash\n---\n";
+    std::fs::write(agents.join("looker.md"), file).unwrap();
+    agent.agents_directories = vec![agents];
+    agent.set_compacting(crate::agent::Compacting {
+        automatic: true,
+        reserve: 200,
+        keep_recent: 50,
+        branch_reserve: 200,
+    });
+    (agent, scratch, server)
+}
+
+fn overflow_events() -> Vec<Value> {
+    let mut events = fixture::text_events("partial", fixture::known_usage());
+    events.truncate(4);
+    events.push(json!({"type":"error","code":"context_length_exceeded",
+        "message":"Your input exceeds the context window of this model."}));
+    events
+}
+
+/// The requests of a child that compacted, after the parent's first: the child's call, then
+/// the summary request, then the child's request that starts from the summary.
+fn assert_compacted(requests: &[(String, Value)], ui: &Recorder, agent: &Agent) {
+    let count = requests.len() as u64;
+    use crate::agent::compaction::{SUMMARY_PREFIX, SYSTEM_PROMPT};
+    let summaries: Vec<_> = (requests.iter())
+        .filter(|(_, body)| body["instructions"] == SYSTEM_PROMPT)
+        .collect();
+    assert_eq!(summaries.len(), 1, "{requests:?}");
+    let last_child = (requests.iter())
+        .rfind(|(_, body)| {
+            (body["instructions"].as_str()).is_some_and(|i| i.starts_with("You are a subagent"))
+        })
+        .unwrap();
+    let input = last_child.1["input"].as_array().unwrap();
+    let summary = input[0]["content"].as_str().unwrap();
+    assert!(summary.starts_with(SUMMARY_PREFIX), "{summary}");
+    assert!(summary.contains("summary"), "{summary}");
+    assert!(
+        ui.shown
+            .contains(&"notice looker compacted its context".to_owned()),
+        "{:?}",
+        ui.shown
+    );
+    assert_eq!(last_output(&requests.last().unwrap().1), "looked");
+    // The summary's request counts with the child's.
+    assert_eq!(agent.usage.requests, count);
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn a_subagent_that_fills_its_window_compacts_and_goes_on() {
+    let looked = stream(&fixture::text_events("looked", fixture::known_usage()));
+    let (mut agent, _scratch, server) = compacting_child("subagent-threshold", looked, 5);
+    agent.set_context_window(Some(2_000));
+    let mut ui = Recorder::default();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert_compacted(&requests, &ui, &agent);
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn a_subagent_whose_request_is_too_long_compacts_and_sends_it_again() {
+    let looked = stream(&fixture::text_events("looked", fixture::known_usage()));
+    let (mut agent, _scratch, server) = compacting_child("subagent-overflow", looked, 6);
+    let mut ui = Recorder::default();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert_compacted(&requests, &ui, &agent);
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
 fn a_subagent_runs_its_task_read_only_and_returns_its_last_reply() {
     let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
     let (endpoint, server) = serve(vec![
@@ -230,9 +414,9 @@ here (sandbox.subagents.mode)\n\nkept.txt says original";
         ["write: left out, as subagents run read-only here (sandbox.subagents.mode)"]
     );
     assert_eq!(ui.children.last(), Some(ended));
-    // Before and as it started, after each response, call, call's outcome and text, and as
-    // it ended.
-    assert_eq!(ui.children.len(), 1 + 1 + 3 + 2 + 2 + 1 + 1);
+    // Before and as it started, after each response, call, call's start and outcome and text,
+    // and as it ended.
+    assert_eq!(ui.children.len(), 1 + 1 + 3 + 2 + 2 + 2 + 1 + 1);
     // Stored with the result, so that a resumed conversation shows them.
     let mut resumed = Recorder::default();
     show_items(agent.conversation(), None, &mut resumed);

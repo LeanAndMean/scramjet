@@ -10,7 +10,9 @@ use super::{
     AgentError, AgentUi, ChildItem, ChildRun, ChildState, ChildUsage, Children, Delegation,
     MAX_STEPS, Problem, Skills, ToolDetail, Usage,
     approvals::{self, Approvals},
+    batch::{self, Batch, Waited},
     commands::{self, Sets},
+    compaction::{self, AutoCompaction},
     guidance, instructions,
     providers::{Model, ModelInfo, Providers},
     rates,
@@ -863,6 +865,8 @@ pub(super) struct Parent<'a> {
     /// The level the agent's own requests ask for.
     pub effort: Option<&'a str>,
     pub max_output_tokens: Option<u64>,
+    /// When and how far children compact their conversations, as the agent does its own.
+    pub compacting: super::Compacting,
     pub root: &'a Path,
     /// Shared by children of an agent, so that their requests can reuse cached prefixes.
     pub cache_key: String,
@@ -1461,8 +1465,10 @@ is added or changed.",
 enum Event {
     Started,
     Item(ChildItem),
-    /// Whether its latest call failed.
-    Ran(bool),
+    /// The child's call of that number, counted from its first, started running.
+    Running(usize),
+    /// The child's call of that number ended; whether it failed.
+    Ran(usize, bool),
     /// Its usage so far, after each response.
     Usage(ChildUsage),
     /// For the user: what its instructions loaded, or a problem with them.
@@ -1530,19 +1536,19 @@ fn run_jobs(
                     child.started = Some(std::time::Instant::now());
                     child.state = ChildState::Running;
                 }
-                Event::Item(mut item) => {
-                    if let ChildItem::Call { since, .. } = &mut item {
-                        *since = Some(std::time::Instant::now());
-                    }
-                    child.items.push(item)
-                }
-                Event::Ran(failed) => {
-                    let last = child.items.iter_mut().rev().find_map(|item| match item {
-                        ChildItem::Call { failed, since, .. } => Some((failed, since)),
-                        ChildItem::Text(_) => None,
-                    });
-                    if let Some((last, since)) = last {
-                        (*last, *since) = (Some(failed), None);
+                Event::Item(item) => child.items.push(item),
+                Event::Running(nth) | Event::Ran(nth, _) => {
+                    let call = (child.items.iter_mut())
+                        .filter_map(|item| match item {
+                            ChildItem::Call { failed, since, .. } => Some((failed, since)),
+                            ChildItem::Text(_) => None,
+                        })
+                        .nth(nth);
+                    if let Some((failed, since)) = call {
+                        match event {
+                            Event::Ran(_, ended) => (*failed, *since) = (Some(ended), None),
+                            _ => *since = Some(std::time::Instant::now()),
+                        }
                     }
                 }
                 Event::Usage(usage) => child.usage = usage,
@@ -1754,30 +1760,60 @@ uncommitted.",
         );
     }
     let mut input = vec![json!({"role":"user","content":task})];
+    // The calls announced so far, by which `Event::Ran` names each.
+    let mut announced = 0;
+    let cache_key = format!("{}:{}", parent.cache_key, agent.name);
+    let effort = effort.as_deref().and_then(|effort| info.fit(effort));
+    let ask = |input: &[Value]| {
+        request::step_request(request::Asking {
+            info,
+            instructions: instructions.clone(),
+            input: input.to_vec(),
+            tools: tools::child_definitions(tools, network, &writable),
+            cache_key: cache_key.clone(),
+            effort,
+            max_output_tokens: parent.max_output_tokens,
+        })
+    };
+    let mut compacting = ChildCompaction {
+        files: compaction::FileLists::default(),
+        summarizing: compaction::Summarizing {
+            info,
+            max_output_tokens: parent.max_output_tokens,
+            cache_key: cache_key.clone(),
+            effort,
+        },
+        context: None,
+        failed: false,
+    };
+    let mut overflow_recovered = false;
     for _ in 0..MAX_STEPS {
         if cancel.load(Ordering::Relaxed) {
             run.error = Some((Some("aborted"), "Subagent was aborted".into()));
             return run;
         }
-        let mut request = json!({
-            "model": info.id,
-            "instructions": instructions,
-            "input": input,
-            "tools": tools::child_definitions(tools, network, &writable),
-            "tool_choice": "auto",
-            "parallel_tool_calls": true,
-            "stream": true,
-            "store": false,
-            "include": ["reasoning.encrypted_content"],
-            "prompt_cache_key": format!("{}:{}", parent.cache_key, agent.name),
-            "reasoning": {"summary": "auto"},
-        });
-        if let Some(effort) = &effort {
-            request["reasoning"]["effort"] = json!(info.fit(effort));
-        }
-        if let Some(tokens) = parent.max_output_tokens {
-            let tokens = info.output.map_or(tokens, |own| tokens.min(own));
-            request["max_output_tokens"] = json!(tokens);
+        let mut request = ask(&input);
+        if compacting.full(&request, &input, parent.compacting) {
+            let reason = AutoCompaction::Threshold;
+            match compacting.compact(&mut input, reason, &executor, parent, &mut run, cancel) {
+                Ok(true) => {
+                    report(Event::Notice(format!(
+                        "{} compacted its context",
+                        agent.name
+                    )));
+                    request = ask(&input);
+                }
+                Ok(false) => {}
+                Err(AgentError::Cancelled) => {
+                    run.error = Some((Some("aborted"), "Subagent was aborted".into()));
+                    return run;
+                }
+                Err(error) => {
+                    compacting.failed = true;
+                    let text = format!("{}'s compaction failed: {error}", agent.name);
+                    report(Event::Notice(text));
+                }
+            }
         }
         let requests = &mut run.usage.requests;
         let sent = request::send(
@@ -1799,6 +1835,33 @@ uncommitted.",
                 run.error = Some((Some("aborted"), "Subagent was aborted".into()));
                 return run;
             }
+            Err(AgentError::ContextOverflow(message))
+                if parent.compacting.automatic && !overflow_recovered =>
+            {
+                overflow_recovered = true;
+                let reason = AutoCompaction::Overflow;
+                match compacting.compact(&mut input, reason, &executor, parent, &mut run, cancel) {
+                    Ok(true) => {
+                        report(Event::Notice(format!(
+                            "{} compacted its context",
+                            agent.name
+                        )));
+                        continue;
+                    }
+                    Ok(false) => {
+                        let text = format!("{message} (nothing is old enough to compact)");
+                        run.error = Some((Some("error"), text));
+                    }
+                    Err(AgentError::Cancelled) => {
+                        run.error = Some((Some("aborted"), "Subagent was aborted".into()));
+                    }
+                    Err(error) => {
+                        let text = format!("{message} (compacting failed: {error})");
+                        run.error = Some((Some("error"), text));
+                    }
+                }
+                return run;
+            }
             Err(error) => {
                 run.error = Some((Some("error"), error.to_string()));
                 return run;
@@ -1806,6 +1869,8 @@ uncommitted.",
         };
         run.turns += 1;
         run.usage.count(&reply);
+        let tokens = reply.usage.as_ref().and_then(|usage| usage.total_tokens);
+        compacting.context = tokens.map(|tokens| (tokens, input.len() + reply.items.len()));
         run.responses.push(json!({
             "usage": super::turn::saved_usage(&reply),
             "timing": reply.timing.as_ref().map(super::turn::saved_timing),
@@ -1839,53 +1904,34 @@ uncommitted.",
         }
         let hidden =
             sandbox::Hidden::current(parent.providers.credential_files(), &reads).scratch(&scratch);
-        let mut touched = Vec::new();
-        for item in calls {
-            let output = match Call::parse(&item) {
-                Ok(call) => {
-                    report(Event::Item(ChildItem::Call {
-                        name: call.name.to_owned(),
-                        summary: call.summary(),
-                        failed: None,
-                        since: None,
-                    }));
-                    let ran = match (tools.contains(&call.name), writer) {
-                        (false, _) => Ok(Output::failure(tools::not_found(call.name, tools))),
-                        (true, Some(writer)) => {
-                            call.run_in_sandbox(&job.cwd, writer, &hidden, cancel, &mut |_| {})
-                        }
-                        (true, None) => call.run_read_only(&job.cwd, &hidden, network, cancel),
-                    };
-                    if let Ok(output) = &ran
-                        && !output.failed
-                        && claude
-                    {
-                        touched.extend(guidance::touched(&call, &job.cwd));
-                    }
-                    let ran = ran.map(|mut output| {
-                        if call.name == "bash" && output.failed {
-                            let mut bound = writer
-                                .map(|writer| writer.writable_roots(&job.cwd))
-                                .unwrap_or_default();
-                            bound.push(job.cwd.clone());
-                            let command = call.arguments["command"].as_str().unwrap_or_default();
-                            let unseen = hidden.unseen_in_tmp(command, &bound);
-                            if !unseen.is_empty() {
-                                output.text += &sandbox::unseen_in_tmp(&unseen, unseen_way_out);
-                            }
-                        }
-                        output
-                    });
-                    report(Event::Ran(!matches!(&ran, Ok(output) if !output.failed)));
-                    ran.map(|output| output.sent())
-                        .unwrap_or_else(|error| json!(format!("Error: {error}")))
-                }
-                Err(error) => json!(format!("Error: {error}")),
-            };
+        let touched = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let runner = child_runner(ChildTools {
+            tools: tools.clone(),
+            cwd: job.cwd.clone(),
+            writer: writer.cloned(),
+            hidden,
+            network,
+            claude,
+            touched: touched.clone(),
+        });
+        let mut shown = ChildUi {
+            report: &mut *report,
+            first: announced,
+            of: None,
+        };
+        announced += calls.len();
+        let items = calls.clone();
+        let mut batch = Batch::start(calls, &job.cwd, runner, true, true);
+        let Waited::Ended(ran) = batch.wait(&mut shown, cancel) else {
+            unreachable!("a child's calls do not pause");
+        };
+        for (item, (output, _, _)) in items.iter().zip(ran) {
             input.push(
-                json!({"type":"function_call_output","call_id":item["call_id"],"output":output}),
+                json!({"type":"function_call_output","call_id":item["call_id"],
+                "output":output.sent()}),
             );
         }
+        let touched = std::mem::take(&mut *touched.lock().unwrap_or_else(|e| e.into_inner()));
         let mut problems = Vec::new();
         let brought = guidance::bring_in(
             &job.cwd,
@@ -1905,6 +1951,202 @@ uncommitted.",
     }
     run.error = Some((Some("error"), AgentError::TooManySteps.to_string()));
     run
+}
+
+/// What a child's compactions keep between them.
+struct ChildCompaction<'a> {
+    /// The paths given to file tools in all history compacted so far.
+    files: compaction::FileLists,
+    summarizing: compaction::Summarizing<'a>,
+    /// The last response's context, and the items of `input` up to the end of its reply.
+    context: Option<(u64, usize)>,
+    /// Whether a compaction before a request failed, so none is tried again: each costs one.
+    failed: bool,
+}
+
+impl ChildCompaction<'_> {
+    /// Whether `request`, of the conversation `input`, fills the child's window, as the agent's
+    /// threshold check measures its own: the last response's context and an estimate of what
+    /// came after it, else the whole request's.
+    fn full(&self, request: &Value, input: &[Value], settings: super::Compacting) -> bool {
+        let info = self.summarizing.info;
+        let Some(window) = info.window.filter(|_| settings.automatic && !self.failed) else {
+            return false;
+        };
+        let tokens = match self.context {
+            Some((tokens, at)) => {
+                tokens + compaction::estimate(input.get(at..).unwrap_or_default())
+            }
+            None => compaction::request_estimate(request),
+        };
+        let (reserve, _) = settings.within(Some(window));
+        compaction::should_compact(tokens, window, info.input, reserve)
+    }
+
+    /// Replaces `input`'s older items with a summary, as the agent compacts its conversation;
+    /// whether there was anything old enough to compact.
+    fn compact(
+        &mut self,
+        input: &mut Vec<Value>,
+        reason: AutoCompaction,
+        executor: &tokio::runtime::Runtime,
+        parent: &Parent,
+        run: &mut Run,
+        cancel: &AtomicBool,
+    ) -> Result<bool, AgentError> {
+        let info = self.summarizing.info;
+        let (reserve, keep_recent) = parent.compacting.within(info.window);
+        let Some(cut) = compaction::Cut::of(input, &self.files, keep_recent, "") else {
+            return Ok(false);
+        };
+        let (at, files) = (cut.at, cut.files.clone());
+        let purpose = super::Purpose::Compaction(Some(reason));
+        let summary = cut.summary(reserve, &mut |prompt, tokens| {
+            self.summarizing
+                .summarize(prompt, purpose, tokens, &mut |request| {
+                    let requests = &mut run.usage.requests;
+                    let reply = request::send(
+                        executor,
+                        info,
+                        parent.retries,
+                        request,
+                        false,
+                        cancel,
+                        &mut |event| {
+                            if let Sending::Sent = event {
+                                *requests += 1;
+                            }
+                        },
+                    )?;
+                    run.usage.count(&reply);
+                    Ok(reply)
+                })
+        })?;
+        let kept = input.split_off(at);
+        *input = std::iter::once(compaction::summary_message(&summary))
+            .chain(kept)
+            .collect();
+        self.files = files;
+        self.context = None;
+        Ok(true)
+    }
+}
+
+/// What a child's calls run with, theirs while they run.
+struct ChildTools {
+    tools: Vec<&'static str>,
+    cwd: PathBuf,
+    /// Where its `write`, `edit` and commands may change files, when it has `write` or `edit`.
+    writer: Option<sandbox::Sandbox>,
+    hidden: sandbox::Hidden,
+    network: bool,
+    /// Whether the files its calls touched are collected, for the instructions they bring in.
+    claude: bool,
+    touched: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+}
+
+/// Runs a child's call as `Batch` runs the agent's: read-only, or in the child's sandbox when
+/// it writes, with no question to the user.
+fn child_runner(kit: ChildTools) -> batch::Run {
+    std::sync::Arc::new(
+        move |call: &Call, ui: &mut dyn AgentUi, cancel: &AtomicBool| {
+            ui.tool_running(std::time::Instant::now());
+            let ChildTools {
+                tools,
+                cwd,
+                writer,
+                hidden,
+                ..
+            } = &kit;
+            let ran = match (tools.contains(&call.name), writer) {
+                (false, _) => Ok(Output::failure(tools::not_found(call.name, tools))),
+                (true, Some(writer)) => {
+                    call.run_in_sandbox(cwd, writer, hidden, cancel, &mut |_| {})
+                }
+                (true, None) => call.run_read_only(cwd, hidden, kit.network, cancel),
+            };
+            let mut output = ran.unwrap_or_else(|error| Output::failure(format!("Error: {error}")));
+            if !output.failed
+                && kit.claude
+                && let Some(path) = guidance::touched(call, cwd)
+            {
+                (kit.touched.lock().unwrap_or_else(|e| e.into_inner())).push(path);
+            }
+            if call.name == "bash" && output.failed {
+                let mut bound = (writer.iter())
+                    .flat_map(|writer| writer.writable_roots(cwd))
+                    .collect::<Vec<_>>();
+                bound.push(cwd.clone());
+                let command = call.arguments["command"].as_str().unwrap_or_default();
+                let unseen = hidden.unseen_in_tmp(command, &bound);
+                if !unseen.is_empty() {
+                    output.text += &sandbox::unseen_in_tmp(&unseen, unseen_way_out);
+                }
+            }
+            ui.tool_result(call.name, &output.text, None, output.failed);
+            (output, Usage::default())
+        },
+    )
+}
+
+/// What a child's calls show, as `Batch` shows each in its place, told to the agent that
+/// started it as the child's events.
+struct ChildUi<'a> {
+    report: &'a mut dyn FnMut(Event),
+    /// The child's calls announced before this reply's.
+    first: usize,
+    /// Whose display shows now, of this reply's calls.
+    of: Option<usize>,
+}
+
+impl AgentUi for ChildUi<'_> {
+    fn running_calls(&mut self, _: usize) -> bool {
+        true
+    }
+    fn of_call(&mut self, index: Option<usize>) {
+        self.of = index;
+    }
+    fn tool_call(&mut self, name: &str, summary: &str, _: Option<&super::CompactRead>) {
+        (self.report)(Event::Item(ChildItem::Call {
+            name: name.to_owned(),
+            summary: summary.to_owned(),
+            failed: None,
+            since: None,
+        }));
+    }
+    fn tool_running(&mut self, _: std::time::Instant) {
+        if let Some(index) = self.of {
+            (self.report)(Event::Running(self.first + index));
+        }
+    }
+    fn tool_result(&mut self, _: &str, _: &str, _: Option<&ToolDetail>, failed: bool) {
+        if let Some(index) = self.of {
+            (self.report)(Event::Ran(self.first + index, failed));
+        }
+    }
+    fn waiting(&mut self, _: super::Purpose) {}
+    fn progress(&mut self, _: &super::StreamProgress) {}
+    fn retrying(&mut self, _: &str, _: u32, _: u32, _: std::time::Duration) {}
+    fn assistant(&mut self, _: &str) {}
+    fn command_started(&mut self, _: &str, _: bool) {}
+    fn command_result(&mut self, _: &super::UserCommand) {}
+    fn stopped(&mut self, _: Option<&str>) {}
+    fn compacted(&mut self, _: &super::Compaction, _: Option<super::AutoCompaction>) {}
+    fn compaction_failed(&mut self, _: &AgentError) {}
+    fn user_prompt(&mut self, _: &str) {}
+    fn compaction_summary(&mut self, _: &str) {}
+    fn branch_summary(&mut self, _: &str) {}
+    fn approve(&mut self, _: &str, _: &AtomicBool) -> super::Answer {
+        super::Answer::Deny
+    }
+    fn question(&mut self, _: &str) {}
+    fn notice(&mut self, text: &str) {
+        (self.report)(Event::Notice(text.to_owned()));
+    }
+    fn next_step(&mut self, _: &str) {}
+    fn choose(&mut self, _: &str, _: &[super::Choice], _: Option<usize>) -> Option<usize> {
+        None
+    }
 }
 
 #[cfg(test)]

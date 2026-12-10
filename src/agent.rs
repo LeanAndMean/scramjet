@@ -330,6 +330,21 @@ pub struct Compacting {
     pub branch_reserve: u64,
 }
 
+impl Compacting {
+    /// `reserveTokens` and `keepRecentTokens`, each at most a quarter of a known `window`: their
+    /// defaults suit Scramjet's 200k windows, and on a 16k or 40k one compaction would never
+    /// run, or keep nearly everything.
+    pub(crate) fn within(&self, window: Option<u64>) -> (u64, u64) {
+        match window {
+            Some(window) => (
+                self.reserve.min(window / 4),
+                self.keep_recent.min(window / 4),
+            ),
+            None => (self.reserve, self.keep_recent),
+        }
+    }
+}
+
 impl Default for Compacting {
     fn default() -> Self {
         Self {

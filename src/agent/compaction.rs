@@ -2,9 +2,10 @@
 //! items, and the agent replacing older history with a summary, on `/compact` or when the context
 //! fills.
 use super::client::Protocol;
+use super::providers::ModelInfo;
 use super::{
-    Agent, AgentError, AgentUi, Compacting, PRODUCER, Purpose, Saved, TIMING, USAGE, client,
-    message_text, tools,
+    Agent, AgentError, AgentUi, PRODUCER, Purpose, Saved, TIMING, USAGE, client, message_text,
+    tools,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -735,6 +736,152 @@ fn turn_prefix_tokens(reserve: u64) -> u64 {
     (reserve / 2).max(1)
 }
 
+/// Where a conversation's items are compacted, and what the summary of those before is made of.
+pub(super) struct Cut {
+    /// The first item kept.
+    pub at: usize,
+    /// The history's summary: the earlier one, or none, when nothing else is summarized;
+    /// otherwise the prompt that asks for it.
+    history: Result<String, String>,
+    /// The prompt for the summary of the turn the cut falls inside, as Scramjet summarizes a
+    /// turn cut in two apart from the history before it.
+    prefix: Option<String>,
+    /// The paths given to file tools in all compacted history.
+    pub files: FileLists,
+}
+
+impl Cut {
+    /// As Scramjet's compaction prepares, for `items` (an earlier summary first, if any) whose
+    /// earlier compactions listed `previous_files`, their last `keep_recent` tokens kept; `None`
+    /// when nothing is old enough to summarize.
+    pub(super) fn of(
+        items: &[Value],
+        previous_files: &FileLists,
+        keep_recent: u64,
+        focus: &str,
+    ) -> Option<Self> {
+        let previous = previous_summary(items);
+        let start = usize::from(previous.is_some());
+        let cut = cut_point(items, start, keep_recent);
+        if cut == start {
+            return None;
+        }
+        let turn = turn_start(items, start, cut);
+        let history = &items[start..turn.unwrap_or(cut)];
+        let history = match previous {
+            Some(previous) if history.is_empty() => Ok(previous
+                .strip_suffix(&previous_files.format())
+                .unwrap_or(previous)
+                .to_owned()),
+            _ if history.is_empty() => Ok("No prior history.".into()),
+            previous => Err(prompt(history, previous, focus)),
+        };
+        Some(Self {
+            at: cut,
+            history,
+            prefix: turn.map(|turn| turn_prefix_prompt(&items[turn..cut])),
+            files: previous_files.with_calls(&items[start..cut]),
+        })
+    }
+
+    /// The summary, followed by the files: `summarize` is given each prompt to ask the model
+    /// and the most output tokens its reply takes, by the settings' `reserve`.
+    pub(super) fn summary(
+        self,
+        reserve: u64,
+        summarize: &mut dyn FnMut(String, u64) -> Result<String, AgentError>,
+    ) -> Result<String, AgentError> {
+        let mut summary = match self.history {
+            Ok(summary) => summary,
+            Err(prompt) => summarize(prompt, summary_tokens(reserve))?,
+        };
+        if let Some(prompt) = self.prefix {
+            let prefix = summarize(prompt, turn_prefix_tokens(reserve))?;
+            summary = split_turn_summary(&summary, &prefix);
+        }
+        summary.push_str(&self.files.format());
+        Ok(summary)
+    }
+}
+
+/// The model a summary is asked of, and how.
+pub(super) struct Summarizing<'a> {
+    pub info: &'a ModelInfo,
+    pub max_output_tokens: Option<u64>,
+    pub cache_key: String,
+    /// The turn's effort, as the model names it.
+    pub effort: Option<&'a str>,
+}
+
+impl Summarizing<'_> {
+    /// The text a summarization `prompt` asks for, of at most `tokens` output tokens (fewer when
+    /// the model or `--max-output-tokens` allows fewer), each request sent with `respond`. As in
+    /// Scramjet, a branch summary is asked for without reasoning, and a summary cut off at the
+    /// output token limit is kept. A reply without text is asked for again without reasoning.
+    pub(super) fn summarize(
+        &self,
+        prompt: String,
+        purpose: Purpose,
+        tokens: u64,
+        respond: &mut dyn FnMut(&Value) -> Result<client::Reply, AgentError>,
+    ) -> Result<String, AgentError> {
+        let info = self.info;
+        let tokens = [info.output, self.max_output_tokens]
+            .into_iter()
+            .flatten()
+            .fold(tokens, u64::min);
+        let mut request = json!({
+            "model": info.id,
+            "instructions": SYSTEM_PROMPT,
+            "input": [{"role":"user", "content":prompt}],
+            "stream": true,
+            "store": false,
+            "prompt_cache_key": self.cache_key,
+            "max_output_tokens": tokens,
+        });
+        // A Messages request without effort would think; `none` sends no thinking. A model that
+        // takes no effort is asked for none.
+        let quiet = match info.protocol {
+            _ if info.levels.as_ref().is_some_and(Vec::is_empty) => None,
+            Protocol::Messages | Protocol::Completions => Some("none"),
+            Protocol::Responses | Protocol::Codex => info.fit("none"),
+        };
+        let effort = match purpose {
+            Purpose::BranchSummary => quiet,
+            _ => self.effort,
+        };
+        if info.reasoning {
+            request["reasoning"] = json!({"summary": "auto"});
+            if let Some(effort) = effort {
+                request["reasoning"]["effort"] = json!(effort);
+            }
+        }
+        let (mut summary, reasoned) = summary_text(&respond(&request)?);
+        // A model may spend the whole reply reasoning (LeanAndMean/scramjet#9): ask once more
+        // without reasoning.
+        if summary.is_none()
+            && reasoned
+            && info.reasoning
+            && let Some(quiet) = quiet.filter(|quiet| effort != Some(quiet))
+        {
+            request["reasoning"]["effort"] = json!(quiet);
+            (summary, _) = summary_text(&respond(&request)?);
+        }
+        summary.ok_or_else(|| AgentError::Provider("the model returned no summary".into()))
+    }
+}
+
+/// The text of a summary request's reply, `None` when it has none, and whether it reasoned.
+fn summary_text(reply: &client::Reply) -> (Option<String>, bool) {
+    let reasoned = reply.items.iter().any(|item| item["type"] == "reasoning");
+    let summary = (reply.items.iter())
+        .filter(|item| item["type"] == "message")
+        .map(message_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    ((!summary.trim().is_empty()).then_some(summary), reasoned)
+}
+
 #[derive(Clone)]
 pub struct Compaction {
     /// The last response's context size and an estimate of the items after it, or without a
@@ -791,42 +938,20 @@ impl Agent {
         cancel: &AtomicBool,
     ) -> Result<Option<Compaction>, AgentError> {
         let purpose = Purpose::Compaction(automatic);
-        let previous = previous_summary(&self.conversation).map(str::to_owned);
-        let start = usize::from(previous.is_some());
         let (reserve, keep_recent) = self.reserve_and_kept();
-        let cut = cut_point(&self.conversation, start, keep_recent);
-        if cut == start {
-            return Ok(None);
-        }
-        // As in Scramjet, a turn cut in two is summarized apart from the history before it.
-        let turn = turn_start(&self.conversation, start, cut);
-        let history = &self.conversation[start..turn.unwrap_or(cut)];
         let previous_files = self.session.compacted_files();
-        let files = previous_files.with_calls(&self.conversation[start..cut]);
-        let mut spent = Spent::default();
-        let mut summary = match previous {
-            Some(previous) if history.is_empty() => previous
-                .strip_suffix(&previous_files.format())
-                .unwrap_or(&previous)
-                .to_owned(),
-            _ if history.is_empty() => "No prior history.".into(),
-            previous => {
-                let prompt = prompt(history, previous.as_deref(), focus);
-                let tokens = summary_tokens(reserve);
-                self.summarize(prompt, purpose, tokens, &mut spent, ui, cancel)?
-            }
+        let Some(cut) = Cut::of(&self.conversation, previous_files, keep_recent, focus) else {
+            return Ok(None);
         };
-        if let Some(turn) = turn {
-            let prompt = turn_prefix_prompt(&self.conversation[turn..cut]);
-            let tokens = turn_prefix_tokens(reserve);
-            let prefix = self.summarize(prompt, purpose, tokens, &mut spent, ui, cancel)?;
-            summary = split_turn_summary(&summary, &prefix);
-        }
-        summary.push_str(&files.format());
+        let (at, files) = (cut.at, cut.files.clone());
+        let mut spent = Spent::default();
+        let summary = cut.summary(reserve, &mut |prompt, tokens| {
+            self.summarize(prompt, purpose, tokens, &mut spent, ui, cancel)
+        })?;
         let tokens_before = self
             .context_size()
             .unwrap_or_else(|| estimate(&self.conversation));
-        let mut entry = json!({"type":"compaction", "summary":summary, "first_kept":cut,
+        let mut entry = json!({"type":"compaction", "summary":summary, "first_kept":at,
             "read_files":files.read, "modified_files":files.modified,
             "tokens_before":tokens_before});
         if let Some(automatic) = automatic {
@@ -837,7 +962,7 @@ impl Agent {
         if let Some(line) = self.session.leaf() {
             ui.saved(Saved::Compaction, line);
         }
-        let kept = self.conversation.split_off(cut);
+        let kept = self.conversation.split_off(at);
         self.conversation = vec![compacted_message(&entry, kept.len())];
         self.conversation.extend(kept);
         // A command's instructions got earlier may be summarized away, so it may run again.
@@ -869,72 +994,20 @@ impl Agent {
         ui: &mut dyn AgentUi,
         cancel: &AtomicBool,
     ) -> Result<String, AgentError> {
-        let tokens = [self.info.output, self.config.max_output_tokens]
-            .into_iter()
-            .flatten()
-            .fold(tokens, u64::min);
-        let mut request = json!({
-            "model": self.info.id,
-            "instructions": SYSTEM_PROMPT,
-            "input": [{"role":"user", "content":prompt}],
-            "stream": true,
-            "store": false,
-            "prompt_cache_key": self.session.id(),
-            "max_output_tokens": tokens,
-        });
-        // A Messages request without effort would think; `none` sends no thinking. A model that
-        // takes no effort is asked for none.
-        let quiet = match self.info.protocol {
-            _ if self.info.levels.as_ref().is_some_and(Vec::is_empty) => None,
-            Protocol::Messages | Protocol::Completions => Some("none"),
-            Protocol::Responses | Protocol::Codex => self.info.fit("none"),
+        let info = self.info.clone();
+        let effort = self.effort().map(str::to_owned);
+        let model = self.config.model.clone();
+        let asking = Summarizing {
+            info: &info,
+            max_output_tokens: self.config.max_output_tokens,
+            cache_key: self.session.id(),
+            effort: effort.as_deref(),
         };
-        let effort = match purpose {
-            Purpose::BranchSummary => quiet,
-            _ => self.effort(),
-        };
-        let quiet = quiet.map(str::to_owned);
-        let effort = effort.map(str::to_owned);
-        if self.info.reasoning {
-            request["reasoning"] = json!({"summary": "auto"});
-            if let Some(effort) = &effort {
-                request["reasoning"]["effort"] = json!(effort);
-            }
-        }
-        let (mut summary, reasoned) = self.summary_reply(&request, purpose, spent, ui, cancel)?;
-        // A model may spend the whole reply reasoning (LeanAndMean/scramjet#9): ask once more
-        // without reasoning.
-        if summary.is_none()
-            && reasoned
-            && self.info.reasoning
-            && let Some(quiet) = quiet.filter(|quiet| effort.as_ref() != Some(quiet))
-        {
-            request["reasoning"]["effort"] = json!(quiet);
-            (summary, _) = self.summary_reply(&request, purpose, spent, ui, cancel)?;
-        }
-        summary.ok_or_else(|| AgentError::Provider("the model returned no summary".into()))
-    }
-
-    /// The text of a summary `request`'s reply, `None` when it has none, and whether it reasoned.
-    fn summary_reply(
-        &mut self,
-        request: &Value,
-        purpose: Purpose,
-        spent: &mut Spent,
-        ui: &mut dyn AgentUi,
-        cancel: &AtomicBool,
-    ) -> Result<(Option<String>, bool), AgentError> {
-        let reply = self.respond(request, purpose, ui, cancel)?;
-        let reasoned = reply.items.iter().any(|item| item["type"] == "reasoning");
-        spent.add(&self.config.model, &reply);
-        let summary = reply
-            .items
-            .iter()
-            .filter(|item| item["type"] == "message")
-            .map(message_text)
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok(((!summary.trim().is_empty()).then_some(summary), reasoned))
+        asking.summarize(prompt, purpose, tokens, &mut |request| {
+            let reply = self.respond(request, purpose, ui, cancel)?;
+            spent.add(&model, &reply);
+            Ok(reply)
+        })
     }
 
     /// Compacts as `/compact` without a focus does and shows the result as `/compact` does,
@@ -979,19 +1052,9 @@ impl Agent {
         self.config.compacting.automatic && should_compact(tokens, window, self.info.input, reserve)
     }
 
-    /// The settings' `reserveTokens` and `keepRecentTokens`, each at most a quarter of a known
-    /// window: their defaults suit Scramjet's 200k windows, and on a 16k or 40k one compaction
-    /// would never run, or keep nearly everything.
+    /// The settings' `reserveTokens` and `keepRecentTokens` for the model's window (`Compacting::within`).
     pub(super) fn reserve_and_kept(&self) -> (u64, u64) {
-        let Compacting {
-            reserve,
-            keep_recent,
-            ..
-        } = self.config.compacting;
-        match self.info.window {
-            Some(window) => (reserve.min(window / 4), keep_recent.min(window / 4)),
-            None => (reserve, keep_recent),
-        }
+        self.config.compacting.within(self.info.window)
     }
 
     /// As Scramjet counts the context: the last response's, if the current model gave it, and an

@@ -126,6 +126,7 @@ impl Agent {
             info: self.info.clone(),
             effort: self.effort().map(str::to_owned),
             max_output_tokens: self.config.max_output_tokens,
+            compacting: self.config.compacting,
             root: self.config.root.clone(),
             cache_key: self.session.id(),
             user_agents: self.agents_directories.clone(),
@@ -584,6 +585,7 @@ struct Kit {
     info: ModelInfo,
     effort: Option<String>,
     max_output_tokens: Option<u64>,
+    compacting: super::Compacting,
     root: PathBuf,
     cache_key: String,
     user_agents: Vec<PathBuf>,
@@ -621,6 +623,7 @@ impl Kit {
                 info: &self.info,
                 effort: self.effort.as_deref(),
                 max_output_tokens: self.max_output_tokens,
+                compacting: self.compacting,
                 root: &self.root,
                 cache_key: self.cache_key.clone(),
                 sources: subagent::Sources {

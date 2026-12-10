@@ -62,35 +62,15 @@ impl Agent {
 
     /// The request, its instructions those of `parts`.
     pub(super) fn request_with(&self, parts: &[Part]) -> Value {
-        let mut request = json!({
-            "model": self.info.id,
-            "instructions": instructions::joined(parts),
-            "input": self.replay_conversation(),
-            "tools": self.tool_definitions(),
-            "tool_choice": "auto",
-            "parallel_tool_calls": true,
-            "stream": true,
-            "store": false,
-            "include": ["reasoning.encrypted_content"],
-            // GPT-5.6 and later only reuse cached prefixes reliably when requests share a key.
-            "prompt_cache_key": self.session.id(),
-        });
-        request["reasoning"] = json!({"summary": "auto"});
-        if let Some(effort) = self.effort() {
-            request["reasoning"]["effort"] = json!(effort);
-        }
-        if let Some(tokens) = self.config.max_output_tokens {
-            let tokens = self.info.output.map_or(tokens, |own| tokens.min(own));
-            request["max_output_tokens"] = json!(tokens);
-        }
-        // As Pi's, a request with no tools (`--no-tools`) says nothing of them.
-        if request["tools"].as_array().is_some_and(Vec::is_empty) {
-            let object = request.as_object_mut().unwrap();
-            for key in ["tools", "tool_choice", "parallel_tool_calls"] {
-                object.remove(key);
-            }
-        }
-        request
+        step_request(Asking {
+            info: &self.info,
+            instructions: instructions::joined(parts),
+            input: self.replay_conversation(),
+            tools: self.tool_definitions(),
+            cache_key: self.session.id(),
+            effort: self.effort(),
+            max_output_tokens: self.config.max_output_tokens,
+        })
     }
 
     /// The conversation as sent to the current model: the items a model is sent (`sent`). As in
@@ -309,6 +289,51 @@ impl Agent {
         self.count(&model, &reply, purpose);
         Ok(reply)
     }
+}
+
+/// What a step of a turn, the agent's or a subagent's, asks of the model.
+pub(super) struct Asking<'a> {
+    pub info: &'a ModelInfo,
+    pub instructions: String,
+    pub input: Vec<Value>,
+    pub tools: Value,
+    /// GPT-5.6 and later only reuse cached prefixes reliably when requests share a key.
+    pub cache_key: String,
+    /// As the model names it (`ModelInfo::fit`).
+    pub effort: Option<&'a str>,
+    pub max_output_tokens: Option<u64>,
+}
+
+/// The request of a turn's step.
+pub(super) fn step_request(step: Asking) -> Value {
+    let mut request = json!({
+        "model": step.info.id,
+        "instructions": step.instructions,
+        "input": step.input,
+        "tools": step.tools,
+        "tool_choice": "auto",
+        "parallel_tool_calls": true,
+        "stream": true,
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "prompt_cache_key": step.cache_key,
+    });
+    request["reasoning"] = json!({"summary": "auto"});
+    if let Some(effort) = step.effort {
+        request["reasoning"]["effort"] = json!(effort);
+    }
+    if let Some(tokens) = step.max_output_tokens {
+        let tokens = step.info.output.map_or(tokens, |own| tokens.min(own));
+        request["max_output_tokens"] = json!(tokens);
+    }
+    // As Pi's, a request with no tools (`--no-tools`) says nothing of them.
+    if request["tools"].as_array().is_some_and(Vec::is_empty) {
+        let object = request.as_object_mut().unwrap();
+        for key in ["tools", "tool_choice", "parallel_tool_calls"] {
+            object.remove(key);
+        }
+    }
+    request
 }
 
 /// How long waiting for a reply's stream goes before it looks whether to pause.
