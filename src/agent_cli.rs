@@ -100,6 +100,20 @@ use std::{
 };
 use terminal::{InputMode, Terminal};
 
+/// The words `execute` takes as a subcommand when they come first.
+const SUBCOMMANDS: [&str; 10] = [
+    "acp",
+    "catalog",
+    "import",
+    "install",
+    "lint",
+    "list",
+    "mcp",
+    "remove",
+    "uninstall",
+    "update",
+];
+
 pub fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
     let mut arguments: Vec<OsString> = arguments.collect();
     // As Scramjet 1's, `--offline` anywhere stands for `SCRAMJET_OFFLINE=1`.
@@ -149,6 +163,16 @@ pub fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), String> 
             return Ok(());
         }
     };
+    // As Claude Code's, a first word naming a subcommand is that subcommand, never a prompt.
+    if options.export.is_none()
+        && let Some(command) = options.messages.first()
+        && SUBCOMMANDS.contains(&command.as_str())
+    {
+        return Err(format!(
+            "{command} is a command, which takes no options before it: run \
+`scramjet {command} …` without them (as a prompt, add a word)"
+        ));
+    }
     if options.version {
         outln!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(());

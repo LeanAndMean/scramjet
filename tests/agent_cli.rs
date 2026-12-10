@@ -111,6 +111,21 @@ fn help_shows_the_agents_usage_and_other_words_are_refused() {
         String::from_utf8(output.stderr).unwrap()
     };
     assert!(refused(&["-p"]).starts_with("scramjet: -p needs a message or an @FILE\n"));
+    for arguments in [
+        &["--mcp-config", "{}", "mcp", "login", "x"][..],
+        &["-p", "--offline", "update"],
+        &["--model", "m", "list"],
+    ] {
+        let text = refused(arguments);
+        let command = arguments
+            .iter()
+            .find(|a| ["mcp", "update", "list"].contains(a));
+        let expected = format!(
+            "scramjet: {} is a command, which takes no options before it",
+            command.unwrap()
+        );
+        assert!(text.starts_with(&expected), "{arguments:?}: {text}");
+    }
     assert!(refused(&["-"]).starts_with("scramjet: the message - (read from stdin) needs -p\n"));
     assert!(refused(&["--max-turns", "3", "hi"]).starts_with("scramjet: --max-turns needs -p\n"));
     let json = refused(&["--output-format", "json", "hi"]);

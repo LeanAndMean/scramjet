@@ -99,6 +99,7 @@ Commands:
   update [REPO|NAME|self]  update the packages and the program (self: the program only)
   list                     list the command sets loaded here
   catalog add|remove|list  add, remove or list the model catalogs' URLs
+  mcp login|logout NAME    sign in to an MCP server over HTTP, or out
   lint [--strict] DIR...   check command sets as Scramjet loads them
   import [--dry-run]       copy Scramjet 1's setup
   acp                      run as an Agent Client Protocol agent, for editors

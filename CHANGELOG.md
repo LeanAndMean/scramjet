@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.490.2 — A command after options
+
+### Fixed
+
+- A command given after options (`scramjet --mcp-config FILE mcp login NAME`, `scramjet -p update`) is refused, saying to run it without them, instead of being sent to the model as a prompt. `scramjet --help` lists `mcp login|logout`.
+
 ## 2.490.1 — MCP sign-in for the right server
 
 ### Fixed
