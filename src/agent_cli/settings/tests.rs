@@ -1,4 +1,5 @@
 use super::*;
+use scramjet::agent::{McpTransport, Set};
 
 #[test]
 fn each_row_is_under_one_heading() {
@@ -163,13 +164,16 @@ fn the_settings_reference_lists_what_is_read() {
         let start = source.find(from).unwrap();
         &source[start..][..source[start..].find(to).unwrap()]
     };
+    let mcp = include_str!("mcp.rs");
+    let mcp_source = &mcp[mcp.find("fn mcp_server(").unwrap()..];
+    let mcp_source = &mcp_source[..mcp_source.find("\n}\n").unwrap()];
     let reader = [
         between(
             "    fn apply(&mut self, object",
             "    pub(super) fn allow_write(",
         ),
         between("    fn apply_retry(", "\n    }\n"),
-        between("fn mcp_server(", "\n}\n"),
+        mcp_source,
         between("fn command_sets(", "\n}\n"),
         between("const LAYOUT_KEYS", "];\n"),
     ];
