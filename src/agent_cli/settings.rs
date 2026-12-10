@@ -19,9 +19,11 @@ use serde_json::{Map, Value, json};
 mod installs;
 mod mcp;
 mod project;
+mod rows;
 pub(super) use installs::{Installed, extras, package_sets, same_directory, scramjet_1_extension};
 pub(super) use mcp::mcp_config;
 pub(super) use project::Rows;
+pub(super) use rows::{APPEARANCE_ROWS, CHOICES, CLAUDE_ROWS, Row, SWITCHES, groups, marked};
 use std::{
     fs::File,
     io,
@@ -112,6 +114,10 @@ pub(super) enum DoubleEscape {
     Nothing,
 }
 
+impl DoubleEscape {
+    const ALL: [Self; 3] = [Self::Tree, Self::Fork, Self::Nothing];
+}
+
 /// When the agent's coding tools run with the credential stores hidden (`hideCredentials`, a
 /// key of scramjet-rs's own); never by default (user decision, 2026-11-11).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -123,6 +129,8 @@ pub(super) enum HideCredentials {
 }
 
 impl HideCredentials {
+    const ALL: [Self; 3] = [Self::Unattended, Self::Always, Self::Never];
+
     /// Whether a turn hides them; `unattended`: it started without the user.
     pub(super) fn hides(self, unattended: bool) -> bool {
         match self {
@@ -141,12 +149,20 @@ pub(super) enum StartupModel {
     Global,
 }
 
+impl StartupModel {
+    const ALL: [Self; 2] = [Self::PerDirectory, Self::Global];
+}
+
 /// How a Markdown file the agent reads shows (`markdown.toolDisplay`), as Scramjet's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum MarkdownReads {
     /// As a document.
     Rendered,
     Source,
+}
+
+impl MarkdownReads {
+    const ALL: [Self; 2] = [Self::Rendered, Self::Source];
 }
 
 /// How many queued messages go to the model at once (`steeringMode`, `followUpMode`).
@@ -156,49 +172,8 @@ pub(super) enum Delivery {
     OneAtATime,
 }
 
-/// A row of `/settings`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Row {
-    ThinkingLevel,
-    StartupModel,
-    ThinkingBlocks,
-    MarkdownReads,
-    Appearance,
-    Theme,
-    Look,
-    Banner,
-    Bottom,
-    Animation,
-    Steering,
-    FollowUp,
-    DoubleEscape,
-    CopyOnSelect,
-    CopyMarkdown,
-    WheelStep,
-    RetainTranscript,
-    Changelog,
-    PromptHeight,
-    CompletionRows,
-    TerminalProgress,
-    SpellCheck,
-    AutoCompact,
-    ResizeImages,
-    BlockImages,
-    TreeFilter,
-    Tools,
-    DefaultShell,
-    Credentials,
-    Sandbox,
-    Autopilot,
-    NextSteps,
-    Publishing,
-    Installed,
-    ClaudeSkills,
-    ClaudeCommands,
-    ClaudeInstructions,
-    ClaudeAgents,
-    ClaudePlugins,
-    ClaudeMemory,
+impl Delivery {
+    const ALL: [Self; 2] = [Self::All, Self::OneAtATime];
 }
 
 /// A list of paths `/sandbox` edits: `sandbox.filesystem`'s `allowWrite`, `denyRead` and
@@ -208,381 +183,6 @@ pub(super) enum PathList {
     Writable,
     Hidden,
     Readable,
-}
-
-/// `/settings`' headings, each over its rows, in the order shown.
-pub(super) const GROUPS: [(&str, &[Row]); 7] = [
-    ("Model", &[Row::ThinkingLevel, Row::StartupModel]),
-    (
-        "Display",
-        &[
-            Row::ThinkingBlocks,
-            Row::MarkdownReads,
-            Row::Appearance,
-            Row::RetainTranscript,
-            Row::Changelog,
-            Row::TerminalProgress,
-        ],
-    ),
-    (
-        "Input",
-        &[
-            Row::Steering,
-            Row::FollowUp,
-            Row::DoubleEscape,
-            Row::CopyOnSelect,
-            Row::CopyMarkdown,
-            Row::WheelStep,
-            Row::PromptHeight,
-            Row::CompletionRows,
-            Row::SpellCheck,
-        ],
-    ),
-    (
-        "Conversation",
-        &[
-            Row::AutoCompact,
-            Row::ResizeImages,
-            Row::BlockImages,
-            Row::TreeFilter,
-        ],
-    ),
-    (
-        "Tools and safety",
-        &[
-            Row::Tools,
-            Row::DefaultShell,
-            Row::Credentials,
-            Row::Sandbox,
-        ],
-    ),
-    (
-        "Commands and sets",
-        &[
-            Row::Autopilot,
-            Row::NextSteps,
-            Row::Publishing,
-            Row::Installed,
-        ],
-    ),
-    ("Claude Code's files", &CLAUDE_ROWS),
-];
-
-/// The rows of Display's Appearance page, each showing in its sample session as it changes.
-pub(super) const APPEARANCE_ROWS: [Row; 5] = [
-    Row::Theme,
-    Row::Look,
-    Row::Bottom,
-    Row::Banner,
-    Row::Animation,
-];
-
-/// The flag of `claude` that `row`, one of `CLAUDE_ROWS`, turns on.
-fn claude_flag(claude: &mut ClaudeCode, row: Row) -> &mut bool {
-    match row {
-        Row::ClaudeSkills => &mut claude.skills,
-        Row::ClaudeCommands => &mut claude.commands,
-        Row::ClaudeInstructions => &mut claude.instructions,
-        Row::ClaudeAgents => &mut claude.agents,
-        Row::ClaudeMemory => &mut claude.memory,
-        _ => &mut claude.plugins,
-    }
-}
-
-/// The rows of Claude Code's files, each one of `claudeCode`'s keys.
-pub(super) const CLAUDE_ROWS: [Row; 6] = [
-    Row::ClaudeSkills,
-    Row::ClaudeCommands,
-    Row::ClaudeInstructions,
-    Row::ClaudeAgents,
-    Row::ClaudePlugins,
-    Row::ClaudeMemory,
-];
-
-/// The groups `/settings` lists here: `GROUPS` without the rows for another system.
-/// A value as `/settings` shows it, the recommended one marked, so a user trying others finds it.
-pub(super) fn marked(value: &str, recommended: bool) -> String {
-    match recommended {
-        true => format!("{value} (recommended)"),
-        false => value.to_owned(),
-    }
-}
-
-pub(super) fn groups() -> Vec<(&'static str, Vec<Row>)> {
-    let here = |row: &&Row| **row != Row::DefaultShell || cfg!(windows);
-    (GROUPS.iter())
-        .map(|(heading, rows)| (*heading, rows.iter().filter(here).copied().collect()))
-        .filter(|(_, rows): &(_, Vec<Row>)| !rows.is_empty())
-        .collect()
-}
-
-impl Row {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::ThinkingLevel => "Thinking level",
-            Self::StartupModel => "Startup model",
-            Self::ThinkingBlocks => "Thinking blocks",
-            Self::MarkdownReads => "Markdown reads",
-            Self::Appearance => "Appearance",
-            Self::Theme => "Theme",
-            Self::Look => "Look",
-            Self::Banner => "Banner",
-            Self::Bottom => "Bottom",
-            Self::Animation => "Animation",
-            Self::Steering => "Steering messages",
-            Self::FollowUp => "Follow-up messages",
-            Self::DoubleEscape => "Escape twice",
-            Self::CopyOnSelect => "Copy on select",
-            Self::CopyMarkdown => "Copy as markdown",
-            Self::WheelStep => "Wheel scrolls",
-            Self::RetainTranscript => "Retain transcript",
-            Self::Changelog => "Changelog",
-            Self::PromptHeight => "Prompt height",
-            Self::CompletionRows => "Completion rows",
-            Self::TerminalProgress => "Terminal progress",
-            Self::SpellCheck => "Spelling",
-            Self::AutoCompact => "Auto-compact",
-            Self::ResizeImages => "Resize images",
-            Self::BlockImages => "Block images",
-            Self::TreeFilter => "Tree entries",
-            Self::Tools => "Tools",
-            Self::DefaultShell => "Shell of ! commands",
-            Self::Credentials => "Credential stores",
-            Self::Sandbox => "Sandbox",
-            Self::Autopilot => "Autopilot",
-            Self::NextSteps => "Next steps",
-            Self::Publishing => "Publishing",
-            Self::Installed => "Installed",
-            Self::ClaudeSkills => "Skills",
-            Self::ClaudeCommands => "Commands",
-            Self::ClaudeInstructions => "Instructions",
-            Self::ClaudeAgents => "Agents",
-            Self::ClaudePlugins => "Plugins",
-            Self::ClaudeMemory => "Memory",
-        }
-    }
-
-    /// The key of `claudeCode` a row of Claude Code's files turns on.
-    pub(super) fn claude_key(self) -> Option<&'static str> {
-        Some(match self {
-            Self::ClaudeSkills => "skills",
-            Self::ClaudeCommands => "commands",
-            Self::ClaudeInstructions => "instructions",
-            Self::ClaudeAgents => "agents",
-            Self::ClaudePlugins => "plugins",
-            Self::ClaudeMemory => "memory",
-            _ => return None,
-        })
-    }
-
-    /// What the row is about, shown under the list while it is selected.
-    pub(super) fn description(self) -> String {
-        // Its key and what it does, after the sentence that comes first: ` Ctrl+T toggles it.`
-        let then = |binding, does: &str| {
-            keymap::key(binding).map_or_else(String::new, |key| format!(" {key} {does}"))
-        };
-        let with = |binding, words: &str| {
-            keymap::key(binding).map_or_else(String::new, |key| format!("{words}{key}"))
-        };
-        let text = match self {
-            Self::ThinkingLevel => {
-                let then = then(Binding::ThinkingCycle, "cycles it.");
-                return format!(
-                    "How much the model reasons; also the level new sessions start at.{then}"
-                );
-            }
-            Self::StartupModel => {
-                "The model a new session starts with when Scramjet starts, unless --model names \
-                 one: the one last chosen in this project (else anywhere), or anywhere."
-            }
-            Self::ThinkingBlocks => {
-                let then = then(Binding::ThinkingToggle, "toggles it.");
-                return format!("The model's reasoning in the conversation.{then}");
-            }
-            Self::MarkdownReads => {
-                let then = then(Binding::ToolsExpand, "expands either.");
-                return format!(
-                    "Markdown files the agent reads: shown as documents, or as their source.{then}"
-                );
-            }
-            Self::Appearance => {
-                "The theme, the look of the conversation, the bottom, the banner and the working \
-                 animation, on a page of their own that shows a sample session in each as you \
-                 change it."
-            }
-            Self::Theme => {
-                "The colors of the conversation and of everything around it. The one \
-                 recommended follows the terminal's background: scramjet-dark on a dark one, \
-                 scramjet-light on a light one."
-            }
-            Self::Look => {
-                "How the conversation shows prompts, reasoning, tool calls and replies: tinted, \
-                 the default and the one recommended, or panels, classic, rails, margin, cards, \
-                 ribbons, outline, timeline or mono."
-            }
-            Self::Banner => {
-                let then = then(Binding::ToolsExpand, "shows every key and what was loaded.");
-                return format!(
-                    "What a session shows as it starts: header, the default and the one \
-                     recommended, or plain, card or logo, Scramjet's logo.{then}"
-                );
-            }
-            Self::Bottom => {
-                "How the status row, the prompt and the footer look: bar, the footer a status \
-                 bar, the default and the one recommended, or pi, the original one, boxed, the \
-                 prompt and dialogs in a box, or composer, on the prompt's background."
-            }
-            Self::Animation => {
-                "What moves in the status row while the agent works: orbit, the default and the \
-                 one recommended, or braille, shimmer, drop, tide, trace, sand or typing."
-            }
-            Self::Steering => {
-                let with = with(Binding::Submit, " with ");
-                return format!(
-                    "Sent{with} during a turn: how many the model gets before its next request."
-                );
-            }
-            Self::FollowUp => {
-                let with = with(Binding::FollowUp, " with ");
-                return format!(
-                    "Sent{with} during a turn: how many the model gets when it would stop."
-                );
-            }
-            Self::DoubleEscape => {
-                return match keymap::key(Binding::Interrupt) {
-                    Some(key) => format!("{key} pressed twice on an empty prompt."),
-                    None => "The interrupt key pressed twice on an empty prompt; it has none now."
-                        .to_owned(),
-                };
-            }
-            Self::CopyOnSelect => {
-                let with = with(Binding::Copy, " or ");
-                return format!(
-                    "Text selected with the mouse is copied as soon as it is selected, ready to \
-                     paste anywhere (Command+V on a Mac). A right click{with} copies a selection \
-                     either way."
-                );
-            }
-            Self::CopyMarkdown => {
-                "Text selected in a reply is copied as the markdown it was written in: the marks \
-                 for bold, code and links within it, and those of a list, heading, code block or \
-                 table selected whole. Off, it is copied as shown. Prompts and tool output are \
-                 copied as shown either way."
-            }
-            Self::WheelStep => "The lines of the conversation a notch of the mouse wheel scrolls.",
-            Self::RetainTranscript => {
-                "On exit, the whole conversation, the prompt and the footer stay in the \
-                 terminal's scrollback, as they were on the screen."
-            }
-            Self::Changelog => {
-                "How What's new, at the first start after an update, and /changelog show each \
-                 version: whole, or only its title line. d switches between them there."
-            }
-            Self::PromptHeight => {
-                "The most rows the prompt's text takes, as a share of the screen's; a longer \
-                 prompt scrolls within them."
-            }
-            Self::CompletionRows => {
-                "The most entries a completion list under the prompt shows at once (commands, \
-                 files, arguments)."
-            }
-            Self::TerminalProgress => {
-                "While the agent works, the terminal's tab and taskbar show it busy (OSC 9;4); it \
-                 stops while the agent waits for you. On by default in Windows Terminal, ConEmu, \
-                 Ghostty 1.2+ and iTerm2 3.6.6+."
-            }
-            Self::SpellCheck => {
-                return format!(
-                    "Words in the prompt the dictionary lacks are underlined. Words of your own, \
-                     one a line, go in {}, beside the settings file.",
-                    super::spelling::WORDS
-                );
-            }
-            Self::AutoCompact => {
-                "The conversation's older part is summarized by itself as the context nears the \
-                 model's window, and after a request exceeds it. /compact works either way."
-            }
-            Self::ResizeImages => {
-                "Images the agent reads or a prompt attaches that are larger than 2000x2000 pixels \
-                 or 4.5 MB are scaled down before they are sent; else they are sent as they are."
-            }
-            Self::BlockImages => {
-                "No image goes to any model: each is replaced by a note saying image reading is \
-                 disabled."
-            }
-            Self::TreeFilter => {
-                let there = keymap::key(Binding::TreeFilterCycleForward)
-                    .map_or_else(String::new, |key| {
-                        format!("; there {key} cycles through the choices")
-                    });
-                return format!("The entries /tree shows when it opens{there}.");
-            }
-            Self::Tools => {
-                "The tools the agent has: the coding tools, then the harness's own. Subagents have \
-                 their own."
-            }
-            Self::DefaultShell => {
-                "The shell your ! and !! commands run in: bash (Git for Windows), PowerShell or \
-                 cmd. Unset, bash when found, else PowerShell. The agent's tools are chosen in Tools."
-            }
-            Self::Credentials => {
-                "~/.ssh, ~/.netrc and other known stores, kept from the agent's tools: in turns no one \
-                 started (a next step run at once, -p), always or never. Subagents never see them."
-            }
-            Self::Sandbox => {
-                "What the agent and its subagents can change and read, and whether their commands \
-                 reach the network. Enter opens /sandbox."
-            }
-            Self::Autopilot => {
-                "On: when a command finishes, the next step it recommends runs after a 3-second \
-                 countdown, unless you choose. For this session; /autopilot switches it too."
-            }
-            Self::NextSteps => {
-                "What follows a command that finishes and recommends a next one: continue \
-                 automatically, ask you, or let autopilot decide; command sets can suggest which. \
-                 Kept in the autonomy.yaml files, which Scramjet 1 reads too."
-            }
-            Self::Publishing => {
-                "Whether the issues, pull requests and comments each set's commands publish on \
-                 GitHub wait for your approval, in the project's own repository; elsewhere they \
-                 always do. For all a set's commands or one, in this project or all projects, \
-                 kept in the autonomy.yaml files."
-            }
-            Self::Installed => {
-                "What this session loaded: command sets, commands, agents, skills, system prompt, \
-                 context and settings files, where each comes from, and what is wrong there."
-            }
-            Self::ClaudeSkills => {
-                "Claude Code's skills, in ~/.claude/skills and a project's .claude/skills: listed \
-                 for the model and run with /skill:NAME, as Claude Code runs them. Those in \
-                 .agents/skills load either way."
-            }
-            Self::ClaudeCommands => {
-                "Claude Code's commands, in ~/.claude/commands and a project's .claude/commands: \
-                 typing one sends its text, and runs the shell commands its ! lines hold."
-            }
-            Self::ClaudeInstructions => {
-                "Claude Code's own instructions: ~/.claude/CLAUDE.md, a project's \
-                 .claude/CLAUDE.md, the rules in their rules directories, the @ imports in \
-                 CLAUDE.md files, and the CLAUDE.md files and rules a file worked on brings in. \
-                 A project's CLAUDE.md, CLAUDE.local.md and AGENTS.md load either way."
-            }
-            Self::ClaudeAgents => {
-                "Claude Code's agents, in ~/.claude/agents and a project's .claude/agents, as \
-                 subagents the agent can give tasks to."
-            }
-            Self::ClaudePlugins => {
-                "The plugins Claude Code's settings enable, with their commands, skills and \
-                 agents. One --plugin-dir gives loads either way."
-            }
-            Self::ClaudeMemory => {
-                "Claude Code's memory of this project, the MEMORY.md it keeps in \
-                 ~/.claude/projects: given to the agent as instructions, as Claude Code loads \
-                 it, and never written unless you ask."
-            }
-        };
-        text.to_owned()
-    }
 }
 
 #[derive(Debug)]
@@ -901,95 +501,50 @@ impl Settings {
     fn apply(&mut self, object: &Map<String, Value>) {
         let path = shown(self.path.as_deref().unwrap_or(Path::new("")));
         self.warnings.extend(mistyped_keys(object, &path));
+        // Claude Code's key; Scramjet's, a switch that `/settings` writes, wins over it.
+        match object.get("terminalProgressBarEnabled") {
+            None => {}
+            Some(Value::Bool(on)) => self.terminal_progress = *on,
+            Some(_) => (self.warnings).push(format!(
+                "{path}: terminalProgressBarEnabled must be true or false; ignored"
+            )),
+        }
+        for switch in &SWITCHES {
+            match setting(object, switch.key) {
+                None => {}
+                Some(Value::Bool(on)) => *(switch.field)(self) = *on,
+                Some(_) => (self.warnings).push(format!(
+                    "{path}: {} must be true or false; ignored",
+                    switch.key
+                )),
+            }
+        }
+        for choice in &CHOICES {
+            let given = setting(object, choice.key);
+            let Some(given) = given else { continue };
+            match (choice.names.iter()).position(|(name, _)| given.as_str() == Some(name)) {
+                Some(at) => (choice.set)(self, at),
+                None => (self.warnings).push(format!(
+                    "{path}: {} must be {}; ignored",
+                    choice.key,
+                    choice.expected()
+                )),
+            }
+        }
         let mut wrong = |key: &str, expected: &str| {
             self.warnings
                 .push(format!("{path}: {key} must be {expected}; ignored"))
         };
-        match object.get("hideThinkingBlock") {
-            None => {}
-            Some(Value::Bool(hide)) => self.hide_thinking_block = *hide,
-            Some(_) => wrong("hideThinkingBlock", "true or false"),
-        }
-        match object.get("doubleEscapeAction").map(|value| value.as_str()) {
-            None => {}
-            Some(Some("tree")) => self.double_escape = DoubleEscape::Tree,
-            Some(Some("fork")) => self.double_escape = DoubleEscape::Fork,
-            Some(Some("none")) => self.double_escape = DoubleEscape::Nothing,
-            Some(_) => wrong("doubleEscapeAction", r#""tree", "fork" or "none""#),
-        }
-        match object.get("copyOnSelect") {
-            None => {}
-            Some(Value::Bool(copy)) => self.copy_on_select = *copy,
-            Some(_) => wrong("copyOnSelect", "true or false"),
-        }
-        match object.get("copyMarkdown") {
-            None => {}
-            Some(Value::Bool(markdown)) => self.copy_markdown = *markdown,
-            Some(_) => wrong("copyMarkdown", "true or false"),
-        }
-        match object.get("claudeCode") {
-            None => {}
-            Some(Value::Object(claude)) => {
-                for row in CLAUDE_ROWS {
-                    let key = row.claude_key().expect("a row of Claude Code's files");
-                    match claude.get(key) {
-                        None => {}
-                        Some(Value::Bool(on)) => *claude_flag(&mut self.claude_code, row) = *on,
-                        Some(_) => wrong(&format!("claudeCode.{key}"), "true or false"),
-                    }
-                }
+        // Scramjet's other `terminal` keys are for images, which are not shown here.
+        for parent in ["claudeCode", "images", "terminal"] {
+            if object.get(parent).is_some_and(|value| !value.is_object()) {
+                wrong(parent, "an object");
             }
-            Some(_) => wrong("claudeCode", "an object"),
-        }
-        match object.get("retainTranscriptOnExit") {
-            None => {}
-            Some(Value::Bool(retain)) => self.retain_transcript = *retain,
-            Some(_) => wrong("retainTranscriptOnExit", "true or false"),
-        }
-        match object.get("collapseChangelog") {
-            None => {}
-            Some(Value::Bool(collapse)) => self.collapse_changelog = *collapse,
-            Some(_) => wrong("collapseChangelog", "true or false"),
         }
         match object.get("lastChangelogVersion") {
             None => {}
             Some(Value::String(version)) => self.last_changelog_version = Some(version.clone()),
             Some(_) => wrong("lastChangelogVersion", "a version"),
-        }
-        match object.get("spellCheck") {
-            None => {}
-            Some(Value::Bool(check)) => self.spell_check = *check,
-            Some(_) => wrong("spellCheck", "true or false"),
-        }
-        match object.get("images") {
-            None => {}
-            Some(Value::Object(images)) => {
-                for key in ["autoResize", "blockImages"] {
-                    match (images.get(key), key) {
-                        (None, _) => {}
-                        (Some(Value::Bool(on)), "autoResize") => self.resize_images = *on,
-                        (Some(Value::Bool(on)), _) => self.block_images = *on,
-                        (Some(_), _) => wrong(&format!("images.{key}"), "true or false"),
-                    }
-                }
-            }
-            Some(_) => wrong("images", "an object"),
-        }
-        // Claude Code's key; Scramjet's below, which `/settings` writes, wins over it.
-        match object.get("terminalProgressBarEnabled") {
-            None => {}
-            Some(Value::Bool(on)) => self.terminal_progress = *on,
-            Some(_) => wrong("terminalProgressBarEnabled", "true or false"),
-        }
-        // Scramjet's other `terminal` keys are for images, which are not shown here.
-        match object.get("terminal") {
-            None => {}
-            Some(Value::Object(terminal)) => match terminal.get("showTerminalProgress") {
-                None => {}
-                Some(Value::Bool(on)) => self.terminal_progress = *on,
-                Some(_) => wrong("terminal.showTerminalProgress", "true or false"),
-            },
-            Some(_) => wrong("terminal", "an object"),
         }
         // As Scramjet's, a number outside its range is taken as its nearest end.
         for (row, key, low, high, _) in LAYOUT_KEYS {
@@ -1023,11 +578,6 @@ impl Settings {
         match object.get("compaction") {
             None => {}
             Some(Value::Object(compaction)) => {
-                match compaction.get("enabled") {
-                    None => {}
-                    Some(Value::Bool(on)) => self.compacting.automatic = *on,
-                    Some(_) => wrong("compaction.enabled", "true or false"),
-                }
                 for key in ["reserveTokens", "keepRecentTokens"] {
                     let Some(value) = compaction.get(key) else {
                         continue;
@@ -1068,16 +618,6 @@ impl Settings {
                     .map(|c| format!("\"{}\"", c.setting()))
                     .join(", "),
             ),
-        }
-        match object.get("markdown").map(|value| value.get("toolDisplay")) {
-            None | Some(None) => {}
-            Some(Some(Value::String(mode))) if mode == "rendered" => {
-                self.markdown_reads = MarkdownReads::Rendered
-            }
-            Some(Some(Value::String(mode))) if mode == "source" => {
-                self.markdown_reads = MarkdownReads::Source
-            }
-            Some(Some(_)) => wrong("markdown.toolDisplay", r#""rendered" or "source""#),
         }
         match object.get("theme") {
             None => {}
@@ -1158,30 +698,6 @@ impl Settings {
                 self.claude_model = Some(model.trim().to_owned())
             }
             Some(_) => wrong("model", "a model's id or alias"),
-        }
-        match object.get("startupModel").map(|value| value.as_str()) {
-            None => {}
-            Some(Some("per-directory")) => self.startup_model = StartupModel::PerDirectory,
-            Some(Some("global")) => self.startup_model = StartupModel::Global,
-            Some(_) => wrong("startupModel", r#""per-directory" or "global""#),
-        }
-        match object.get("hideCredentials").map(|value| value.as_str()) {
-            None => {}
-            Some(Some("unattended")) => self.hide_credentials = HideCredentials::Unattended,
-            Some(Some("always")) => self.hide_credentials = HideCredentials::Always,
-            Some(Some("never")) => self.hide_credentials = HideCredentials::Never,
-            Some(_) => wrong("hideCredentials", r#""unattended", "always" or "never""#),
-        }
-        for (key, mode) in [
-            ("steeringMode", &mut self.steering_mode),
-            ("followUpMode", &mut self.follow_up_mode),
-        ] {
-            match object.get(key).map(|value| value.as_str()) {
-                None => {}
-                Some(Some("all")) => *mode = Delivery::All,
-                Some(Some("one-at-a-time")) => *mode = Delivery::OneAtATime,
-                Some(_) => wrong(key, r#""all" or "one-at-a-time""#),
-            }
         }
         match object.get("tools") {
             None => {}
@@ -1883,305 +1399,6 @@ impl Settings {
         })
     }
 
-    /// The value `row` shows in `/settings`; the thinking level, autopilot, the next steps,
-    /// publishing and what is installed are the session's, not the settings'.
-    pub(super) fn shown(&self, row: Row) -> String {
-        let delivery = |mode| match mode {
-            Delivery::All => "all at once",
-            Delivery::OneAtATime => "one at a time",
-        };
-        match row {
-            Row::ThinkingLevel
-            | Row::Autopilot
-            | Row::NextSteps
-            | Row::Publishing
-            | Row::Installed => String::new(),
-            Row::Theme => self.theme_name().to_owned(),
-            Row::Appearance => [
-                self.theme_name(),
-                self.look.name(),
-                self.bottom.name(),
-                self.banner.name(),
-                self.animation.name(),
-            ]
-            .join(", "),
-            Row::Look => marked(self.look.name(), self.look == Design::RECOMMENDED),
-            Row::Banner => marked(self.banner.name(), self.banner == Banner::RECOMMENDED),
-            Row::Bottom => marked(self.bottom.name(), self.bottom == Bottom::RECOMMENDED),
-            Row::Animation => marked(
-                self.animation.name(),
-                self.animation == Animation::RECOMMENDED,
-            ),
-            Row::StartupModel => match self.startup_model {
-                StartupModel::PerDirectory => "last chosen here",
-                StartupModel::Global => "last chosen anywhere",
-            }
-            .into(),
-            Row::ThinkingBlocks if self.hide_thinking_block => "hidden".into(),
-            Row::ThinkingBlocks => "shown".into(),
-            Row::MarkdownReads => match self.markdown_reads {
-                MarkdownReads::Rendered => "rendered",
-                MarkdownReads::Source => "source",
-            }
-            .into(),
-            Row::Steering => delivery(self.steering_mode).into(),
-            Row::FollowUp => delivery(self.follow_up_mode).into(),
-            Row::DoubleEscape => match self.double_escape {
-                DoubleEscape::Tree => "opens /tree",
-                DoubleEscape::Fork => "opens /fork",
-                DoubleEscape::Nothing => "does nothing",
-            }
-            .into(),
-            Row::CopyOnSelect if self.copy_on_select => "on".into(),
-            Row::CopyOnSelect => "off".into(),
-            Row::CopyMarkdown if self.copy_markdown => "on".into(),
-            Row::CopyMarkdown => "off".into(),
-            row @ (Row::ClaudeSkills
-            | Row::ClaudeCommands
-            | Row::ClaudeInstructions
-            | Row::ClaudeAgents
-            | Row::ClaudePlugins
-            | Row::ClaudeMemory) => match self.claude_code_of(row) {
-                true => "on".into(),
-                false => "off".into(),
-            },
-            Row::WheelStep => match self.layout.wheel_step {
-                1 => "1 line".into(),
-                lines => format!("{lines} lines"),
-            },
-            Row::PromptHeight => format!("{}% of the screen", self.layout.editor_share),
-            Row::CompletionRows => self.layout.completion_rows.to_string(),
-            Row::RetainTranscript if self.retain_transcript => "on".into(),
-            Row::RetainTranscript => "off".into(),
-            Row::Changelog if self.collapse_changelog => "titles".into(),
-            Row::Changelog => "whole".into(),
-            Row::TerminalProgress if self.terminal_progress => "on".into(),
-            Row::TerminalProgress => "off".into(),
-            Row::SpellCheck if self.spell_check => "on".into(),
-            Row::SpellCheck => "off".into(),
-            Row::AutoCompact if self.compacting.automatic => "on".into(),
-            Row::AutoCompact => "off".into(),
-            Row::ResizeImages if self.resize_images => "on".into(),
-            Row::ResizeImages => "off".into(),
-            Row::BlockImages if self.block_images => "on".into(),
-            Row::BlockImages => "off".into(),
-            Row::TreeFilter => match self.tree_filter {
-                Filter::Default => "all but model changes",
-                Filter::NoTools => "no tool results",
-                Filter::UserOnly => "prompts only",
-                Filter::Labeled => "labeled only",
-                Filter::All => "everything",
-            }
-            .into(),
-            Row::Tools => {
-                let coding = (CODING_TOOLS.iter())
-                    .filter(|tool| self.tools.iter().any(|known| known == *tool))
-                    .copied()
-                    .collect::<Vec<_>>();
-                let coding = match coding.is_empty() {
-                    true => "no coding tools".to_owned(),
-                    false => coding.join(", "),
-                };
-                match self.harness_off.len() {
-                    0 => coding,
-                    1 => format!("{coding}; {} off", self.harness_off[0]),
-                    off => format!("{coding}; {off} of the harness's tools off"),
-                }
-            }
-            Row::DefaultShell => {
-                let used = UserShell::used(self.default_shell);
-                match (self.default_shell, scramjet::agent::found(used.name())) {
-                    (None, _) => format!("{} (default)", used.name()),
-                    (Some(_), true) => used.name().into(),
-                    (Some(_), false) => format!("{} (not found)", used.name()),
-                }
-            }
-            Row::Credentials => match self.hide_credentials {
-                HideCredentials::Unattended => "hidden when unattended",
-                HideCredentials::Always => "always hidden",
-                HideCredentials::Never => "never hidden",
-            }
-            .into(),
-            Row::Sandbox => super::sandbox_menu::summary(
-                self.sandbox.filter(|_| cfg!(unix)),
-                self.sandbox_network,
-                self.reach,
-            ),
-        }
-    }
-
-    /// Moves `row` to its next value, as Enter and Right in `/settings` do, or with `back` to
-    /// the one before, as Left does, and saves it. Those that are not in the file, and the tools,
-    /// which have a list of their own, stay.
-    pub(super) fn cycle(&mut self, row: Row, back: bool) -> io::Result<()> {
-        let delivery = |mode| match mode {
-            Delivery::All => "all",
-            Delivery::OneAtATime => "one-at-a-time",
-        };
-        let deliveries = [Delivery::All, Delivery::OneAtATime];
-        match row {
-            Row::ThinkingLevel
-            | Row::Tools
-            | Row::Appearance
-            | Row::Theme
-            | Row::Autopilot
-            | Row::NextSteps
-            | Row::Publishing
-            | Row::Sandbox
-            | Row::Installed => Ok(()),
-            Row::StartupModel => {
-                let (startup, name) = match self.startup_model {
-                    StartupModel::PerDirectory => (StartupModel::Global, "global"),
-                    StartupModel::Global => (StartupModel::PerDirectory, "per-directory"),
-                };
-                self.startup_model = startup;
-                self.save("startupModel", json!(name))
-            }
-            Row::ThinkingBlocks => self.set_hide_thinking_block(!self.hide_thinking_block),
-            Row::Look => {
-                self.look = step(&Design::ALL, self.look, back);
-                self.save("look", json!(self.look.name()))
-            }
-            Row::Banner => {
-                self.banner = step(&Banner::ALL, self.banner, back);
-                self.save("banner", json!(self.banner.name()))
-            }
-            Row::Bottom => {
-                self.bottom = step(&Bottom::ALL, self.bottom, back);
-                self.save("bottom", json!(self.bottom.name()))
-            }
-            Row::Animation => {
-                self.animation = step(&Animation::ALL, self.animation, back);
-                self.save("animation", json!(self.animation.name()))
-            }
-            Row::MarkdownReads => {
-                let (reads, name) = match self.markdown_reads {
-                    MarkdownReads::Rendered => (MarkdownReads::Source, "source"),
-                    MarkdownReads::Source => (MarkdownReads::Rendered, "rendered"),
-                };
-                self.markdown_reads = reads;
-                self.save_in("markdown", "toolDisplay", json!(name))
-            }
-            Row::Steering => {
-                self.steering_mode = step(&deliveries, self.steering_mode, back);
-                self.save("steeringMode", json!(delivery(self.steering_mode)))
-            }
-            Row::FollowUp => {
-                self.follow_up_mode = step(&deliveries, self.follow_up_mode, back);
-                self.save("followUpMode", json!(delivery(self.follow_up_mode)))
-            }
-            Row::DoubleEscape => {
-                let actions = [
-                    DoubleEscape::Tree,
-                    DoubleEscape::Fork,
-                    DoubleEscape::Nothing,
-                ];
-                self.double_escape = step(&actions, self.double_escape, back);
-                let name = match self.double_escape {
-                    DoubleEscape::Tree => "tree",
-                    DoubleEscape::Fork => "fork",
-                    DoubleEscape::Nothing => "none",
-                };
-                self.save("doubleEscapeAction", json!(name))
-            }
-            Row::CopyOnSelect => {
-                self.copy_on_select = !self.copy_on_select;
-                self.save("copyOnSelect", json!(self.copy_on_select))
-            }
-            Row::CopyMarkdown => {
-                self.copy_markdown = !self.copy_markdown;
-                self.save("copyMarkdown", json!(self.copy_markdown))
-            }
-            row @ (Row::ClaudeSkills
-            | Row::ClaudeCommands
-            | Row::ClaudeInstructions
-            | Row::ClaudeAgents
-            | Row::ClaudePlugins
-            | Row::ClaudeMemory) => {
-                let on = !self.claude_code_of(row);
-                *claude_flag(&mut self.claude_code, row) = on;
-                let key = row.claude_key().expect("a row of Claude Code's files");
-                self.save_in("claudeCode", key, json!(on))
-            }
-            Row::RetainTranscript => {
-                self.retain_transcript = !self.retain_transcript;
-                self.save("retainTranscriptOnExit", json!(self.retain_transcript))
-            }
-            Row::Changelog => {
-                self.collapse_changelog = !self.collapse_changelog;
-                self.save("collapseChangelog", json!(self.collapse_changelog))
-            }
-            Row::TerminalProgress => {
-                self.terminal_progress = !self.terminal_progress;
-                self.save_in(
-                    "terminal",
-                    "showTerminalProgress",
-                    json!(self.terminal_progress),
-                )
-            }
-            Row::SpellCheck => {
-                self.spell_check = !self.spell_check;
-                self.save("spellCheck", json!(self.spell_check))
-            }
-            Row::ResizeImages => {
-                self.resize_images = !self.resize_images;
-                self.save_in("images", "autoResize", json!(self.resize_images))
-            }
-            Row::BlockImages => {
-                self.block_images = !self.block_images;
-                self.save_in("images", "blockImages", json!(self.block_images))
-            }
-            Row::WheelStep | Row::PromptHeight | Row::CompletionRows => {
-                let Some((_, key, _, _, values)) =
-                    LAYOUT_KEYS.into_iter().find(|entry| entry.0 == row)
-                else {
-                    return Ok(());
-                };
-                let slot = self.layout.slot(row);
-                // A value of the file's own, between those listed, steps to its neighbour.
-                *slot = match back {
-                    false => (values.iter().copied()).find(|value| value > slot),
-                    true => (values.iter().copied()).rfind(|value| value < slot),
-                }
-                .unwrap_or(if back {
-                    values[values.len() - 1]
-                } else {
-                    values[0]
-                });
-                let value = *slot;
-                self.save(key, json!(value))
-            }
-            Row::AutoCompact => {
-                self.compacting.automatic = !self.compacting.automatic;
-                self.save_in("compaction", "enabled", json!(self.compacting.automatic))
-            }
-            Row::TreeFilter => {
-                self.tree_filter = step(&Filter::CYCLE, self.tree_filter, back);
-                self.save("treeFilterMode", json!(self.tree_filter.setting()))
-            }
-            Row::DefaultShell => {
-                let used = UserShell::used(self.default_shell);
-                let next = step(&UserShell::ALL, used, back);
-                self.default_shell = Some(next);
-                self.save("defaultShell", json!(next.name()))
-            }
-            Row::Credentials => {
-                let hides = [
-                    HideCredentials::Unattended,
-                    HideCredentials::Always,
-                    HideCredentials::Never,
-                ];
-                self.hide_credentials = step(&hides, self.hide_credentials, back);
-                let name = match self.hide_credentials {
-                    HideCredentials::Unattended => "unattended",
-                    HideCredentials::Always => "always",
-                    HideCredentials::Never => "never",
-                };
-                self.save("hideCredentials", json!(name))
-            }
-        }
-    }
-
     /// The reach `blockReadsOutsideWorkingDirectories` gives, or `/sandbox` set since.
     pub(super) fn reach(&self) -> Reach {
         self.reach
@@ -2394,18 +1611,20 @@ impl Settings {
         self.save("tools", Value::Object(saved))
     }
 
-    /// Whether the files of `row`, one of Claude Code's, are read.
-    pub(super) fn claude_code_of(&self, row: Row) -> bool {
-        let mut claude = self.claude_code;
-        *claude_flag(&mut claude, row)
-    }
-
     /// Sets `key` in the file as it is now, keeping the rest of it; a file that cannot be read
     /// is left as it is.
     fn save(&self, key: &str, value: Value) -> io::Result<()> {
         self.update(|object| {
             object.insert(key.to_owned(), value);
         })
+    }
+
+    /// Saves `key`, `parent.key` for one in the object `parent`.
+    fn save_at(&self, key: &str, value: Value) -> io::Result<()> {
+        match key.split_once('.') {
+            Some((parent, key)) => self.save_in(parent, key, value),
+            None => self.save(key, value),
+        }
     }
 
     /// Sets `key` in the object `parent`, keeping its other keys.
@@ -2464,6 +1683,14 @@ fn recalled(path: &Path) -> Map<String, Value> {
 /// `commandSets`' entries; an error when it is not a list of strings.
 fn command_sets(object: &Map<String, Value>) -> Result<Vec<String>, ()> {
     paths(object, "commandSets")
+}
+
+/// The value of `key` in `object`, `parent.key` for one in the object `parent`.
+fn setting<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    match key.split_once('.') {
+        Some((parent, key)) => object.get(parent)?.as_object()?.get(key),
+        None => object.get(key),
+    }
 }
 
 /// The keys of each object of the settings, with those Scramjet 1 reads and this one does not,
@@ -2697,13 +1924,6 @@ fn shows_progress(var: impl Fn(&str) -> Option<String>) -> bool {
         .collect();
     let given: [u64; 3] = std::array::from_fn(|at| numbers.get(at).copied().unwrap_or(0));
     !numbers.is_empty() && given >= least
-}
-
-/// The value after `now` in `all`, or before it with `back`, around the ends; one not in `all`
-/// steps from the first.
-fn step<T: Copy + PartialEq>(all: &[T], now: T, back: bool) -> T {
-    let at = all.iter().position(|&value| value == now);
-    all[super::select::stepped(at.or(Some(0)), all.len(), back, |_| true).unwrap_or(0)]
 }
 
 #[cfg(test)]

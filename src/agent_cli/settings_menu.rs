@@ -445,7 +445,7 @@ impl Interactive {
                     if let Err(error) = self.session.settings.cycle(row, back.unwrap_or(false)) {
                         self.say(&format!("Error: settings not saved: {error}"));
                     }
-                    if row.claude_key().is_some() {
+                    if CLAUDE_ROWS.contains(&row) {
                         match self.in_turn {
                             true => self.say_styled(style::MUTED, "Run /reload once the turn ends"),
                             false => self.session.load_files(),

@@ -1,3 +1,4 @@
+use super::rows::GROUPS;
 use super::*;
 use scramjet::agent::{McpTransport, Set};
 
@@ -183,6 +184,11 @@ fn the_settings_reference_lists_what_is_read() {
         .map(|found| found.get(1).unwrap().as_str())
         .flat_map(|name| name.split('.'))
         .collect();
+    taken.extend(SWITCHES.iter().flat_map(|switch| switch.key.split('.')));
+    for choice in &CHOICES {
+        taken.extend(choice.key.split('.'));
+        taken.extend(choice.names.iter().map(|(name, _)| *name));
+    }
     taken.extend(Design::ALL.map(Design::name));
     taken.extend(Banner::ALL.map(Banner::name));
     taken.extend(Bottom::ALL.map(Bottom::name));
@@ -719,8 +725,8 @@ fn compaction_takes_scramjets_keys_and_names_wrong_ones() {
     assert_eq!(
         wrong.warnings,
         [
-            tokens("branchSummary.reserveTokens"),
             format!("{path}: compaction.enabled must be true or false; ignored"),
+            tokens("branchSummary.reserveTokens"),
             tokens("compaction.reserveTokens"),
             tokens("compaction.keepRecentTokens"),
         ]
@@ -1084,6 +1090,25 @@ fn skills_and_themes_are_paths_from_home_or_the_settings_directory() {
 }
 
 #[test]
+fn each_choice_shows_and_saves_the_value_it_sets() {
+    let scratch = Scratch::new("choices");
+    let mut settings = settings_with(&scratch, "{}");
+    for choice in &CHOICES {
+        for (at, (name, words)) in choice.names.iter().enumerate() {
+            (choice.set)(&mut settings, at);
+            assert_eq!(settings.shown(choice.row), *words, "{}", choice.key);
+            let text = match choice.key.split_once('.') {
+                Some((parent, key)) => json!({ parent: { key: name } }),
+                None => json!({ choice.key: name }),
+            };
+            let read = settings_with(&scratch, &text.to_string());
+            assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+            assert_eq!(read.shown(choice.row), *words, "{}", choice.key);
+        }
+    }
+}
+
+#[test]
 fn a_wrong_value_is_named_and_keeps_its_default() {
     let scratch = Scratch::new("wrong");
     let settings = settings_with(
@@ -1114,19 +1139,19 @@ fn a_wrong_value_is_named_and_keeps_its_default() {
             format!("{path}: copyOnSelect must be true or false; ignored"),
             format!("{path}: copyMarkdown must be true or false; ignored"),
             format!("{path}: claudeCode.agents must be true or false; ignored"),
+            format!(r#"{path}: markdown.toolDisplay must be "rendered" or "source"; ignored"#),
+            format!(r#"{path}: followUpMode must be "all" or "one-at-a-time"; ignored"#),
             format!("{path}: branchSummary.skipPrompt must be true or false; ignored"),
             format!(
                 r#"{path}: treeFilterMode must be "default", "no-tools", "user-only", "labeled-only", "all"; ignored"#
             ),
             format!(r#"{path}: resumeChains must be "flat", "threaded", "folded"; ignored"#),
-            format!(r#"{path}: markdown.toolDisplay must be "rendered" or "source"; ignored"#),
             format!("{path}: theme must be a theme's name; ignored"),
             format!(r#"{path}: banner must be "plain", "header", "card", "logo"; ignored"#),
             format!(r#"{path}: bottom must be "pi", "boxed", "composer", "bar"; ignored"#),
             format!(
                 r#"{path}: defaultThinkingLevel must be "off", "minimal", "low", "medium", "high", "xhigh", "max"; ignored"#
             ),
-            format!(r#"{path}: followUpMode must be "all" or "one-at-a-time"; ignored"#),
             format!(r#"{path}: defaultShell must be "bash", "powershell" or "cmd"; ignored"#),
         ]
     );
@@ -1322,8 +1347,8 @@ fn a_chosen_model_is_remembered_for_its_project_and_anywhere() {
     assert_eq!(
         wrong.warnings,
         [
-            format!("{shown_path}: defaultModel must be a model's id; ignored"),
             format!(r#"{shown_path}: startupModel must be "per-directory" or "global"; ignored"#),
+            format!("{shown_path}: defaultModel must be a model's id; ignored"),
         ]
     );
 }
