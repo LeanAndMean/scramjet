@@ -9367,6 +9367,7 @@ fn acp_offers_again_the_next_step_list_a_fork_or_move_goes_back_to() {
     assert!(!bodies[2].contains(r#""text":"other""#), "{}", bodies[2]);
 }
 
+#[cfg(unix)]
 #[test]
 fn acp_profiled_sessions_set_the_model_and_level_without_saving_them() {
     let scratch = Scratch(
