@@ -547,7 +547,14 @@ fn discover(
             None => "offline_access".to_owned(),
         });
     }
+    // RFC 9728 §3.3: else a server could have the user sign in to another and get its token.
     let resource = match resource["resource"].as_str() {
+        Some(named) if !named.is_empty() && !covers(named, &base) => {
+            return Err(format!(
+                "its resource metadata is for {named}, not this server, so its sign-in would \
+                 give it another server's token"
+            ));
+        }
         Some(named) if !named.is_empty() => named.to_owned(),
         _ => url.split('#').next().unwrap_or(url).to_owned(),
     };
@@ -581,6 +588,16 @@ fn metadata_urls(issuer: &str) -> Result<Vec<String>, String> {
 }
 
 /// `base`'s scheme and authority, as written.
+/// Whether the protected resource `named` is the server at `base` or a path above it.
+fn covers(named: &str, base: &providers::BaseUrl) -> bool {
+    providers::base_url(named).is_ok_and(|named| {
+        named.origin() == base.origin()
+            && (named.path.is_empty()
+                || base.path == named.path
+                || base.path.starts_with(&format!("{}/", named.path)))
+    })
+}
+
 fn origin(base: &providers::BaseUrl) -> String {
     let scheme = if base.tls { "https" } else { "http" };
     format!("{scheme}://{}", base.authority)

@@ -303,6 +303,46 @@ fn a_refused_sign_in_and_a_pasted_answer_to_another_say_so() {
 }
 
 #[test]
+fn a_server_naming_another_resource_is_not_signed_in_to() {
+    if crate::agent::tests::missing("python3") {
+        return;
+    }
+    let remote = Remote::start(&[
+        ("MCP_TEST_OAUTH", "1".to_owned()),
+        ("MCP_TEST_RESOURCE", "https://other.example/mcp".to_owned()),
+    ]);
+    let url = format!("http://127.0.0.1:{}/mcp", remote.1);
+    let server = Server::http("docs", &url, Vec::new()).unwrap();
+    let error = match SignIn::start(&server, None, &AtomicBool::new(false)) {
+        Ok(_) => panic!("signed in for another server's resource"),
+        Err(error) => error,
+    };
+    assert!(
+        error.contains("https://other.example/mcp, not this server"),
+        "{error}"
+    );
+
+    let base = providers::base_url("https://h.example/team/mcp").unwrap();
+    for named in [
+        "https://h.example",
+        "https://H.example:443/team",
+        "https://h.example/team/mcp/",
+    ] {
+        assert!(covers(named, &base), "{named}");
+    }
+    for named in [
+        "http://h.example/team/mcp",
+        "https://h.example:8443/team/mcp",
+        "https://other.example/team/mcp",
+        "https://h.example/te",
+        "https://h.example/team/mcp/more",
+        "https://h.example/team/mcp?x=1",
+    ] {
+        assert!(!covers(named, &base), "{named}");
+    }
+}
+
+#[test]
 fn a_challenges_parameters_are_read_quoted_or_not() {
     let challenge = r#"Bearer error="invalid_token", resource_metadata="https://h/.well-known/oauth-protected-resource/mcp", scope="a b""#;
     assert_eq!(

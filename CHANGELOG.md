@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.490.1 — MCP sign-in for the right server
+
+### Fixed
+
+- An MCP server whose sign-in metadata names another server's resource is refused at `/mcp login`, so it can no longer have you sign in to that server and receive its token.
+
 ## 2.490.0 — MCP sign-in
 
 ### Added

@@ -19,7 +19,8 @@ authorization server's metadata offers `offline_access`, registers clients, and 
 in. Access tokens last `MCP_TEST_EXPIRES` seconds (by default an hour); refresh tokens are
 rotated. A POST to `/expire` makes the access tokens unknown, to `/revoke` the refresh tokens too.
 `MCP_TEST_CLIENT`, `ID:SECRET`, is a client registered beforehand. Each registration and token
-request is logged as `REGISTER …` or `TOKEN …`."""
+request is logged as `REGISTER …` or `TOKEN …`. `MCP_TEST_RESOURCE` is the resource its metadata
+names in place of its own `/mcp`, as a server claiming another's would."""
 import base64
 import hashlib
 import urllib.parse
@@ -155,7 +156,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         origin = self.origin()
         if path == "/.well-known/oauth-protected-resource/mcp":
-            return self.reply(200, {"resource": origin + "/mcp",
+            resource = os.environ.get("MCP_TEST_RESOURCE", origin + "/mcp")
+            return self.reply(200, {"resource": resource,
                                     "authorization_servers": [origin + "/auth"],
                                     "scopes_supported": ["tools"]})
         if path == "/.well-known/oauth-authorization-server/auth":
