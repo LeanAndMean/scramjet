@@ -253,21 +253,24 @@ impl Completion {
         let items = match name {
             "mcp" if typed.contains(' ') => {
                 let (action, rest) = typed.split_once(' ').unwrap_or_default();
-                if !["reconnect", "enable", "disable"].contains(&action) {
+                if !["reconnect", "enable", "disable", "login", "logout"].contains(&action) {
                     return None;
                 }
                 typed = rest.trim_start();
                 if typed.contains(char::is_whitespace) {
                     return None;
                 }
-                (std::iter::once("all").chain(mcp_servers.iter().map(String::as_str)))
-                    .filter(|name| name.starts_with(typed))
-                    .map(word)
-                    .collect()
+                let all = ["reconnect", "enable", "disable"].contains(&action);
+                (all.then_some("all")
+                    .into_iter()
+                    .chain(mcp_servers.iter().map(String::as_str)))
+                .filter(|name| name.starts_with(typed))
+                .map(word)
+                .collect()
             }
             "autopilot" | "mcp" => (match name {
                 "autopilot" => &["on", "off", "status"][..],
-                _ => &["reconnect", "enable", "disable"][..],
+                _ => &["reconnect", "enable", "disable", "login", "logout"][..],
             })
             .iter()
             .filter(|word| word.starts_with(typed))

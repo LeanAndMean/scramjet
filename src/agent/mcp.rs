@@ -31,6 +31,7 @@ use std::{
 use tokio::io::AsyncReadExt;
 
 mod http;
+pub mod oauth;
 
 pub const SEARCH: &str = "mcp_search";
 pub const CALL: &str = "mcp_call";
@@ -87,10 +88,12 @@ pub enum Transport {
         args: Vec<String>,
         env: Vec<(String, String)>,
     },
-    /// A server at `url` speaking MCP's streamable HTTP, sent `headers` with each request.
+    /// A server at `url` speaking MCP's streamable HTTP, sent `headers` with each request, and
+    /// the token its sign-in keeps (`oauth` says how it signs in) unless they authorize it.
     Http {
         url: String,
         headers: Vec<(String, String)>,
+        oauth: oauth::OAuth,
     },
 }
 
@@ -103,12 +106,17 @@ impl std::fmt::Debug for Transport {
                 .field("args", args)
                 .field("env", env)
                 .finish(),
-            Self::Http { url, headers } => (f.debug_struct("Http"))
+            Self::Http {
+                url,
+                headers,
+                oauth,
+            } => (f.debug_struct("Http"))
                 .field("url", url)
                 .field(
                     "headers",
                     &headers.iter().map(|(name, _)| name).collect::<Vec<_>>(),
                 )
+                .field("oauth", oauth)
                 .finish(),
         }
     }
@@ -145,8 +153,17 @@ impl Server {
             transport: Transport::Http {
                 url: url.to_owned(),
                 headers,
+                oauth: oauth::OAuth::default(),
             },
         })
+    }
+
+    /// The server with `given` saying how it signs in, when it is over HTTP.
+    pub fn with_oauth(mut self, given: oauth::OAuth) -> Self {
+        if let Transport::Http { oauth, .. } = &mut self.transport {
+            *oauth = given;
+        }
+        self
     }
 
     /// What `/mcp` shows of where it is, after its label: the program run, or the URL without
@@ -196,6 +213,8 @@ pub(super) struct Servers {
     listing: Mutex<Option<Arc<Listing>>>,
     /// The directory they run in.
     root: PathBuf,
+    /// Where the servers' sign-ins are kept (`oauth`).
+    credentials: Option<PathBuf>,
 }
 
 struct Listing {
@@ -249,11 +268,23 @@ impl Servers {
     /// Starts each of `configs` in `root`, in the background, outside any sandbox: they are the
     /// user's programs, not the agent's.
     pub fn start(configs: &[Server], root: &Path) -> Self {
-        Self::start_within(configs, root, START)
+        // A test signs in with credentials of its own, never the user's.
+        let credentials = (!cfg!(test)).then(super::login::auth_file).flatten();
+        Self::start_signed(configs, root, START, credentials)
     }
 
-    /// As `start`, each server given `within` to start.
+    #[cfg(test)]
     fn start_within(configs: &[Server], root: &Path, within: Duration) -> Self {
+        Self::start_signed(configs, root, within, None)
+    }
+
+    /// As `start`, each server given `within` to start, signed in with `credentials`.
+    fn start_signed(
+        configs: &[Server],
+        root: &Path,
+        within: Duration,
+        credentials: Option<PathBuf>,
+    ) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("mcp")
@@ -265,6 +296,7 @@ impl Servers {
             within,
             listing: Mutex::new(None),
             root: root.to_owned(),
+            credentials: credentials.clone(),
         };
         match runtime {
             Ok(runtime) => servers.runtime = Some(runtime),
@@ -288,7 +320,7 @@ impl Servers {
     pub fn update(&mut self, configs: &[Server], root: &Path) {
         self.root = root.to_owned();
         if self.runtime.is_none() {
-            *self = Self::start_within(configs, root, self.within);
+            *self = Self::start_signed(configs, root, self.within, self.credentials.clone());
             return;
         }
         let mut old = std::mem::take(&mut self.servers);
@@ -324,7 +356,7 @@ impl Servers {
             let configs: Vec<Server> = (self.servers.iter())
                 .map(|server| server.config.clone())
                 .collect();
-            *self = Self::start_within(&configs, root, self.within);
+            *self = Self::start_signed(&configs, root, self.within, self.credentials.clone());
             return Ok(configs.into_iter().map(|config| config.name).collect());
         }
         let chosen = |server: &Running| name.is_none_or(|name| server.config.name == name);
@@ -398,8 +430,9 @@ impl Servers {
     fn spawn_start(&self, server: &Arc<Running>, root: &Path) {
         let runtime = self.runtime.as_ref().expect("launched on a runtime");
         let (started, root, within) = (server.clone(), root.to_owned(), self.within);
+        let credentials = self.credentials.clone();
         runtime.spawn(async move {
-            let started_up = start(&started, root);
+            let started_up = start(&started, root, credentials);
             let status = match tokio::time::timeout(within, started_up).await {
                 Ok(Ok(ready)) => Status::Ready(Arc::new(ready)),
                 Ok(Err(error)) => Status::Failed(error),
@@ -824,7 +857,11 @@ impl Running {
 /// lists its tools. A program is not probed first, as Claude Code 2.1.259 does not: rmcp waits 10 s
 /// for the probe's answer, which a server still installing (`uvx`, `npx`) gives late, after
 /// `initialize` went out.
-async fn start(server: &Arc<Running>, root: PathBuf) -> Result<Ready, String> {
+async fn start(
+    server: &Arc<Running>,
+    root: PathBuf,
+    credentials: Option<PathBuf>,
+) -> Result<Ready, String> {
     let client = ClientConfig::new(
         ClientCapabilities::default(),
         Implementation::new("scramjet", env!("CARGO_PKG_VERSION")),
@@ -840,7 +877,22 @@ async fn start(server: &Arc<Running>, root: PathBuf) -> Result<Ready, String> {
             let lifecycle = ClientLifecycleMode::Initialize;
             run(server, program, root, client, lifecycle).await?
         }
-        Transport::Http { url, headers } => {
+        Transport::Http { url, headers, .. } => {
+            // Headers that authorize it leave its sign-in out, as Claude Code's do.
+            let authorized =
+                (headers.iter()).any(|(name, _)| name.eq_ignore_ascii_case("authorization"));
+            let access = credentials
+                .filter(|_| !authorized)
+                .map(|file| oauth::Access {
+                    file,
+                    name: server.config.name.clone(),
+                    url: url.clone(),
+                });
+            let https = http::Https {
+                name: server.config.name.clone(),
+                access,
+                authorized,
+            };
             let headers = (headers.iter())
                 .filter_map(|(name, value)| {
                     let name = hyper::header::HeaderName::from_bytes(name.as_bytes()).ok()?;
@@ -849,7 +901,7 @@ async fn start(server: &Arc<Running>, root: PathBuf) -> Result<Ready, String> {
                 .collect();
             let config =
                 StreamableHttpClientTransportConfig::with_uri(url.as_str()).custom_headers(headers);
-            let transport = StreamableHttpClientTransport::with_client(http::Https, config);
+            let transport = StreamableHttpClientTransport::with_client(https, config);
             (client.serve_with_lifecycle(transport, lifecycle).await).map_err(
                 |error| match error {
                     ClientInitializeError::TransportError { error, .. } => {

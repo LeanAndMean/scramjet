@@ -134,6 +134,7 @@ pub(super) const HELP_ALL: &str =
        scramjet --version
        scramjet install DIR|REPO|ARCHIVE | remove NAME|DIR|REPO | update [REPO|NAME|self] | list
        scramjet catalog add URL | remove URL | list
+       scramjet mcp login NAME [--no-browser] [--client-secret] | logout NAME
        scramjet lint [--strict] [--json] DIR...
        scramjet import [--dry-run] [DIR]
        scramjet acp [OPTIONS]
@@ -421,7 +422,12 @@ skills and context files again, and starts the MCP servers whose entries changed
 /autopilot on|off|status: when on, a finished command's recommended next step runs after 3s.
 /mcp shows the settings' MCP servers (mcpServers), each with its tools or why it is not
 available; /mcp reconnect [SERVER|all] starts them again, and /mcp enable|disable [SERVER|all]
-starts or stops them, saved in disabledMcpServers.
+starts or stops them, saved in disabledMcpServers. /mcp login SERVER signs in to a server over
+HTTP that asks for it, by MCP's OAuth, in the browser (or paste the address it ended on), and
+/mcp logout SERVER removes its tokens; from a shell, scramjet mcp login NAME [--no-browser]
+and scramjet mcp logout NAME. An entry's oauth names a client registered beforehand
+(clientId, with its secret from MCP_CLIENT_SECRET or --client-secret's prompt), the
+callbackPort, authServerMetadataUrl and the scopes, as Claude Code's.
 /goal CONDITION sets a goal, as Claude Code's: the agent works toward it, and after each turn
 that ends by itself the model is asked whether the conversation shows it met; until
 it does, the reason goes back to the agent and the work goes on. Escape stops it; /goal says the

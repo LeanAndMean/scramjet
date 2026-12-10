@@ -51,7 +51,7 @@ The terminal may keep the key for itself, or send it as another: Windows Termina
 
 ## An MCP server's tools are missing
 
-`/mcp` lists each server with its tools, or why it is not available. `/mcp reconnect` starts it again once fixed ([MCP servers](configuration.md#mcp-servers)).
+`/mcp` lists each server with its tools, or why it is not available. `/mcp reconnect` starts it again once fixed; one that needs sign-in signs in with `/mcp login SERVER`, and one whose sign-in expired for good says to sign in again ([MCP servers](configuration.md#mcp-servers)).
 
 ## A command, agent or skill is missing
 

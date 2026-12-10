@@ -52,6 +52,7 @@ mod local_login;
 mod login;
 mod looping;
 mod markdown;
+mod mcp;
 mod packages;
 mod palette;
 mod programs;
@@ -135,6 +136,9 @@ pub fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), String> 
             return result;
         }
         if let Some(result) = import::run(command, &rest) {
+            return result;
+        }
+        if let Some(result) = mcp::run(command, &rest) {
             return result;
         }
     }

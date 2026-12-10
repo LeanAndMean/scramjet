@@ -4,6 +4,18 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.490.0 — MCP sign-in
+
+### Added
+
+- MCP servers over HTTP that ask for sign-in sign in by MCP's OAuth, as Claude Code's and Codex's do: `/mcp login SERVER` in the full screen, or `scramjet mcp login SERVER [--no-browser]` from a shell, opens the sign-in page; the browser comes back to Scramjet by itself, or you paste the address it ended on, as when it runs on another machine. `/mcp` shows a server that needs it, and one signed in; `/mcp logout SERVER` (`scramjet mcp logout SERVER`) removes its tokens.
+- The tokens are kept with the other logins in `auth.json`, for the server's URL, and renewed before they expire and when the server refuses one; a refused renewal says to sign in again.
+- An entry's `oauth` names a client registered beforehand (`clientId`, its secret from `MCP_CLIENT_SECRET` or `--client-secret`'s prompt), `callbackPort`, `authServerMetadataUrl` and `scopes`, as Claude Code's; otherwise Scramjet registers itself with the server's authorization server.
+
+### Changed
+
+- A browser sign-in that the authorization server refuses (ChatGPT's too) ends with what it said, rather than waiting for a paste.
+
 ## 2.489.2 — Subagents' call outcomes and compaction usage
 
 ### Fixed

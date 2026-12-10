@@ -81,6 +81,10 @@ pub use login::config_directory;
 pub use mcp::{
     CALL as MCP_CALL, SEARCH as MCP_SEARCH, Server as McpServer, State as McpState,
     Transport as McpTransport,
+    oauth::{
+        NEEDS_SIGN_IN as MCP_NEEDS_SIGN_IN, OAuth as McpOAuth, SignIn as McpSignIn,
+        logout as mcp_logout, signed_in as mcp_signed_in,
+    },
 };
 pub use problem::{Problem, ProblemFile};
 pub use providers::{

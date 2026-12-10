@@ -35,6 +35,10 @@ impl Mode {
     pub(super) fn answer(&self) -> Self {
         Self(imp::answer(&self.0))
     }
+    /// A line edited by the terminal and not echoed, as a secret is typed.
+    pub(super) fn hidden(&self) -> Self {
+        Self(imp::hidden(&self.0))
+    }
     /// The character the tty erases with, the one Backspace sends; none on Windows.
     pub(super) fn erase(&self) -> Option<u8> {
         imp::erase(&self.0)
@@ -213,6 +217,12 @@ mod imp {
         mode
     }
 
+    pub(super) fn hidden(mode: &Mode) -> Mode {
+        let mut mode = answer(mode);
+        mode.local_modes.remove(LocalModes::ECHO);
+        mode
+    }
+
     pub(super) fn flush_input() {
         let _ = termios::tcflush(stdin(), QueueSelector::IFlush);
     }
@@ -359,6 +369,13 @@ mod imp {
     pub(super) fn answer(mode: &Mode) -> Mode {
         Mode {
             input: mode.input | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT,
+            output: mode.output,
+        }
+    }
+
+    pub(super) fn hidden(mode: &Mode) -> Mode {
+        Mode {
+            input: (mode.input | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT) & !ENABLE_ECHO_INPUT,
             output: mode.output,
         }
     }

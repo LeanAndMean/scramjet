@@ -216,7 +216,12 @@ fn built_in_arguments_complete_as_scramjets() {
     assert!(words("/autopilot O").is_none());
     assert!(words("/autopilot on x").is_none());
     assert_eq!(words("/mcp r").unwrap(), "reconnect");
-    assert_eq!(words("/mcp ").unwrap(), "reconnect enable disable");
+    assert_eq!(
+        words("/mcp ").unwrap(),
+        "reconnect enable disable login logout"
+    );
+    assert_eq!(words("/mcp lo").unwrap(), "login logout");
+    assert_eq!(words("/mcp login ").unwrap(), "tavily test");
     assert_eq!(words("/mcp reconnect ").unwrap(), "all tavily test");
     assert_eq!(words("/mcp disable t").unwrap(), "tavily test");
     assert_eq!(words("/mcp enable ").unwrap(), "all tavily test");

@@ -14,7 +14,7 @@ use super::select::{self, Picker};
 use super::text::{clip, visible};
 use super::{clipboard, editor, style};
 use scramjet::agent::login::{LoginProgram, Said};
-use scramjet::agent::{Catalog, KeyFrom, Listing, codex, copilot, login};
+use scramjet::agent::{Catalog, KeyFrom, Listing, McpSignIn, codex, copilot, login, mcp_logout};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::process::{Command, Stdio};
@@ -333,6 +333,149 @@ impl Interactive {
         self.finished_login(shown, logins, finished.map(drop));
         if let Some(warning) = warning {
             self.say(&format!("Warning: {warning}"));
+        }
+    }
+
+    /// `/mcp login NAME`: an MCP server's sign-in in the browser, as ChatGPT's: the page is
+    /// opened and copied, and the address the browser ends on comes back by itself or is pasted;
+    /// then the server starts again with its token.
+    pub(super) fn mcp_login(&mut self, name: &str) {
+        let shown = visible(name);
+        let Some(screen) = &self.screen else {
+            return self.say(&format!(
+                "Error: /mcp login needs the full screen; scramjet mcp login {shown} signs in \
+                 from a shell"
+            ));
+        };
+        let servers = &self.session.settings.mcp_servers;
+        let Some(server) = servers.iter().find(|server| server.name == name).cloned() else {
+            return self.say(&format!("Error: no MCP server is named {shown}"));
+        };
+        let Some(auth) = login::auth_file() else {
+            return self.say("Error: neither XDG_CONFIG_HOME nor HOME is set");
+        };
+        let secret = std::env::var("MCP_CLIENT_SECRET")
+            .ok()
+            .filter(|s| !s.is_empty());
+        let [done, cancel] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
+        let finding = {
+            let (done, cancel) = (done.clone(), cancel.clone());
+            std::thread::spawn(move || {
+                let started = McpSignIn::start(&server, secret, &cancel);
+                done.store(true, Ordering::Relaxed);
+                started
+            })
+        };
+        let title = format!("Sign in to {shown}");
+        let note = "Finding where it signs in…".to_owned();
+        screen.ask(Dialog::Wait(title.clone(), note), Some(&done));
+        if !done.load(Ordering::Relaxed) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let started = (finding.join()).unwrap_or_else(|_| Err("the sign-in failed".to_owned()));
+        let signing = match started {
+            Ok(signing) => signing,
+            Err(error) if error == login::CANCELLED => {
+                return self.say_styled(style::MUTED, "Sign-in cancelled");
+            }
+            Err(error) => return self.say(&format!("Error: sign-in to {shown} failed: {error}")),
+        };
+        let copied = match clipboard::copy(&signing.url, false) {
+            Ok(_) => " (copied)",
+            Err(_) => "",
+        };
+        open_in_browser(&signing.url);
+        screen.say(&format!(
+            "Sign in to {shown} in the browser that opened, or open this page in the one you \
+             choose{copied}:\n{}",
+            signing.url
+        ));
+        let ask = match signing.listening() {
+            true => "Paste the browser's last address, or sign in there",
+            false => "Its callback port is in use: paste the browser's last address",
+        };
+        let (paste, pasted) = mpsc::channel();
+        let [answered, done, cancel] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
+        let finishing = {
+            let (answered, done, cancel) = (answered.clone(), done.clone(), cancel.clone());
+            std::thread::spawn(move || {
+                let finished = signing.finish(&pasted, &answered, &auth, &cancel);
+                answered.store(true, Ordering::Relaxed);
+                done.store(true, Ordering::Relaxed);
+                finished.map(|()| auth)
+            })
+        };
+        let dialog = Dialog::Text(ask.to_owned(), String::new(), Optional::No);
+        match screen.ask(dialog, Some(&answered)) {
+            Some(Answer::Text(Some(text))) => {
+                let _ = paste.send(text);
+            }
+            _ if !answered.load(Ordering::Relaxed) => cancel.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+        if !cancel.load(Ordering::Relaxed) {
+            let note = "Taking the tokens…".to_owned();
+            screen.ask(Dialog::Wait(title, note), Some(&done));
+            if !done.load(Ordering::Relaxed) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        match (finishing.join()).unwrap_or_else(|_| Err("the sign-in failed".to_owned())) {
+            Ok(auth) => {
+                self.say(&format!(
+                    "✓ Signed in to {shown}. Credentials saved to {}",
+                    auth.display()
+                ));
+                if self
+                    .session
+                    .agent
+                    .mcp_names()
+                    .iter()
+                    .any(|known| known == name)
+                    && !self
+                        .session
+                        .agent
+                        .mcp_disabled()
+                        .iter()
+                        .any(|off| off == name)
+                {
+                    self.reconnect_mcp(Some(name));
+                }
+            }
+            Err(error) if error == login::CANCELLED => {
+                self.say_styled(style::MUTED, "Sign-in cancelled")
+            }
+            Err(error) => self.say(&format!("Error: sign-in to {shown} failed: {error}")),
+        }
+    }
+
+    /// `/mcp logout NAME`: removes the server's tokens, and starts it again without them.
+    pub(super) fn mcp_logout(&mut self, name: &str) {
+        let shown = visible(name);
+        let Some(auth) = login::auth_file() else {
+            return self.say("Error: neither XDG_CONFIG_HOME nor HOME is set");
+        };
+        match mcp_logout(&auth, name) {
+            Ok(true) => {
+                self.say(&format!("Signed out of {shown}"));
+                if self
+                    .session
+                    .agent
+                    .mcp_names()
+                    .iter()
+                    .any(|known| known == name)
+                    && !self
+                        .session
+                        .agent
+                        .mcp_disabled()
+                        .iter()
+                        .any(|off| off == name)
+                {
+                    self.reconnect_mcp(Some(name));
+                }
+            }
+            Ok(false) => self.say_styled(style::MUTED, &format!("{shown} was not signed in")),
+            Err(error) => self.say(&format!("Error: {error}")),
         }
     }
 
@@ -821,7 +964,7 @@ fn shown_key(name: &str) -> String {
 
 /// Opens `url` in the user's browser, as Scramjet's login dialog does (`open` on macOS,
 /// `xdg-open` elsewhere, which WSL's `wslview` serves); the page is shown and copied besides.
-fn open_in_browser(url: &str) {
+pub(super) fn open_in_browser(url: &str) {
     let opened = browser_opener(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

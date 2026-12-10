@@ -139,5 +139,9 @@ fn mcp_reconnect_enable_and_disable_take_a_server_or_all() {
     assert_eq!(mcp_command("disable all"), Some(Disable(None)));
     assert_eq!(mcp_command("reconnect a b"), None);
     assert_eq!(mcp_command("reconnected"), None);
+    assert_eq!(mcp_command("login docs"), Some(Login("docs")));
+    assert_eq!(mcp_command("logout docs"), Some(Logout("docs")));
+    assert_eq!(mcp_command("login"), None);
+    assert_eq!(mcp_command("login all"), None);
     assert_eq!(mcp_command("time"), None);
 }

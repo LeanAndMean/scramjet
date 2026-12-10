@@ -1,5 +1,5 @@
 //! MCP servers in Claude Code's entries, as the settings' `mcpServers` and `--mcp-config` give them.
-use scramjet::agent::{McpServer, McpTransport};
+use scramjet::agent::{McpOAuth, McpServer, McpTransport};
 use serde_json::Value;
 
 /// The settings' `mcpServers` (`given`) at `path`, each entry it cannot take named in `warnings`.
@@ -71,7 +71,8 @@ fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
             Some(Value::String(url)) if !url.trim().is_empty() => expanded(url.trim())?,
             _ => return Err("url must be the server's address".to_owned()),
         };
-        return McpServer::http(name, &url, strings("headers")?);
+        let server = McpServer::http(name, &url, strings("headers")?)?;
+        return Ok(server.with_oauth(oauth(entry.get("oauth"))?));
     }
     let command = match entry.get("command") {
         Some(Value::String(command)) if !command.trim().is_empty() => expanded(command)?,
@@ -95,6 +96,42 @@ fn mcp_server(name: &str, entry: &Value) -> Result<McpServer, String> {
             args,
             env: strings("env")?,
         },
+    })
+}
+
+/// An entry's `oauth`, as Claude Code's: `clientId`, `callbackPort`, `authServerMetadataUrl` and
+/// `scopes`.
+fn oauth(given: Option<&Value>) -> Result<McpOAuth, String> {
+    let Some(given) = given else {
+        return Ok(McpOAuth::default());
+    };
+    let Value::Object(given) = given else {
+        return Err("oauth must be an object".to_owned());
+    };
+    let text = |key: &str| match given.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(expanded(text.trim())?)),
+        Some(_) => Err(format!("oauth: {key} must be text")),
+    };
+    let callback_port = match given.get("callbackPort") {
+        None => None,
+        Some(port) => match port.as_u64().and_then(|port| u16::try_from(port).ok()) {
+            Some(port) if port > 0 => Some(port),
+            _ => return Err("oauth: callbackPort must be a port number".to_owned()),
+        },
+    };
+    let metadata = text("authServerMetadataUrl")?;
+    if metadata
+        .as_deref()
+        .is_some_and(|url| !url.starts_with("https://"))
+    {
+        return Err("oauth: authServerMetadataUrl must use https://".to_owned());
+    }
+    Ok(McpOAuth {
+        client_id: text("clientId")?,
+        callback_port,
+        metadata,
+        scopes: text("scopes")?,
     })
 }
 

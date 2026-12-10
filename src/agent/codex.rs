@@ -89,9 +89,7 @@ impl Default for Urls {
 pub struct BrowserLogin {
     pub url: String,
     verifier: String,
-    state: String,
-    /// The server the browser comes back to; none when its port is taken.
-    listener: Option<TcpListener>,
+    callback: Callback,
     urls: Urls,
 }
 
@@ -106,7 +104,6 @@ impl BrowserLogin {
         let state: String = random(16)?.iter().map(|b| format!("{b:02x}")).collect();
         // Taken, as by another login under way, the answer is to be pasted, as in Scramjet.
         let listener = TcpListener::bind(callback).ok();
-        let listener = listener.filter(|listener| listener.set_nonblocking(true).is_ok());
         let query = form(&[
             ("response_type", "code"),
             ("client_id", CLIENT_ID),
@@ -122,15 +119,19 @@ impl BrowserLogin {
         Ok(Self {
             url: format!("{}?{query}", urls.authorize),
             verifier,
-            state,
-            listener,
+            callback: Callback::new(
+                listener,
+                "/auth/callback",
+                state,
+                "OpenAI authentication completed. You can close this window.",
+            ),
             urls,
         })
     }
 
     /// Whether the browser comes back by itself; else the address it ends on is to be pasted.
     pub fn listening(&self) -> bool {
-        self.listener.is_some()
+        self.callback.listener.is_some()
     }
 
     /// Waits for OpenAI's answer, from the browser or as `pasted`, then sets `answered`, takes
@@ -144,7 +145,7 @@ impl BrowserLogin {
         logins: &login::Logins,
         cancel: &AtomicBool,
     ) -> Result<Option<String>, String> {
-        let code = self.code(pasted, cancel)?;
+        let code = self.callback.code(pasted, cancel)?;
         answered.store(true, Ordering::Relaxed);
         let form = form(&[
             ("grant_type", "authorization_code"),
@@ -155,9 +156,43 @@ impl BrowserLogin {
         ]);
         signed_in(&self.urls, form, logins, cancel)
     }
+}
 
-    /// The authorization code, from whichever comes first: the browser or the user.
-    fn code(&self, pasted: &mpsc::Receiver<String>, cancel: &AtomicBool) -> Result<String, String> {
+/// Where a browser sign-in's answer comes from, whichever comes first: the browser coming back to
+/// the server on 127.0.0.1, or the address it ended on, pasted by the user. MCP servers' sign-ins
+/// take it too.
+pub(super) struct Callback {
+    /// None when its port is taken: the answer is to be pasted.
+    pub(super) listener: Option<TcpListener>,
+    path: &'static str,
+    pub(super) state: String,
+    /// What the page says once the code came.
+    done: String,
+}
+
+impl Callback {
+    pub(super) fn new(
+        listener: Option<TcpListener>,
+        path: &'static str,
+        state: String,
+        done: &str,
+    ) -> Self {
+        let listener = listener.filter(|listener| listener.set_nonblocking(true).is_ok());
+        Self {
+            listener,
+            path,
+            state,
+            done: done.to_owned(),
+        }
+    }
+
+    /// The authorization code, from whichever comes first: the browser or the user; what the
+    /// authorization server said when it refused.
+    pub(super) fn code(
+        &self,
+        pasted: &mpsc::Receiver<String>,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Err(login::CANCELLED.to_owned());
@@ -166,9 +201,9 @@ impl BrowserLogin {
                 return self.pasted(&text);
             }
             if let Some(Ok((connection, _))) = self.listener.as_ref().map(TcpListener::accept)
-                && let Some(code) = self.callback(connection)
+                && let Some(answer) = self.answer(connection)
             {
-                return Ok(code);
+                return answer;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -176,7 +211,7 @@ impl BrowserLogin {
 
     /// The code in what the user pasted, as Scramjet reads it: the address the browser ended
     /// on, its query, `code#state` or the code alone.
-    fn pasted(&self, text: &str) -> Result<String, String> {
+    pub(super) fn pasted(&self, text: &str) -> Result<String, String> {
         let (code, state) = parse_pasted(text);
         if state.is_some_and(|state| state != self.state) {
             return Err("the pasted address is another login's (its state differs)".to_owned());
@@ -185,8 +220,9 @@ impl BrowserLogin {
         code.ok_or_else(|| "the pasted text holds no authorization code".to_owned())
     }
 
-    /// Answers a request to the server; the code, when it is OpenAI's answer to this login.
-    fn callback(&self, mut connection: TcpStream) -> Option<String> {
+    /// Answers a request to the server; the code, or the refusal, when it is the answer to this
+    /// sign-in.
+    fn answer(&self, mut connection: TcpStream) -> Option<Result<String, String>> {
         let _ = connection.set_nonblocking(false);
         let _ = connection.set_read_timeout(Some(Duration::from_secs(2)));
         let mut head = Vec::new();
@@ -201,29 +237,40 @@ impl BrowserLogin {
         let line = head.lines().next().unwrap_or_default();
         let target = line.split(' ').nth(1).unwrap_or_default();
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        let (status, said, code) = match query_value(query, "code") {
-            _ if path != "/auth/callback" => ("404 Not Found", "Callback route not found.", None),
-            _ if query_value(query, "state").as_deref() != Some(&self.state) => {
-                ("400 Bad Request", "State mismatch.", None)
+        let refused = query_value(query, "error").map(|error| {
+            match query_value(query, "error_description").filter(|said| !said.is_empty()) {
+                Some(said) => format!("the sign-in was refused: {error} ({said})"),
+                None => format!("the sign-in was refused: {error}"),
             }
-            Some(code) if !code.is_empty() => (
-                "200 OK",
-                "OpenAI authentication completed. You can close this window.",
-                Some(code),
+        });
+        let (status, said, answer) = match (query_value(query, "code"), refused) {
+            _ if path != self.path => ("404 Not Found", "Callback route not found.".into(), None),
+            _ if query_value(query, "state").as_deref() != Some(&self.state) => {
+                ("400 Bad Request", "State mismatch.".into(), None)
+            }
+            (_, Some(refused)) => {
+                let said = format!("Scramjet: {refused}.");
+                ("200 OK", said, Some(Err(refused)))
+            }
+            (Some(code), None) if !code.is_empty() => ("200 OK", self.done.clone(), Some(Ok(code))),
+            _ => (
+                "400 Bad Request",
+                "Missing authorization code.".into(),
+                None,
             ),
-            _ => ("400 Bad Request", "Missing authorization code.", None),
         };
+        let said = said.replace('&', "&amp;").replace('<', "&lt;");
         let page = format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"><title>Scramjet</title></head>\
              <body><p>{said}</p></body></html>"
         );
-        let answer = format!(
+        let answer_page = format!(
             "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\n\
              connection: close\r\n\r\n{page}",
             page.len()
         );
-        let _ = connection.write_all(answer.as_bytes());
-        code
+        let _ = connection.write_all(answer_page.as_bytes());
+        answer
     }
 }
 
@@ -651,7 +698,7 @@ fn user_agent(name: &str, version: &str) -> String {
 }
 
 /// `future`, unless `cancel` is set first.
-fn cancellable<T, E: From<String>>(
+pub(super) fn cancellable<T, E: From<String>>(
     cancel: &AtomicBool,
     future: impl Future<Output = Result<T, E>>,
 ) -> Result<T, E> {
@@ -665,7 +712,7 @@ fn cancellable<T, E: From<String>>(
 }
 
 /// The code and state in what the user pasted.
-fn parse_pasted(text: &str) -> (Option<String>, Option<String>) {
+pub(super) fn parse_pasted(text: &str) -> (Option<String>, Option<String>) {
     let text = text.trim();
     if text.is_empty() {
         return (None, None);
@@ -686,7 +733,7 @@ fn parse_pasted(text: &str) -> (Option<String>, Option<String>) {
 }
 
 /// The value of `name` in a URL's query.
-fn query_value(query: &str, name: &str) -> Option<String> {
+pub(super) fn query_value(query: &str, name: &str) -> Option<String> {
     query.split('&').find_map(|pair| {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         (decode(key) == name).then(|| decode(value))
@@ -694,14 +741,14 @@ fn query_value(query: &str, name: &str) -> Option<String> {
 }
 
 /// `pairs` as a form encodes them (`application/x-www-form-urlencoded`).
-fn form(pairs: &[(&str, &str)]) -> String {
+pub(super) fn form(pairs: &[(&str, &str)]) -> String {
     let pairs = pairs
         .iter()
         .map(|(key, value)| format!("{}={}", encode(key), encode(value)));
     pairs.collect::<Vec<_>>().join("&")
 }
 
-fn encode(text: &str) -> String {
+pub(super) fn encode(text: &str) -> String {
     let mut encoded = String::new();
     for byte in text.bytes() {
         match byte {
@@ -737,7 +784,7 @@ pub(super) fn decode(text: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
-fn random(count: usize) -> Result<Vec<u8>, String> {
+pub(super) fn random(count: usize) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0; count];
     getrandom::getrandom(&mut bytes)
         .map_err(|error| format!("cannot get random bytes: {error}"))?;
@@ -747,7 +794,7 @@ fn random(count: usize) -> Result<Vec<u8>, String> {
 const BASE64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// `bytes` in base64url without padding, as PKCE takes them.
-fn base64url(bytes: &[u8]) -> String {
+pub(super) fn base64url(bytes: &[u8]) -> String {
     let mut text = String::new();
     for chunk in bytes.chunks(3) {
         let bits = chunk

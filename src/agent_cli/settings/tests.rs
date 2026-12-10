@@ -1,6 +1,6 @@
 use super::rows::GROUPS;
 use super::*;
-use scramjet::agent::{McpTransport, Set};
+use scramjet::agent::{McpOAuth, McpTransport, Set};
 
 #[test]
 fn each_row_is_under_one_heading() {
@@ -930,6 +930,11 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
                 "unset": {"type": "http", "url": "https://example.com/mcp",
                           "headers": {"X-Key": "${SCRAMJET_RS_TEST_UNSET}"}},
                 "old": {"type": "sse", "url": "https://example.com/sse"},
+                "signed": {"url": "https://example.com/mcp",
+                           "oauth": {"clientId": "abc", "callbackPort": 8080, "scopes": "read"}},
+                "badport": {"url": "https://example.com/mcp", "oauth": {"callbackPort": 70000}},
+                "plainmeta": {"url": "https://example.com/mcp",
+                              "oauth": {"authServerMetadataUrl": "http://example.com/meta"}},
                 "nowhere": {"type": "http"},
                 "own": {"url": "https://example.com/mcp", "headers": {"Accept": "text/html"}},
                 "nameless": {"args": ["x"]},
@@ -955,6 +960,7 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
             headers: (headers.iter())
                 .map(|(key, value)| (key.to_string(), value.to_string()))
                 .collect(),
+            oauth: McpOAuth::default(),
         },
     };
     assert_eq!(
@@ -977,6 +983,12 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
                 "https://example.com/mcp",
                 &[("Authorization", "Bearer none")]
             ),
+            http("signed", "https://example.com/mcp", &[]).with_oauth(McpOAuth {
+                client_id: Some("abc".to_owned()),
+                callback_port: Some(8080),
+                metadata: None,
+                scopes: Some("read".to_owned()),
+            }),
             program("time", "uvx", &["mcp-server-time"], &[("TZ", "UTC")]),
         ]
     );
@@ -985,6 +997,7 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
     assert_eq!(
         settings.warnings,
         [
+            warning("badport", "oauth: callbackPort must be a port number"),
             warning("nameless", "command must be the program to run"),
             warning("nowhere", "url must be the server's address"),
             warning("odd", "args must be a list of strings"),
@@ -994,6 +1007,10 @@ fn mcp_servers_are_read_as_claude_codes_entries() {
             ),
             warning("other", r#"type must be "stdio" or "http""#),
             warning("own", "headers: Accept is set by the transport"),
+            warning(
+                "plainmeta",
+                "oauth: authServerMetadataUrl must use https://"
+            ),
             warning("unset", "${SCRAMJET_RS_TEST_UNSET} is not set"),
         ]
     );
@@ -1260,6 +1277,7 @@ fn disabled_mcp_servers_are_names_saved_and_left_out_when_none() {
         transport: McpTransport::Http {
             url: "http://127.0.0.1:9/".into(),
             headers: Vec::new(),
+            oauth: McpOAuth::default(),
         },
     }]);
     assert!(settings.disabled_mcp_servers == ["b"]);

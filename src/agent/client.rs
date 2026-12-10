@@ -488,6 +488,8 @@ pub(super) struct Fetched {
     pub body: Vec<u8>,
     pub location: Option<String>,
     pub etag: Option<String>,
+    /// Its `WWW-Authenticate`, which says how a refused request is to sign in.
+    pub challenge: Option<String>,
     /// What of the request's headers may be credentials, for `said`.
     pub secrets: Vec<String>,
 }
@@ -590,6 +592,9 @@ pub(super) async fn fetch_within(
         let etag = (response.headers().get(hyper::header::ETAG))
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        let challenge = (response.headers().get(hyper::header::WWW_AUTHENTICATE))
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let mut body = response.into_body();
         let mut bytes = Vec::new();
         while let Some(frame) = body.frame().await {
@@ -611,6 +616,7 @@ pub(super) async fn fetch_within(
             body: bytes,
             location,
             etag,
+            challenge,
             secrets,
         })
     };

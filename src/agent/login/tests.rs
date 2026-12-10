@@ -158,6 +158,7 @@ fn a_renewal_that_asking_again_may_cure_fails_transiently() {
             body,
             location: None,
             etag: None,
+            challenge: None,
             secrets: Vec::new(),
         })
     };

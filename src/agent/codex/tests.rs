@@ -111,12 +111,18 @@ fn a_browser_login_takes_the_browsers_answer_then_saves_the_tokens_and_the_model
     assert_eq!(asked("code_challenge_method"), "S256");
     let challenge = base64url(&Sha256::digest(browser.verifier.as_bytes()));
     assert_eq!(asked("code_challenge"), challenge);
-    assert_eq!(asked("state"), browser.state);
+    assert_eq!(asked("state"), browser.callback.state);
     assert_eq!(asked("state").len(), 32);
     assert_eq!(asked("originator"), "scramjet");
     assert_eq!(asked("codex_cli_simplified_flow"), "true");
-    let callback = browser.listener.as_ref().unwrap().local_addr().unwrap();
-    let (state, verifier) = (browser.state.clone(), browser.verifier.clone());
+    let callback = browser
+        .callback
+        .listener
+        .as_ref()
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let (state, verifier) = (browser.callback.state.clone(), browser.verifier.clone());
     // The browser asks for another page, brings another login's answer, then this one's.
     let browsing = std::thread::spawn(move || {
         let get = |target: &str| {
@@ -355,7 +361,7 @@ fn a_device_login_says_why_it_cannot_start_and_stops_when_cancelled() {
 #[test]
 fn a_pasted_address_or_code_is_the_answer_unless_it_is_another_logins() {
     let browser = BrowserLogin::start_at(closed(), "127.0.0.1:0").unwrap();
-    let state = browser.state.clone();
+    let state = browser.callback.state.clone();
     let address =
         format!("http://localhost:1455/auth/callback?code=ac_1%2F2&scope=x&state={state}");
     for (text, code) in [
@@ -370,7 +376,7 @@ fn a_pasted_address_or_code_is_the_answer_unless_it_is_another_logins() {
         ("just-the-code", "just-the-code"),
         ("http://localhost:1455/auth/callback?code=c#fragment", "c"),
     ] {
-        assert_eq!(browser.pasted(text).unwrap(), code, "{text}");
+        assert_eq!(browser.callback.pasted(text).unwrap(), code, "{text}");
     }
     for text in [
         "",
@@ -378,7 +384,7 @@ fn a_pasted_address_or_code_is_the_answer_unless_it_is_another_logins() {
         "http://localhost:1455/auth/callback?state=x&code=c",
         "ab#other",
     ] {
-        assert!(browser.pasted(text).is_err(), "{text}");
+        assert!(browser.callback.pasted(text).is_err(), "{text}");
     }
     // Another login's answer ends the login before anything is sent.
     let (paste, pasted) = mpsc::channel();
@@ -428,7 +434,7 @@ fn a_list_that_fails_keeps_the_login_and_says_so() {
     };
     let browser = BrowserLogin::start_at(urls, "127.0.0.1:0").unwrap();
     let (paste, pasted) = mpsc::channel();
-    paste.send(format!("c#{}", browser.state)).unwrap();
+    paste.send(format!("c#{}", browser.callback.state)).unwrap();
     let scratch = scratch("unlisted");
     let logins = login::Logins {
         auth: scratch.0.join("auth.json"),
@@ -465,7 +471,7 @@ fn a_list_that_fails_keeps_the_login_and_says_so() {
     };
     let browser = BrowserLogin::start_at(urls, "127.0.0.1:0").unwrap();
     let (paste, pasted) = mpsc::channel();
-    paste.send(format!("c#{}", browser.state)).unwrap();
+    paste.send(format!("c#{}", browser.callback.state)).unwrap();
     std::fs::remove_file(&logins.auth).unwrap();
     let finished = browser.finish(&pasted, &answered, &logins, &cancel);
     assert_eq!(
@@ -508,7 +514,7 @@ fn without_npm_the_list_is_asked_for_as_the_release_known_last() {
     let log_in = || {
         let browser = BrowserLogin::start_at(urls.clone(), "127.0.0.1:0").unwrap();
         let (paste, pasted) = mpsc::channel();
-        paste.send(format!("c#{}", browser.state)).unwrap();
+        paste.send(format!("c#{}", browser.callback.state)).unwrap();
         let answered = AtomicBool::new(false);
         browser.finish(&pasted, &answered, &logins, &AtomicBool::new(false))
     };

@@ -12,7 +12,7 @@ fn support(name: &str) -> String {
     format!("{root}/tests/support/{name}")
 }
 
-fn scratch(name: &str) -> ScratchDir {
+pub(super) fn scratch(name: &str) -> ScratchDir {
     let path = std::env::temp_dir().join(format!("sjrs-mcp-{name}-{}", std::process::id()));
     ScratchDir::new(path)
 }
@@ -1145,10 +1145,10 @@ fn a_process_a_server_started_ends_with_it_after_its_parent_ended() {
 }
 
 /// The test server over HTTP, run with `env`, and the port it listens on; killed on drop.
-struct Remote(std::process::Child, u16);
+pub(super) struct Remote(std::process::Child, pub(super) u16);
 
 impl Remote {
-    fn start(env: &[(&str, String)]) -> Self {
+    pub(super) fn start(env: &[(&str, String)]) -> Self {
         use std::io::BufRead;
         let mut child = std::process::Command::new("python3")
             .arg(support("mcp_http_server.py"))
@@ -1298,9 +1298,8 @@ fn http_servers_that_cannot_be_reached_or_refuse_say_why() {
     assert_eq!((refused.as_str(), closed.as_str()), ("refused", "closed"));
     assert_eq!(
         why_refused,
-        "HTTP 401 Unauthorized ({\"error\": \"unauthorized\"}): it needs authorization, which \
-Scramjet gives it only as the headers of its entry in mcpServers (OAuth sign-in is not \
-supported yet)"
+        "it needs sign-in: /mcp login refused, or scramjet mcp login refused in a shell \
+(HTTP 401 Unauthorized ({\"error\": \"unauthorized\"}))"
     );
     assert_eq!(
         why_closed,
@@ -1309,7 +1308,8 @@ supported yet)"
     // The server echoes the header it was given.
     assert!(
         why_wrong.starts_with(
-            "HTTP 401 Unauthorized ({\"error\": \"unauthorized\", \"given\": \"[redacted]\"})"
+            "it refused the authorization its entry's headers give (HTTP 401 Unauthorized \
+({\"error\": \"unauthorized\", \"given\": \"[redacted]\"})"
         ),
         "{why_wrong}"
     );

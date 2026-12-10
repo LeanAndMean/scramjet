@@ -31,9 +31,63 @@ const SHOWN_CHARS: usize = 300;
 /// Redirects followed for one request, as rmcp's own client follows.
 const REDIRECTS: usize = 10;
 
-/// The harness's HTTP client for MCP servers.
+/// The harness's HTTP client for the MCP server `name`, with its sign-in unless its entry's
+/// headers authorize it.
 #[derive(Clone)]
-pub(super) struct Https;
+pub(super) struct Https {
+    pub name: String,
+    pub access: Option<super::oauth::Access>,
+    /// Whether its entry's headers authorize it.
+    pub authorized: bool,
+}
+
+impl Https {
+    /// The token its sign-in keeps, renewed when it is about to expire.
+    async fn token(&self) -> Result<Option<String>, Error> {
+        let Some(access) = self.access.clone() else {
+            return Ok(None);
+        };
+        apart(move || access.token()).await.map_err(failed)
+    }
+
+    /// A token in place of `rejected`, which the server refused.
+    async fn renewed(&self, rejected: String) -> Result<String, Error> {
+        let access = self.access.clone().expect("a token came from a sign-in");
+        apart(move || access.renewed(&rejected))
+            .await
+            .map_err(failed)
+    }
+
+    /// A refused request's failure: how to sign in, or that the headers' authorization was
+    /// refused.
+    fn unauthorized(&self, status: StatusCode, body: &[u8], token: bool) -> Error {
+        let said = match shown(body) {
+            said if said.is_empty() => String::new(),
+            said => format!(" ({said})"),
+        };
+        let name = &self.name;
+        let why = match (self.authorized, token) {
+            (true, _) => "it refused the authorization its entry's headers give".to_owned(),
+            (false, false) => format!(
+                "{}: /mcp login {name}, or scramjet mcp login {name} in a shell",
+                super::oauth::NEEDS_SIGN_IN
+            ),
+            (false, true) => format!(
+                "it refused the token its sign-in keeps: sign in again with /mcp login {name}"
+            ),
+        };
+        failed(format!("{why} (HTTP {status}{said})"))
+    }
+}
+
+/// `work`'s result, run on a thread of its own: a sign-in's file lock and renewal block.
+async fn apart<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || sender.send(work()));
+    (receiver.await).unwrap_or_else(|_| Err("reading its sign-in failed".to_owned()))
+}
 
 /// Why a request failed, in words.
 #[derive(Debug)]
@@ -232,18 +286,6 @@ fn shown(body: &[u8]) -> String {
     }
 }
 
-/// A refused request's failure: one asking for authorization says how to give it.
-fn unauthorized(status: StatusCode, body: &[u8]) -> Error {
-    let said = match shown(body) {
-        said if said.is_empty() => String::new(),
-        said => format!(" ({said})"),
-    };
-    failed(format!(
-        "HTTP {status}{said}: it needs authorization, which Scramjet gives it only as the \
-headers of its entry in mcpServers (OAuth sign-in is not supported yet)"
-    ))
-}
-
 /// A server of the revisions before 2026-07-28 refusing `server/discover` outside a session, as
 /// an answer rmcp's lifecycle takes to fall back to `initialize`, as its own clients give it.
 fn discover_refused(
@@ -366,23 +408,38 @@ impl StreamableHttpClient for Https {
         max_event: usize,
     ) -> Result<StreamableHttpPostResponse, Error> {
         let body = serde_json::to_vec(&message).map_err(|e| failed(e.to_string()))?;
-        let own = own(
-            session.as_deref(),
-            token,
-            &[
-                (header::CONTENT_TYPE, JSON),
-                (header::ACCEPT, "application/json, text/event-stream"),
-            ],
-        );
-        let secrets = crate::agent::redact::secrets(
-            (headers.iter())
-                .filter_map(|(name, value)| Some((name.as_str(), value.to_str().ok()?)))
-                .chain(
-                    own.iter()
-                        .map(|(name, value)| (name.as_str(), value.as_str())),
-                ),
-        );
-        let response = send(Method::POST, &uri, headers, own, body).await?;
+        let mut token = match token {
+            Some(token) => Some(token),
+            None => self.token().await?,
+        };
+        let mut renewed = false;
+        let (response, secrets) = loop {
+            let own = own(
+                session.as_deref(),
+                token.clone(),
+                &[
+                    (header::CONTENT_TYPE, JSON),
+                    (header::ACCEPT, "application/json, text/event-stream"),
+                ],
+            );
+            let secrets = crate::agent::redact::secrets(
+                (headers.iter())
+                    .filter_map(|(name, value)| Some((name.as_str(), value.to_str().ok()?)))
+                    .chain(
+                        own.iter()
+                            .map(|(name, value)| (name.as_str(), value.as_str())),
+                    ),
+            );
+            let response = send(Method::POST, &uri, headers.clone(), own, body.clone()).await?;
+            // A refused token is renewed and sent once more: the server did nothing with it.
+            match (&token, response.status()) {
+                (Some(rejected), StatusCode::UNAUTHORIZED) if self.access.is_some() && !renewed => {
+                    token = Some(self.renewed(rejected.clone()).await?);
+                    renewed = true;
+                }
+                _ => break (response, secrets),
+            }
+        };
         let status = response.status();
         if matches!(status, StatusCode::ACCEPTED | StatusCode::NO_CONTENT) {
             return Ok(StreamableHttpPostResponse::Accepted);
@@ -400,7 +457,7 @@ impl StreamableHttpClient for Https {
             let body = crate::agent::redact::redact(&String::from_utf8_lossy(&body), &secrets);
             let body = body.into_bytes();
             if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
-                return Err(unauthorized(status, &body));
+                return Err(self.unauthorized(status, &body, token.is_some()));
             }
             if let Some(answer) = discover_refused(&message, session.is_some(), status, &body) {
                 return Ok(answer);
@@ -457,6 +514,10 @@ impl StreamableHttpClient for Https {
         token: Option<String>,
         headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<(), Error> {
+        let token = match token {
+            Some(token) => Some(token),
+            None => self.token().await?,
+        };
         let own = own(Some(&session), token, &[]);
         let response = send(Method::DELETE, &uri, headers, own, Vec::new()).await?;
         match response.status() {
@@ -497,6 +558,10 @@ impl StreamableHttpClient for Https {
         if let Some(last_event) = &last_event {
             more.push((HeaderName::from_static(LAST_EVENT), last_event));
         }
+        let token = match token {
+            Some(token) => Some(token),
+            None => self.token().await?,
+        };
         let own = own(session.as_deref(), token, &more);
         let response = send(Method::GET, &uri, headers, own, Vec::new()).await?;
         let status = response.status();

@@ -9,7 +9,7 @@ use super::settings::{card_level, scramjet_level};
 use super::terminal;
 use super::text::{clip, visible};
 use super::{changelog, clipboard, completion, export, keymap, style};
-use scramjet::agent::{Agent, AgentError, McpState, Reach, SandboxMode};
+use scramjet::agent::{Agent, AgentError, MCP_NEEDS_SIGN_IN, McpState, Reach, SandboxMode};
 use std::{
     io::IsTerminal,
     path::{Path, PathBuf},
@@ -398,10 +398,12 @@ tools into its page",
     /// Claude Code's, starts one again, or all, and `/mcp enable` and `disable` too.
     fn mcp(&mut self, argument: &str) {
         match mcp_command(argument) {
-            None => return self.say("Usage: /mcp [reconnect|enable|disable [SERVER|all]]"),
-            Some(McpCommand::Reconnect(name)) => return self.reconnect(name),
+            None => return self.say(MCP_USAGE),
+            Some(McpCommand::Reconnect(name)) => return self.reconnect_mcp(name),
             Some(McpCommand::Enable(name)) => return self.enable_mcp(name, true),
             Some(McpCommand::Disable(name)) => return self.enable_mcp(name, false),
+            Some(McpCommand::Login(name)) => return self.mcp_login(name),
+            Some(McpCommand::Logout(name)) => return self.mcp_logout(name),
             Some(McpCommand::List) => {}
         }
         let servers = self.session.agent.mcp_servers();
@@ -442,6 +444,7 @@ tools into its page",
                 visible(value)
             )
         };
+        let auth = scramjet::agent::login::auth_file();
         let mut info = format!("{}\n", style::mark(style::INFO_HEADING, "MCP Servers"));
         for (server, state) in servers {
             info += "\n";
@@ -449,6 +452,9 @@ tools into its page",
                 McpState::Starting => "starting".to_owned(),
                 McpState::Ready { tools, .. } if tools.len() == 1 => "1 tool".to_owned(),
                 McpState::Ready { tools, .. } => format!("{} tools", tools.len()),
+                McpState::Failed(why) if why.starts_with(MCP_NEEDS_SIGN_IN) => {
+                    format!("needs sign-in (/mcp login {})", server.name)
+                }
                 McpState::Failed(_) => "not available".to_owned(),
             };
             let name = visible(&server.name);
@@ -458,6 +464,11 @@ tools into its page",
             );
             let (label, address) = server.address();
             info += &row(label, &address);
+            if let Some(auth) = auth.as_deref()
+                && scramjet::agent::mcp_signed_in(auth, &server)
+            {
+                info += &row("Sign-in:", "signed in (/mcp logout to remove it)");
+            }
             match &state {
                 McpState::Ready {
                     tools,
@@ -540,7 +551,7 @@ tools into its page",
         self.say_styled(style::MUTED, &said);
     }
 
-    fn reconnect(&mut self, name: Option<&str>) {
+    pub(super) fn reconnect_mcp(&mut self, name: Option<&str>) {
         if let Some(name) = name
             && self
                 .session
@@ -707,7 +718,13 @@ pub(super) enum McpCommand<'a> {
     Reconnect(Option<&'a str>),
     Enable(Option<&'a str>),
     Disable(Option<&'a str>),
+    /// With the server's name.
+    Login(&'a str),
+    Logout(&'a str),
 }
+
+const MCP_USAGE: &str =
+    "Usage: /mcp [reconnect|enable|disable [SERVER|all] | login SERVER | logout SERVER]";
 
 pub(super) fn mcp_command(argument: &str) -> Option<McpCommand<'_>> {
     let mut words = argument.split_whitespace();
@@ -719,10 +736,12 @@ pub(super) fn mcp_command(argument: &str) -> Option<McpCommand<'_>> {
         (Some(name), None) => Some(name),
         _ => return None,
     };
-    Some(match action {
-        "reconnect" => McpCommand::Reconnect(target),
-        "enable" => McpCommand::Enable(target),
-        "disable" => McpCommand::Disable(target),
+    Some(match (action, target) {
+        ("reconnect", _) => McpCommand::Reconnect(target),
+        ("enable", _) => McpCommand::Enable(target),
+        ("disable", _) => McpCommand::Disable(target),
+        ("login", Some(name)) => McpCommand::Login(name),
+        ("logout", Some(name)) => McpCommand::Logout(name),
         _ => return None,
     })
 }

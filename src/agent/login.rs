@@ -99,7 +99,9 @@ pub fn logged_in(path: &Path) -> Result<Vec<String>, String> {
         .map(|(name, _)| name.to_string())
         .filter(|name| saved.contains_key(name))
         .collect();
-    let others = saved.keys().filter(|name| !names.contains(name)).cloned();
+    let others = (saved.keys())
+        .filter(|name| !names.contains(name) && *name != super::mcp::oauth::SAVED)
+        .cloned();
     names.extend(others.collect::<Vec<_>>());
     Ok(names)
 }
@@ -444,7 +446,7 @@ fn read(path: &Path) -> Result<Map<String, Value>, String> {
 /// Runs `change` on the saved credentials holding the file's lock, and writes them when it
 /// changed them or some are held. A file that cannot be read is left as it is. With `hold`, what
 /// a full disk cannot take is held in memory (`HELD`) rather than failing the change.
-fn update<T, E: From<String>>(
+pub(super) fn update<T, E: From<String>>(
     path: &Path,
     hold: bool,
     change: impl FnOnce(&mut Map<String, Value>) -> Result<T, E>,
