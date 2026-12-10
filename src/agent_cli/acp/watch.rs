@@ -1,6 +1,6 @@
 //! `watch`: a session a terminal holds, shown read-only from its file as it grows, never opened.
 
-use super::{INVALID_PARAMS, Log, Out, Updates, lock};
+use super::{INVALID_PARAMS, Log, Out, lock, updates::Updates};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
