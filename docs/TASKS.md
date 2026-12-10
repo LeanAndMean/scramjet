@@ -18,9 +18,8 @@ Last steer: b46cd86
 
 ## Current focus
 
-The third steer of 2026-12-09's two items ([design](DESIGN.md#more-harnesses-sessions-and-orbit-first-third-steer-of-2026-12-09)), in this order:
+The third steer of 2026-12-09's item left ([design](DESIGN.md#more-harnesses-sessions-and-orbit-first-third-steer-of-2026-12-09)):
 
-- **158, more harnesses' sessions:** `reading-past-sessions` covers GitHub Copilot (VS Code's chat and Copilot CLI), Cursor (IDE and `cursor-agent`) and Gemini CLI. VS Code's chat checked against the files under the Windows `%APPDATA%\Code\User\workspaceStorage` (key names only, no content); the rest from fetched docs, dated and marked unverified, with "look at a file first". No installs, sign-ins or live requests. `src/agent/directives.md` and `docs/guide/command-sets.md` name them too.
 - **159, orbit first:** the animations listed default first (`orbit`, then the rest in their order) in `/settings`, its cycle and the guides; the enum and `Animation::ALL` move together, since the chosen one is kept as the enum's number.
 
 Item 156 is done: `LeanAndMean/scramjet-workflows` is public at `v0.1.0` (2026-12-09; later pushes need the user's ask), all seven sets (`gsd`, `archon`, `superpowers`, `speckit`, `ce`, `opsx`, `agile`) built, tried and labelled ([design](DESIGN.md#other-tools-workflows-as-command-sets-steer-of-2026-12-07); the `docs: item 156` commits have the runs, the sets' commits in `~/repos/workflows` their choices, all reviewed and kept up to `1555d38`, later ones the loop's). The harness gaps it found wait for a later steer (Open questions).

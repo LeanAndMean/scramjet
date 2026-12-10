@@ -1,6 +1,6 @@
 ---
 name: reading-past-sessions
-description: Use when earlier work on this project may hold a missing detail, in a Scramjet session or in another coding harness's (Scramjet 1, Pi, dreb, Claude Code, Codex, OpenCode, Cline, Posit Assistant), and you need where its sessions are and which fields matter.
+description: Use when earlier work on this project may hold a missing detail, in a Scramjet session or in another coding harness's (Scramjet 1, Pi, dreb, Claude Code, Codex, GitHub Copilot, Gemini CLI, Cursor, OpenCode, Cline, Posit Assistant), and you need where its sessions are and which fields matter.
 ---
 
 # Reading Past Sessions
@@ -69,6 +69,41 @@ Checked against Claude Code 2.1.259's files here, 2026-11-12.
 - A `compacted` line marks a compaction; `turn_context` gives each turn's model, `cwd` and sandbox.
 
 Checked against codex-cli 0.166's files here and its binary's names, 2026-11-12.
+
+## GitHub Copilot in VS Code
+
+In VS Code's user data: `%APPDATA%\Code\User\` on Windows, `~/.config/Code/User/` on Linux, `~/Library/Application Support/Code/User/` on macOS (`Code - Insiders` for Insiders; `--user-data-dir` moves it). A remote window (WSL, SSH, a container) keeps its chats on the desktop's side, not under `~/.vscode-server`: from WSL, look in `/mnt/c/Users/<user>/AppData/Roaming/Code/User/`. Chats are kept by workspace, in `workspaceStorage/<hash>/chatSessions/<sessionId>.json` or `.jsonl`; that `<hash>` directory's `workspace.json` names the folder (`{"folder":"file:///…"}`, `vscode-remote://wsl%2Bubuntu/home/…` for a WSL one, or `workspace` for a `.code-workspace` file): `grep -l` the `workspace.json` files for the project's path first. A window with no folder keeps its chats in `globalStorage/emptyWindowChatSessions/`.
+
+- `.json`: one object, `version` 3: `sessionId`, `creationDate` and `lastMessageDate` (milliseconds), `customTitle` when renamed, `requests[]`.
+- `.jsonl` (newer versions): a log that rebuilds that object. The first line, `{"kind":0,"v":{…}}`, is the whole state then; after it `kind` 1 sets the value at the path `k` (such as `["requests",3,"response"]`) to `v`, 2 appends `v`'s items to the array at `k` (cut at index `i` first when `i` is given), 3 deletes `k`. Replay it in a short script to read the requests.
+- Each request: `message.text` (the prompt), `timestamp`, `modelId`, `agent.id`, `isCanceled`, and `response[]`, the parts shown: those without `kind` are Markdown (`value`), `toolInvocationSerialized` a tool call (`toolId`, `invocationMessage`, `pastTenseMessage`, `toolSpecificData`), and `textEditGroup`, `thinking`, `confirmation`. `result.metadata.toolCallRounds[]` holds the model's rounds: `response`, `toolCalls[]` (`name`, `arguments`), sometimes `thinking` or `summary`.
+
+Checked against the files VS Code 1.149 left on this machine's Windows (key names only), and VS Code's `chatSessionStore.ts` and `objectMutationLog.ts` on GitHub, 2026-12-10.
+
+## GitHub Copilot CLI
+
+`~/.copilot/session-state/<session-id>/` (`COPILOT_HOME` replaces `~/.copilot`; on Windows `%USERPROFILE%\.copilot`), one directory per session: `events.jsonl`, the session's events, and `workspace.yaml`, its metadata (`cwd`, `name`, `summary`), with plans, `checkpoints/` and `files/` beside them; older versions wrote a flat `session-state/<id>.jsonl`. Not by project: `grep -l` the `workspace.yaml` files for the project's path. `~/.copilot/session-store.db` is a SQLite index of all sessions (open it read-only, as for OpenCode below).
+
+- Each line is `{id, parentId, timestamp, type, data}`. `session.start` (`data.context.cwd`, `copilotVersion`, `selectedModel`), `user.message` (`content` as typed), `assistant.message` (`content`, `toolRequests[]` with `name` and `arguments`, `reasoningText`), `tool.execution_start` and `tool.execution_complete` (`toolCallId`, `success`, `result.content`), `session.compaction_complete` (`summaryContent`), `session.model_change`, `session.shutdown`. A rewind cuts the file short rather than branching it.
+
+The layout from GitHub's Copilot CLI configuration-directory and session-data pages (docs.github.com), 2026-12-10; the events from a third-party description of version 1.0.98's files (seanthegeek.net/doubleagent), not seen here: look at a file first.
+
+## Gemini CLI
+
+`~/.gemini/tmp/<project>/chats/session-<YYYY-MM-DDTHH-MM>-<the session id's first 8 characters>.jsonl` (`GEMINI_CLI_HOME` replaces the home directory; on Windows `%USERPROFILE%\.gemini`). `<project>` is the working directory's last name, lower case with every other character as `-` (`-1`, `-2` … added when another project has it); `~/.gemini/projects.json` maps paths to these names, and each such directory's `.project_root` holds its path. Older versions named it with the path's SHA-256 in hex, which newer ones rename on start, and wrote `.json` files, one object (`sessionId`, `projectHash`, `startTime`, `lastUpdated`, `messages`). A subagent's session is `chats/<parent session id>/<id>.jsonl`. Beside `chats/`, `logs.json` holds the prompts typed and `checkpoint-<tag>.json` the checkpoints `/resume save` (or `/chat save`) made. Sessions older than 30 days are deleted by default (`general.sessionRetention`).
+
+- The first line: `sessionId`, `projectHash`, `startTime`, `kind` (`main` or `subagent`), `summary`. Then one message per line: `id`, `timestamp`, `type` (`user`, `gemini`, `info`, `error`, `warning`), `content` (a string or Gemini parts such as `{"text":…}`); a `gemini` one also has `toolCalls[]` (`name`, `args`, `result`, `status`), `thoughts`, `tokens` and `model`.
+- `{"$set":{…}}` updates the session's fields, `{"$patch":{…}}` a message by its `id` (`removeIds` drops messages), and `{"$rewindTo":<id>}` drops that message and every one after it.
+
+From Gemini CLI's `docs/cli/session-management.md` and its source (`chatRecordingService.ts`, `chatRecordingTypes.ts`, `storage.ts`, `projectRegistry.ts`, `logger.ts`) on GitHub's `main` after v0.73.0, 2026-12-10; not seen here: look at a file first.
+
+## Cursor
+
+The IDE: a SQLite database, `globalStorage/state.vscdb` in Cursor's user data (`%APPDATA%\Cursor\User\` on Windows, `~/.config/Cursor/User/` on Linux, capital C, `~/Library/Application Support/Cursor/User/` on macOS), table `cursorDiskKV`: keys `composerData:<chat id>` hold a chat and `bubbleId:<chat id>:<message id>` its messages. It can be gigabytes: open it read-only (as for OpenCode below) and select by key (`WHERE key LIKE 'composerData:%'`) rather than dumping it.
+
+Agent chats, the IDE's and the `cursor-agent` CLI's: `~/.cursor/projects/<project>/agent-transcripts/`, one JSONL file per chat (`<id>.jsonl`, or `<id>/<id>.jsonl`), the prompts, replies, tool calls and results one per line; `<project>` is made from the project's absolute path. `cursor-agent` also keeps `~/.cursor/chats/<MD5 of the directory>/<chat id>/store.db`, a SQLite file per chat whose contents are partly protobuf: read the transcript instead.
+
+From Cursor's forum (forum.cursor.com: its staff's and users' posts on where chats are kept) and third-party descriptions, 2026-12-10, not seen here; Cursor documents none of it, and the transcripts' line shape is unknown: look at a file first.
 
 ## OpenCode
 

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.488.0 — Copilot's, Gemini CLI's and Cursor's sessions
+
+### Added
+
+- The built-in `reading-past-sessions` skill now says where GitHub Copilot (its chat in VS Code, and Copilot CLI), Gemini CLI and Cursor (its IDE and `cursor-agent`) keep a project's chats and which fields matter, so the agent can read your history from them. VS Code's is checked against real files; the others come from their documentation and source, dated, and tell the agent to look at a file first.
+
 ## 2.487.0 — Orbit by default
 
 ### Changed
