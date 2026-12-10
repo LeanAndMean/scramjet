@@ -167,17 +167,6 @@ pub fn left_out(path: &Path, owner: u32) -> String {
     )
 }
 
-/// Whether `metadata` is of a file a program can be run from.
-pub fn executable(metadata: &Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    metadata.is_file()
-}
-
 /// An XDG base directory: `$variable` when it is an absolute path, else `under_home` in the home
 /// directory (`%USERPROFILE%` on Windows, which keeps the same layout).
 pub fn base_directory(variable: &str, under_home: &str) -> Option<PathBuf> {

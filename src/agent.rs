@@ -2332,7 +2332,8 @@ apply to it; only those whose cost is known count toward the ${most}",
     }
 
     /// The window automatic compaction checks; `None` skips the check.
-    pub fn set_context_window(&mut self, window: Option<u64>) {
+    #[cfg(test)]
+    pub(crate) fn set_context_window(&mut self, window: Option<u64>) {
         self.info.window = window;
     }
 

@@ -1,4 +1,8 @@
+#[cfg(unix)]
+use super::process::{COMMAND_VARIABLE, left_running, run_command};
+use super::process::{OUTPUT_TAIL_BYTES, output_tail};
 use super::*;
+use std::time::Instant;
 
 fn call(name: &str, arguments: Value) -> Call<'_> {
     Call { name, arguments }
