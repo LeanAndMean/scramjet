@@ -10617,7 +10617,7 @@ fn mcp_config_gives_a_runs_servers_and_strict_mcp_config_only_those() {
     let given = serde_json::json!({"mcpServers": {"task": entry}});
     std::fs::write(&file, given.to_string()).unwrap();
     // The tools the run's first line lists, or what it says on stderr when it does not start.
-    let run = |arguments: &[&str]| {
+    let run_with = |environment: &str, arguments: &[&str]| {
         let output = program(&binary())
             .args([
                 "-p",
@@ -10629,6 +10629,7 @@ fn mcp_config_gives_a_runs_servers_and_strict_mcp_config_only_those() {
             ])
             .args(arguments)
             .arg("hi")
+            .env("SCRAMJET_MCP_CONFIG", environment)
             .env("XDG_CONFIG_HOME", &config)
             .env("XDG_STATE_HOME", scratch.0.join("state"))
             .env("SCRAMJET_OFFLINE", "1")
@@ -10647,7 +10648,34 @@ fn mcp_config_gives_a_runs_servers_and_strict_mcp_config_only_those() {
             None => Err(String::from_utf8(output.stderr).unwrap()),
         }
     };
+    let run = |arguments: &[&str]| run_with("", arguments);
     let file = file.to_str().unwrap();
+    // SCRAMJET_MCP_CONFIG adds files as PATH lists them; one missing warns and stops nothing.
+    let listed = std::env::join_paths([file, "missing.json"]).unwrap();
+    let listed = listed.to_str().unwrap();
+    assert_eq!(
+        run_with(listed, &["-nt"]).unwrap()[..2],
+        ["mcp_search", "mcp_call"]
+    );
+    let login = program(&binary())
+        .args(["mcp", "login", "other"])
+        .env("SCRAMJET_MCP_CONFIG", listed)
+        .env("XDG_CONFIG_HOME", &config)
+        .env("XDG_STATE_HOME", scratch.0.join("state"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let error = String::from_utf8(login.stderr).unwrap();
+    assert!(
+        error.contains("SCRAMJET_MCP_CONFIG missing.json: "),
+        "{error}"
+    );
+    assert!(
+        error.contains(
+            "no MCP server is named other; the settings and SCRAMJET_MCP_CONFIG list saved, task"
+        ),
+        "{error}"
+    );
     // `-nt` leaves the MCP tools, as Claude Code's `--tools ""`.
     let tools = run(&["-nt"]).unwrap();
     assert_eq!(tools[..2], ["mcp_search", "mcp_call"], "{tools:?}");

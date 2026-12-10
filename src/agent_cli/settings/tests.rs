@@ -1095,6 +1095,50 @@ fn mcp_config_servers_are_over_the_settings_and_kept_at_reload() {
 }
 
 #[test]
+fn environment_servers_are_files_as_in_path_or_json_and_warn_rather_than_stop() {
+    let scratch = Scratch::new("mcp-environment");
+    let write = |name: &str, text: &str| std::fs::write(scratch.0.join(name), text).unwrap();
+    write(
+        "one.json",
+        r#"{"mcpServers": {"a": {"command": "one"}, "b": {"command": "b"}}}"#,
+    );
+    write("two.json", r#"{"mcpServers": {"a": {"command": "two"}}}"#);
+    write("bad.json", r#"{"servers": {}}"#);
+    let joined = std::env::join_paths(["one.json", "", "missing.json", "bad.json", "two.json"]);
+    let mut warnings = Vec::new();
+    let servers = mcp::environment_servers(&joined.unwrap(), &scratch.0, &mut warnings);
+    let commands: Vec<_> = (servers.iter())
+        .map(|server| match &server.transport {
+            McpTransport::Program { command, .. } => format!("{} {command}", server.name),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert_eq!(commands, ["b b", "a two"]);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[0].starts_with("SCRAMJET_MCP_CONFIG missing.json: "));
+    assert!(warnings[0].ends_with("; ignored"));
+    assert_eq!(
+        warnings[1],
+        r#"SCRAMJET_MCP_CONFIG bad.json: needs "mcpServers", an object of servers by name, as .mcp.json has; ignored"#
+    );
+
+    let json = r#" {"mcpServers": {"c": {"type": "http", "url": "https://c.test/mcp"}}}"#;
+    let servers = mcp::environment_servers(json.as_ref(), &scratch.0, &mut warnings);
+    assert_eq!(servers[0].name, "c");
+
+    // Over the settings' server of its name, and a disabled one stays disabled.
+    let mut settings = settings_with(
+        &scratch,
+        r#"{"mcpServers": {"a": {"command": "a"}}, "disabledMcpServers": ["a"]}"#,
+    );
+    settings.add_servers(mcp_config(r#"{"mcpServers": {"a": {"command": "env"}}}"#, "x").unwrap());
+    assert_eq!(settings.mcp_servers.len(), 1);
+    assert!(matches!(&settings.mcp_servers[0].transport,
+        McpTransport::Program { command, .. } if command == "env"));
+    assert_eq!(settings.disabled_mcp_servers, ["a"]);
+}
+
+#[test]
 fn skills_and_themes_are_paths_from_home_or_the_settings_directory() {
     let scratch = Scratch::new("skills");
     let settings = settings_with(

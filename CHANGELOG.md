@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.492.0 — MCP servers from SCRAMJET_MCP_CONFIG
+
+### Added
+
+- `SCRAMJET_MCP_CONFIG` adds MCP servers for every run, as `--mcp-config` takes them: the JSON itself, or `.mcp.json`-shaped files separated as in `PATH`, so a cluster's modulefile can set them. A file that cannot be read is a warning, `/mcp disable` keeps one of them off, and `scramjet mcp login` signs in to them too.
+
 ## 2.491.0 — MCP servers with an unset variable
 
 ### Changed

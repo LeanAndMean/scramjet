@@ -352,6 +352,7 @@ impl Settings {
         let path =
             scramjet::agent::login::config_directory().map(|config| config.join("settings.json"));
         let mut settings = Self::read_with(path, packages::clones(), cloning);
+        settings.with_environment_servers();
         let records = scramjet::agent::records_directory().ok();
         settings.recall = records.map(|state| state.join("last-used-models.json"));
         settings
@@ -384,6 +385,23 @@ impl Settings {
         }
         self.with_servers(&run_mcp.0);
         self.run_mcp = run_mcp;
+    }
+
+    /// `SCRAMJET_MCP_CONFIG`'s servers, over the settings' of their names; unlike
+    /// `--mcp-config`'s, those `disabledMcpServers` names stay disabled.
+    fn with_environment_servers(&mut self) {
+        let Some(given) = std::env::var_os("SCRAMJET_MCP_CONFIG") else {
+            return;
+        };
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let servers = mcp::environment_servers(&given, &cwd, &mut self.warnings);
+        self.add_servers(servers);
+    }
+
+    fn add_servers(&mut self, servers: Vec<McpServer>) {
+        let given = |name: &String| servers.iter().any(|server| &server.name == name);
+        self.mcp_servers.retain(|server| !given(&server.name));
+        self.mcp_servers.extend(servers);
     }
 
     /// Puts `servers` in place of the MCP servers of the same names, enabled.
@@ -419,6 +437,7 @@ impl Settings {
                 (self.retries_given, self.project) = (retries_given, project);
                 self.apply(&object);
                 self.apply_project();
+                self.with_environment_servers();
                 self.set_run_mcp(run_mcp);
             }
             Err(error) => self.warnings = vec![format!("{error}; kept as they were")],

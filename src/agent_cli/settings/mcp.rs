@@ -2,6 +2,8 @@
 use scramjet::agent::{McpOAuth, McpServer, McpTransport};
 use serde_json::Value;
 use std::cell::RefCell;
+use std::ffi::OsStr;
+use std::path::Path;
 
 /// The settings' `mcpServers` (`given`) at `path`, each entry it cannot take named in `warnings`.
 pub(super) fn servers(given: &Value, path: &str, warnings: &mut Vec<String>) -> Vec<McpServer> {
@@ -36,6 +38,46 @@ pub(in crate::agent_cli) fn mcp_config(text: &str, what: &str) -> Result<Vec<Mcp
             mcp_server(name, entry).map_err(|why| format!("{what}: mcpServers: {name}: {why}"))
         })
         .collect()
+}
+
+/// `SCRAMJET_MCP_CONFIG`'s servers (`given`): what `--mcp-config` takes, inline JSON or files
+/// separated as in `PATH` (relative ones from `cwd`), a later one over an earlier one of its
+/// name. One that cannot be read is a warning, so that a modulefile's mistake stops no start.
+pub(super) fn environment_servers(
+    given: &OsStr,
+    cwd: &Path,
+    warnings: &mut Vec<String>,
+) -> Vec<McpServer> {
+    const WHAT: &str = "SCRAMJET_MCP_CONFIG";
+    let configs: Vec<(String, String)> = match given.to_str() {
+        Some(json) if json.trim_start().starts_with('{') => vec![(json.to_owned(), WHAT.into())],
+        _ => (std::env::split_paths(given).filter(|file| !file.as_os_str().is_empty()))
+            .filter_map(|file| {
+                let what = format!("{WHAT} {}", file.display());
+                let path = crate::agent_cli::given_path(&file.to_string_lossy(), cwd);
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => Some((text, what)),
+                    Err(error) => {
+                        warnings.push(format!("{what}: {error}; ignored"));
+                        None
+                    }
+                }
+            })
+            .collect(),
+    };
+    let mut servers: Vec<McpServer> = Vec::new();
+    for (text, what) in configs {
+        match mcp_config(&text, &what) {
+            Ok(given) => {
+                for server in given {
+                    servers.retain(|known| known.name != server.name);
+                    servers.push(server);
+                }
+            }
+            Err(error) => warnings.push(format!("{error}; ignored")),
+        }
+    }
+    servers
 }
 
 /// An entry of `mcpServers`, as Claude Code's: `command`, with `args` and `env`, or for a server

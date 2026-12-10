@@ -26,7 +26,7 @@ pub(super) fn run(command: &str, arguments: &[String]) -> Option<Result<(), Stri
     })
 }
 
-/// The server the settings name `name`.
+/// The server the settings or `SCRAMJET_MCP_CONFIG` name `name`.
 fn server(name: &str) -> Result<McpServer, String> {
     let settings = Settings::load();
     for warning in &settings.warnings {
@@ -37,10 +37,17 @@ fn server(name: &str) -> Result<McpServer, String> {
         return Ok(server.clone());
     }
     let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+    let (listing, key) = match std::env::var_os("SCRAMJET_MCP_CONFIG") {
+        Some(_) => (
+            "the settings and SCRAMJET_MCP_CONFIG list",
+            "mcpServers, SCRAMJET_MCP_CONFIG",
+        ),
+        None => ("the settings list", "mcpServers"),
+    };
     Err(match names.is_empty() {
-        true => format!("no MCP server is named {name}: the settings list none (mcpServers)"),
+        true => format!("no MCP server is named {name}: {listing} none ({key})"),
         false => format!(
-            "no MCP server is named {name}; the settings list {}",
+            "no MCP server is named {name}; {listing} {}",
             names.join(", ")
         ),
     })

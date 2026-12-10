@@ -265,9 +265,10 @@ but to NO_PROXY's hosts and this machine.
                          inline, holding {\"mcpServers\": {…}} as .mcp.json does, its
                          entries as the settings' mcpServers takes them (repeatable); with
                          the settings' servers, over those of the same names; nothing is
-                         saved
+                         saved. SCRAMJET_MCP_CONFIG takes the same for every run, files
+                         separated as in PATH, over the settings' and under these
   --strict-mcp-config    only the MCP servers --mcp-config gives: none of the settings'
-                         mcpServers; alone, no MCP servers
+                         mcpServers or SCRAMJET_MCP_CONFIG's; alone, no MCP servers
   --ask                  ask before each bash command and each write or edit outside the
                          project (answer `a` to stop asking until exit); by default tool
                          calls run without asking. Bash is not sandboxed
