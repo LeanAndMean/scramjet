@@ -575,6 +575,12 @@ to a larger-context model)"
         // After the results, so one reply's results stay a chain (see `destination`).
         self.add_guidance(&items, ui)?;
         self.save_command()?;
+        // As Claude Code's, where a tool's hook's `continue: false` ends the turn with no `Stop`
+        // hooks, and what the user queued goes as the next prompt.
+        if self.hook_stop.take().is_some() {
+            self.compact_when_full(ui, cancel)?;
+            return Ok(true);
+        }
         if ends {
             self.compact_when_full(ui, cancel)?;
             return Ok(!(self.continue_queued(ui, cancel)? || self.stop_hooks_go_on(ui, cancel)?));

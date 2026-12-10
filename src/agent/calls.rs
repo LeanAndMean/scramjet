@@ -173,6 +173,7 @@ impl Agent {
             },
             project: self.config.root.clone(),
             agent: None,
+            stopped: self.hook_stop.clone(),
         })
     }
 
@@ -203,6 +204,7 @@ impl Agent {
     /// Starts running a reply's `calls`: together when they can (`together`), else one after
     /// another.
     pub(super) fn start_calls(&self, calls: Vec<Value>, ui: &mut dyn AgentUi) -> Calls {
+        self.hook_stop.take();
         let run = match self.together(&calls) {
             Some(_) => {
                 let together = ui.running_calls(calls.len());
@@ -229,7 +231,8 @@ impl Agent {
     }
 
     /// Runs `calls` on to their end, adding their results; returns whether the turn ends after
-    /// them, as it does when every call ends it (as in Pi). When `ui` asks for a pause, the
+    /// them, as it does when every call ends it (as in Pi). A tool's hook saying `continue:
+    /// false` leaves the calls after its own not run (`hook_stop`), for the turn to end on. When `ui` asks for a pause, the
     /// calls are kept in `self.calls` and the turn returns `AgentError::Paused`, those running
     /// going on meanwhile.
     pub(super) fn run_calls(
@@ -305,6 +308,12 @@ impl Agent {
                     ends &= ends_turn;
                     self.add_result(item, &output, ran, ui)?;
                     next += 1;
+                    if self.hook_stop.is_set() {
+                        for item in &items[next..] {
+                            self.not_run(item, ui)?;
+                        }
+                        break;
+                    }
                     if cancel.load(Ordering::Relaxed) {
                         // Every call gets a result, as in Pi, or the next request is refused.
                         for item in &items[next..] {

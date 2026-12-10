@@ -1,0 +1,25 @@
+{
+  "size": "100x30",
+  "settings": {
+    "hooks": {
+      "PostToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "case $(cat) in *FAILED*) echo '{\"continue\": false, \"stopReason\": \"The build failed: fix it before going on\"}';; esac"}]}
+      ],
+      "Stop": [
+        {"hooks": [{"type": "command", "command": "echo 'Stop hooks do not run after continue: false' >&2; exit 2"}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"call": "bash", "arguments": {"command": "echo build FAILED"}}],
+    [{"text": "The build failed; I stopped as the hook asked."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "build it\r"},
+    {"until": "fix it before going on"},
+    {"sleep": 0.8},
+    {"shot": "stopped"}
+  ]
+}

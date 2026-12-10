@@ -802,6 +802,8 @@ pub struct Agent {
     /// The settings' hooks, run around the agent's tools and its subagents', as prompts are sent,
     /// as turns end and as sessions start and end (`set_hooks`).
     hooks: Arc<Hooks>,
+    /// Where a tool's hook leaves `continue: false` for the calls' loop to end the turn on.
+    hook_stop: hooks::Stopped,
     /// How the session began since `SessionStart` hooks last ran: `startup`, `resume`, `fork`,
     /// `clear` or `compact`.
     session_start: Option<&'static str>,
@@ -1036,6 +1038,7 @@ impl Agent {
             model_scope: Vec::new(),
             hide_credentials: false,
             hooks: Arc::default(),
+            hook_stop: hooks::Stopped::default(),
             session_start: Some(match (forked, conversation.is_empty()) {
                 (true, _) => "fork",
                 (false, true) => "startup",

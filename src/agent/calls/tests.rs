@@ -2931,3 +2931,93 @@ fn subagent_start_and_stop_hooks_tell_the_subagent_and_keep_it_going() {
         ui.shown
     );
 }
+
+#[test]
+fn a_tools_hook_saying_continue_false_ends_the_turn_after_the_call() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        // Not offered, so the calls run one after another and the second is left.
+        tool_calls(&[
+            ("bash", json!({"command": "touch made"})),
+            ("nope", json!({})),
+        ]),
+        stream(&fixture::text_events("done", fixture::known_usage())),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "hook-continue");
+    let root = agent.root().to_owned();
+    let stop = r#"cat > /dev/null; echo '{"continue": false, "stopReason": "Build failed"}'"#;
+    let settings = json!({
+        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": stop}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": "touch stop-ran"}]}],
+    });
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    let cancel = AtomicBool::new(false);
+    agent.turn("go", &mut ui, &cancel).unwrap();
+    assert!(root.join("made").exists());
+    assert!(!root.join("stop-ran").exists());
+    let stopped = "A PreToolUse:Bash hook stopped the turn: Build failed";
+    assert!(
+        ui.shown.contains(&format!("notice {stopped}")),
+        "{:?}",
+        ui.shown
+    );
+    agent.turn("again", &mut ui, &cancel).unwrap();
+    let bodies = server.join().unwrap();
+    assert_eq!(bodies.len(), 2);
+    let results = outputs(&bodies[1]);
+    assert!(results[0].1.ends_with(stopped), "{}", results[0].1);
+    assert_eq!(results[1].1, NOT_RUN);
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn a_subagents_tool_hook_saying_continue_false_ends_only_the_subagent() {
+    let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
+    let (endpoint, server) = serve(vec![
+        tool_call(
+            "call_1",
+            subagent::NAME,
+            json!({"agent":"looker","task":"Look"}),
+        ),
+        tool_call("call_2", "bash", json!({"command": "echo looked"})),
+        reply("done"),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "subagent-continue");
+    let agents = agent.root().join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = "---\nname: looker\ndescription: Looks\ntools: bash\n---\n";
+    std::fs::write(agents.join("looker.md"), file).unwrap();
+    agent.agents_directories = vec![agents];
+    let stop = r#"cat > /dev/null; echo '{"continue": false}'"#;
+    let settings = json!({
+        "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": stop}]}],
+    });
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let bodies = server.join().unwrap();
+    assert_eq!(bodies.len(), 3);
+    let child = bodies[2]["input"].to_string();
+    assert!(!child.contains("hook stopped the turn"), "{child}");
+    assert_eq!(
+        agent
+            .conversation()
+            .last()
+            .map(crate::agent::message_text)
+            .as_deref(),
+        Some("done")
+    );
+    let shown = "notice A PostToolUse:Bash hook stopped the turn.";
+    assert!(
+        ui.shown.iter().any(|text| text.contains(shown)),
+        "{:?}",
+        ui.shown
+    );
+}

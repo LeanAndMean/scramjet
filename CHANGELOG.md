@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.500.0 — Hooks that end the turn after a tool call
+
+### Added
+
+- A `PreToolUse`, `PostToolUse` or `PostToolUseFailure` hook's `continue: false` ends the turn after the call, as in Claude Code: the call still runs, those after it in the reply do not, no `Stop` hook runs, and its `stopReason` is shown and kept in the call's result; in a subagent only that subagent finishes ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.499.0 — Hooks as you stop a turn
 
 ### Added

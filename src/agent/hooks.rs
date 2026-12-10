@@ -615,6 +615,29 @@ pub(super) struct Bound {
     pub project: PathBuf,
     /// The subagent the calls are of, if any: its `agent_id` and `agent_type`.
     pub agent: Option<(String, String)>,
+    /// Set by a tool's hook saying `continue: false`, with its `stopReason`: the turn (or the
+    /// subagent) ends after the calls.
+    pub stopped: Stopped,
+}
+
+/// Where a tool's hook leaves `continue: false`'s reason for the loop running the calls.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Stopped(Arc<std::sync::Mutex<Option<String>>>);
+
+impl Stopped {
+    fn set(&self, reason: String) {
+        let mut stopped = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        stopped.get_or_insert(reason);
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// The reason a hook stopped the calls with, if one did, leaving none.
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
 }
 
 /// What one hook's run says, as Claude Code reads its exit code and output.
@@ -645,6 +668,7 @@ impl Bound {
         let id = format!("{}-{number}", std::process::id());
         Self {
             agent: Some((id, agent.to_owned())),
+            stopped: Stopped::default(),
             ..self.clone()
         }
     }
@@ -652,6 +676,8 @@ impl Bound {
     /// Runs `call` in `cwd` with `run` between the hooks matching it: `PreToolUse` before, which
     /// may block it, change its arguments or ask the user; `PostToolUse` after, or
     /// `PostToolUseFailure` for a failed result, which may tell the model more or replace it.
+    /// Either may say `continue: false`, which does not block the call but ends the turn after
+    /// it (`stopped`), its `stopReason` told to the user and kept in the result.
     pub fn around(
         &self,
         call: &Call,
@@ -662,6 +688,7 @@ impl Bound {
     ) -> (Output, Usage) {
         let names = names(call);
         let mut told: Vec<String> = Vec::new();
+        let mut stops: Vec<String> = Vec::new();
         let changed;
         let mut call = call;
         let before = self.hooks.matching(Event::PreToolUse, call, &names, cwd);
@@ -678,18 +705,20 @@ impl Bound {
                 &mut |text| ui.notice(text),
                 cancel,
             );
+            stops.extend(stop_of(&label, &said));
             let blocked: Vec<&str> = (said.iter())
                 .filter_map(|said| said.blocking.as_deref())
                 .collect();
             if !blocked.is_empty() {
-                return (Output::failure(blocked.join("\n")), Usage::default());
+                let output = Output::failure(blocked.join("\n"));
+                return (self.stopping_with(output, stops, ui), Usage::default());
             }
             let decided = |decision| said.iter().find(|said| said.decision == Some(decision));
             if let Some(asking) = decided("ask") {
                 let reason = asking.reason.clone().unwrap_or_default();
                 if !ask(call, &reason, cwd, ui, cancel) {
-                    let text = "The user denied this tool call.";
-                    return (Output::failure(text.to_owned()), Usage::default());
+                    let output = Output::failure("The user denied this tool call.".to_owned());
+                    return (self.stopping_with(output, stops, ui), Usage::default());
                 }
             }
             if let Some(updated) = said.iter().find_map(|said| said.updated.clone()) {
@@ -723,7 +752,7 @@ impl Bound {
                 _ => input["tool_response"] = tool_response(call, &output, cwd),
             }
             input["duration_ms"] = json!(took.as_millis() as u64);
-            for said in self.run(
+            let said = self.run(
                 event,
                 &label,
                 &after,
@@ -731,7 +760,9 @@ impl Bound {
                 cwd,
                 &mut |text| ui.notice(text),
                 cancel,
-            ) {
+            );
+            stops.extend(stop_of(&label, &said));
+            for said in said {
                 if let Some(replaced) = said.output.as_ref().and_then(output_text) {
                     output.text = replaced;
                 }
@@ -742,7 +773,26 @@ impl Bound {
         if !told.is_empty() {
             output.text = format!("{}\n\n{}", output.text.trim_end(), told.join("\n"));
         }
-        (output, usage)
+        (self.stopping_with(output, stops, ui), usage)
+    }
+
+    /// `output` with what `stops`, the tools' hooks' `continue: false`, say: told to the user
+    /// and the model, the first one's reason left in `stopped` for the turn to end on.
+    fn stopping_with(
+        &self,
+        mut output: Output,
+        stops: Vec<String>,
+        ui: &mut dyn AgentUi,
+    ) -> Output {
+        let Some(first) = stops.first() else {
+            return output;
+        };
+        for stop in &stops {
+            ui.notice(stop);
+        }
+        output.text = format!("{}\n\n{}", output.text.trim_end(), stops.join("\n"));
+        self.stopped.set(first.clone());
+        output
     }
 
     /// Runs the `UserPromptSubmit` hooks on `prompt`, as typed: what they tell the model, or
@@ -1210,6 +1260,15 @@ fn run_hook(
 
 /// What hooks that ran as a prompt was sent tell the model: what they printed, and their
 /// `additionalContext`.
+/// What a tool's hooks' `continue: false` says, if one said it.
+fn stop_of(label: &str, said: &[Said]) -> Option<String> {
+    let reason = said.iter().find_map(|said| said.stop.as_deref())?;
+    Some(match reason {
+        "" => format!("A {label} hook stopped the turn."),
+        reason => format!("A {label} hook stopped the turn: {reason}"),
+    })
+}
+
 fn told(label: &str, said: Vec<Said>) -> Vec<String> {
     let mut told = Vec::new();
     for said in said {

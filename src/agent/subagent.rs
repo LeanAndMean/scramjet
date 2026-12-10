@@ -1972,6 +1972,10 @@ uncommitted.",
                 "output":output.sent()}),
             );
         }
+        // Only this child ends, as in Claude Code, its output what it last said.
+        if (hooks.as_ref()).is_some_and(|hooks| hooks.stopped.take().is_some()) {
+            return run;
+        }
         let touched = std::mem::take(&mut *touched.lock().unwrap_or_else(|e| e.into_inner()));
         let mut problems = Vec::new();
         let brought = guidance::bring_in(
