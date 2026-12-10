@@ -1,0 +1,29 @@
+{
+  "size": "100x34",
+  "settings": {
+    "hooks": {
+      "UserPromptSubmit": [
+        {"hooks": [{"type": "command", "command": "case $(cat) in *password*) echo '{\"decision\": \"block\", \"reason\": \"Prompts with passwords are not sent\"}';; *) echo 'The branch is main.';; esac"}]}
+      ],
+      "Stop": [
+        {"hooks": [{"type": "command", "command": "case $(cat) in *'\"stop_hook_active\":true'*) exit 0;; esac; echo 'Run the tests before finishing' >&2; exit 2"}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"text": "Done, on main."}],
+    [{"call": "bash", "arguments": {"command": "echo tests pass"}}],
+    [{"text": "The tests pass."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "my password is hunter2\r"},
+    {"until": "Original prompt"},
+    {"sleep": 0.3},
+    {"type": "tidy up\r"},
+    {"until": "The tests pass."},
+    {"sleep": 0.5},
+    {"shot": "after"}
+  ]
+}

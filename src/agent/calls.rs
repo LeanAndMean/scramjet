@@ -162,7 +162,7 @@ impl Agent {
     }
 
     /// The settings' hooks with what their input says of the session, if there are any.
-    fn bound_hooks(&self) -> Option<hooks::Bound> {
+    pub(super) fn bound_hooks(&self) -> Option<hooks::Bound> {
         (!self.hooks.is_empty() && !super::bare()).then(|| hooks::Bound {
             hooks: self.hooks.clone(),
             session_id: self.session.id(),

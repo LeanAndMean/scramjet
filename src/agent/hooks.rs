@@ -1,9 +1,9 @@
 //! Claude Code's hooks: the user's commands that its `hooks` setting runs before and after the
-//! agent's tools and its subagents', given the call as JSON on their input, and able to block it,
-//! change its input, ask the user, replace its result or tell the model more.
+//! agent's tools and its subagents', as a prompt is sent and as a turn ends, given what happens as
+//! JSON on their input, and able to block it, change it, ask the user or tell the model more.
 
 use super::tools::{self, Call, Output};
-use super::{AgentUi, Answer, Usage, mcp, subagent};
+use super::{Agent, AgentError, AgentUi, Answer, PROBE, Usage, mcp, subagent};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,14 +11,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"];
+pub const EVENTS: [&str; 6] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "UserPromptSubmit",
+    "Stop",
+    "StopFailure",
+];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 32] = [
+const NOT_RUN: [&str; 29] = [
     "SessionStart",
     "Setup",
     "InstructionsLoaded",
-    "UserPromptSubmit",
     "UserPromptExpansion",
     "PreSkillShellCommand",
     "MessageDisplay",
@@ -30,8 +36,6 @@ const NOT_RUN: [&str; 32] = [
     "SubagentStop",
     "TaskCreated",
     "TaskCompleted",
-    "Stop",
-    "StopFailure",
     "Interrupt",
     "TeammateIdle",
     "ConfigChange",
@@ -52,6 +56,12 @@ const NOT_RUN: [&str; 32] = [
 /// Claude Code's time limit for a command hook.
 const TIMEOUT: Duration = Duration::from_secs(600);
 
+/// Claude Code's time limit for a `UserPromptSubmit` hook, which holds up every prompt.
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How many times in a row `Stop` hooks may keep a turn going, as Claude Code caps them.
+pub(super) const STOP_BLOCKS: usize = 8;
+
 /// The most of a hook's output that is read.
 const OUTPUT_BYTES: u64 = 64 * 1024;
 
@@ -60,17 +70,35 @@ enum Event {
     PreToolUse,
     PostToolUse,
     PostToolUseFailure,
+    UserPromptSubmit,
+    Stop,
+    StopFailure,
 }
 
 impl Event {
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 6] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
+        Self::UserPromptSubmit,
+        Self::Stop,
+        Self::StopFailure,
     ];
 
     fn name(self) -> &'static str {
         EVENTS[self as usize]
+    }
+
+    /// Whether its matcher is read: Claude Code runs every hook of an event without one.
+    fn matched(self) -> bool {
+        !matches!(self, Self::UserPromptSubmit | Self::Stop)
+    }
+
+    fn timeout(self) -> Duration {
+        match self {
+            Self::UserPromptSubmit => PROMPT_TIMEOUT,
+            _ => TIMEOUT,
+        }
     }
 }
 
@@ -85,9 +113,13 @@ enum Matcher {
 impl Matcher {
     /// As Claude Code reads one: none, `""` or `*` matches every tool, names (letters, digits,
     /// `_`, `-` and spaces) between `|` or `,` are names, anything else a regular expression
-    /// found anywhere in the name.
-    fn read(matcher: &str) -> Result<Self, String> {
-        let names = |c: char| c.is_ascii_alphanumeric() || "_|, -".contains(c);
+    /// found anywhere in the name. `narrow`, as for `StopFailure`, takes only letters, digits,
+    /// `_` and `|` as names.
+    fn read(matcher: &str, narrow: bool) -> Result<Self, String> {
+        let names = |c: char| match narrow {
+            true => c.is_ascii_alphanumeric() || "_|".contains(c),
+            false => c.is_ascii_alphanumeric() || "_|, -".contains(c),
+        };
         match matcher.trim() {
             "" | "*" => Ok(Self::All),
             names_only if names_only.chars().all(names) => Ok(Self::Names(
@@ -320,14 +352,25 @@ impl Hooks {
 
     /// The commands run for `event` on `call`, whose tool has `names`, each handler once.
     fn matching(&self, event: Event, call: &Call, names: &[String], cwd: &Path) -> Vec<&Command> {
+        self.found(event, names, |rule| rule.matches(call, names, cwd))
+    }
+
+    /// The commands run for `event`, an event not of a tool, on `value`, what its matcher is
+    /// read against (none when it reads none). A hook with an `if` does not run there, as in
+    /// Claude Code.
+    fn matching_on(&self, event: Event, value: Option<&str>) -> Vec<&Command> {
+        let values: Vec<String> = value.into_iter().map(str::to_owned).collect();
+        self.found(event, &values, |_| false)
+    }
+
+    fn found(&self, event: Event, names: &[String], rule: impl Fn(&Rule) -> bool) -> Vec<&Command> {
         let mut found: Vec<&Command> = Vec::new();
         for group in self.groups.iter().filter(|group| group.event == event) {
-            if !group.matcher.matches(names) {
+            if event.matched() && !group.matcher.matches(names) {
                 continue;
             }
             for command in &group.commands {
-                let applies =
-                    (command.rule.as_ref()).is_none_or(|rule| rule.matches(call, names, cwd));
+                let applies = command.rule.as_ref().is_none_or(&rule);
                 if applies && !found.iter().any(|seen| seen.same(command)) {
                     found.push(command);
                 }
@@ -386,7 +429,8 @@ fn read_group(
     };
     let matcher = match group.get("matcher") {
         None | Some(Value::Null) => Matcher::All,
-        Some(Value::String(matcher)) => match Matcher::read(matcher) {
+        Some(_) if !event.matched() => Matcher::All,
+        Some(Value::String(matcher)) => match Matcher::read(matcher, event == Event::StopFailure) {
             Ok(matcher) => matcher,
             Err(why) => {
                 warnings.push(format!("{place}.matcher {why}; ignored"));
@@ -536,6 +580,14 @@ struct Said {
     updated: Option<Value>,
     output: Option<Value>,
     context: Option<String>,
+    /// That error output or reason alone, for the user.
+    why: Option<String>,
+    /// What it printed on exit 0, when not JSON: for the model after `UserPromptSubmit`.
+    plain: Option<String>,
+    /// `continue: false`, with its `stopReason`: the turn ends.
+    stop: Option<String>,
+    /// `UserPromptSubmit`'s `suppressOriginalPrompt`.
+    suppress: bool,
 }
 
 impl Bound {
@@ -630,6 +682,110 @@ impl Bound {
         (output, usage)
     }
 
+    /// Runs the `UserPromptSubmit` hooks on `prompt`, as typed: what they tell the model, or
+    /// `Err` with what the user is told when one blocks it, so that it is not sent.
+    pub fn prompt_submitted(
+        &self,
+        prompt: &str,
+        cwd: &Path,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<String>, String> {
+        let event = Event::UserPromptSubmit;
+        let commands = self.hooks.matching_on(event, None);
+        if commands.is_empty() {
+            return Ok(Vec::new());
+        }
+        let label = event.name();
+        let input = json!({"prompt": prompt});
+        let said = self.run(event, label, &commands, input, cwd, ui, cancel);
+        let stopped = said.iter().any(|said| said.stop.is_some());
+        if stopped || said.iter().any(|said| said.blocking.is_some()) {
+            let why: Vec<&str> = (said.iter())
+                .flat_map(|said| [said.why.as_deref(), said.stop.as_deref()])
+                .flatten()
+                .filter(|why| !why.is_empty())
+                .collect();
+            let mut text = match why.is_empty() {
+                true => {
+                    "A UserPromptSubmit hook blocked the prompt, which was not sent.".to_owned()
+                }
+                false => format!(
+                    "A UserPromptSubmit hook blocked the prompt, which was not sent: {}",
+                    why.join("\n")
+                ),
+            };
+            if !said.iter().any(|said| said.suppress) {
+                text.push_str(&format!("\nOriginal prompt: {prompt}"));
+            }
+            return Err(text);
+        }
+        Ok(told(label, said))
+    }
+
+    /// Runs the `Stop` hooks as the turn would end after `last`, the model's last text; `active`
+    /// when they kept this turn going before. If any keeps it going, what for the model and for
+    /// the user; none ends it when one says `continue: false`, its reason told to the user.
+    pub fn stopping(
+        &self,
+        active: bool,
+        last: Option<String>,
+        cwd: &Path,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Option<(String, String)> {
+        let event = Event::Stop;
+        let commands = self.hooks.matching_on(event, None);
+        if commands.is_empty() {
+            return None;
+        }
+        let mut input = json!({"stop_hook_active": active});
+        if let Some(last) = last {
+            input["last_assistant_message"] = json!(last);
+        }
+        let label = event.name();
+        let said = self.run(event, label, &commands, input, cwd, ui, cancel);
+        if let Some(reason) = said.iter().find_map(|said| said.stop.as_deref()) {
+            if !reason.is_empty() {
+                ui.notice(&format!("A Stop hook ended the turn: {reason}"));
+            }
+            return None;
+        }
+        let (mut told, mut shown) = (Vec::new(), Vec::new());
+        for said in said {
+            if let (Some(blocking), Some(why)) = (said.blocking, said.why) {
+                told.push(blocking);
+                shown.push(format!("Stop hook feedback: {why}"));
+            }
+            if let Some(context) = said.context {
+                shown.push(format!("Stop hook says: {}", context.trim()));
+                told.push(additional(label, &context));
+            }
+        }
+        (!told.is_empty()).then(|| (told.join("\n"), shown.join("\n")))
+    }
+
+    /// Runs the `StopFailure` hooks matching `kind`, Claude Code's name for the provider's error
+    /// that ended the turn, with its `details`; what they say is not read, as in Claude Code.
+    pub fn stop_failed(
+        &self,
+        kind: &str,
+        details: &str,
+        cwd: &Path,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) {
+        let event = Event::StopFailure;
+        let commands = self.hooks.matching_on(event, Some(kind));
+        if commands.is_empty() {
+            return;
+        }
+        let input = json!({"error": kind, "error_details": details,
+            "last_assistant_message": format!("API Error: {details}")});
+        let label = format!("{}:{kind}", event.name());
+        self.run(event, &label, &commands, input, cwd, ui, cancel);
+    }
+
     /// A tool event's input but the session's fields.
     fn tool_event(&self, call: &Call, names: &[String], cwd: &Path) -> Value {
         let mut input = json!({"tool_name": names[0], "tool_input": tool_input(call, cwd)});
@@ -672,7 +828,7 @@ impl Bound {
                 .name("background hook".into())
                 .spawn(move || {
                     let cancel = AtomicBool::new(false);
-                    let limit = command.timeout.unwrap_or(TIMEOUT);
+                    let limit = command.timeout.unwrap_or(event.timeout());
                     let _ = run_hook(&command, &input, &cwd, &project, limit, &cancel);
                 });
             drop(spawned);
@@ -682,7 +838,7 @@ impl Bound {
                 .map(|command| {
                     let input = &input;
                     scope.spawn(move || {
-                        let limit = command.timeout.unwrap_or(TIMEOUT);
+                        let limit = command.timeout.unwrap_or(event.timeout());
                         (
                             *command,
                             run_hook(command, input, cwd, project, limit, cancel),
@@ -804,6 +960,133 @@ fn run_hook(
     })
 }
 
+/// What hooks that ran as a prompt was sent tell the model: what they printed, and their
+/// `additionalContext`.
+fn told(label: &str, said: Vec<Said>) -> Vec<String> {
+    let mut told = Vec::new();
+    for said in said {
+        told.extend(
+            said.plain
+                .map(|plain| format!("{label} hook success: {plain}")),
+        );
+        told.extend(said.context.map(|context| additional(label, &context)));
+    }
+    told
+}
+
+/// Claude Code's name for the kind of provider error that ended a turn, which `StopFailure`
+/// hooks are given and matched on; `None` for an end that is not the provider's.
+fn failure_kind(error: &AgentError) -> Option<&'static str> {
+    match error {
+        AgentError::OutputLimit(_) => Some("max_output_tokens"),
+        AgentError::ContextOverflow(_) => Some("invalid_request"),
+        AgentError::CompactionFailed(error) => failure_kind(error),
+        AgentError::Refusal(_) => Some("unknown"),
+        AgentError::Provider(message) => {
+            let status = (message.strip_prefix("HTTP "))
+                .and_then(|rest| rest.get(..3))
+                .and_then(|code| code.parse::<u16>().ok());
+            Some(match status {
+                Some(401 | 403) => "authentication_failed",
+                Some(402) => "billing_error",
+                Some(404) => "model_not_found",
+                Some(429) => "rate_limit",
+                Some(500..) => "server_error",
+                Some(400..) => "invalid_request",
+                _ => "unknown",
+            })
+        }
+        _ => None,
+    }
+}
+
+impl Agent {
+    /// What `UserPromptSubmit` hooks tell the model of `prompt`; `None`, the user told why, when
+    /// one blocks it, so that it is not sent.
+    pub(super) fn prompt_hooks(
+        &self,
+        prompt: &str,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Option<Vec<String>> {
+        let Some(hooks) = self.bound_hooks() else {
+            return Some(Vec::new());
+        };
+        match hooks.prompt_submitted(prompt, &self.config.root, ui, cancel) {
+            Ok(told) => Some(told),
+            Err(why) => {
+                ui.notice(&why);
+                None
+            }
+        }
+    }
+
+    /// Adds what hooks `told` the model, as a message the user never typed.
+    pub(super) fn add_hook_context(&mut self, told: Vec<String>) -> Result<(), AgentError> {
+        if told.is_empty() {
+            return Ok(());
+        }
+        let told = told
+            .join("\n")
+            .replace("<system-reminder>", "&lt;system-reminder>");
+        let told = told.replace("</system-reminder>", "&lt;/system-reminder>");
+        let note = format!("<system-reminder>\n{told}\n</system-reminder>");
+        self.add(json!({"role": "user", "content": note, PROBE: true}))
+    }
+
+    /// Where the turn would end: whether `Stop` hooks have it go on, with what they said added
+    /// for the model. Past `STOP_BLOCKS` times in a row it ends anyway, the user told so.
+    pub(super) fn stop_hooks_go_on(
+        &mut self,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Result<bool, AgentError> {
+        let Some(hooks) = self.bound_hooks() else {
+            return Ok(false);
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        let active = self.stop_active;
+        let root = self.config.root.clone();
+        let Some((why, shown)) = hooks.stopping(active, self.last_text(), &root, ui, cancel) else {
+            return Ok(false);
+        };
+        self.stop_blocks += 1;
+        if self.stop_blocks > STOP_BLOCKS {
+            ui.notice(&format!(
+                "A Stop hook kept the turn going {STOP_BLOCKS} times in a row; it ends now. A Stop \
+                 hook can read stop_hook_active in its input and let the turn end while it is \
+                 true."
+            ));
+            return Ok(false);
+        }
+        self.stop_active = true;
+        ui.notice(&shown);
+        self.add(json!({"role": "user", "content": why, PROBE: true}))?;
+        Ok(true)
+    }
+
+    /// Runs the `StopFailure` hooks once the turn ended on `error`, if the provider's.
+    pub(super) fn stop_failure_hooks(
+        &self,
+        error: &AgentError,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) {
+        if let (Some(kind), Some(hooks)) = (failure_kind(error), self.bound_hooks()) {
+            hooks.stop_failed(kind, &error.to_string(), &self.config.root, ui, cancel);
+        }
+    }
+
+    /// The model's last text in the conversation.
+    fn last_text(&self) -> Option<String> {
+        (self.conversation.iter().rev())
+            .find(|item| item["type"] == "message" && item["role"] == "assistant")
+            .map(super::message_text)
+    }
+}
+
 fn additional(label: &str, context: &str) -> String {
     format!("{label} hook additional context: {}", context.trim())
 }
@@ -824,13 +1107,18 @@ fn said(
     notice: &mut dyn FnMut(&str),
 ) -> Said {
     let mut said = Said::default();
+    // As Claude Code, which reads nothing of what they say.
+    if event == Event::StopFailure {
+        return said;
+    }
     let failed = |said: &mut Said, why: &str, notice: &mut dyn FnMut(&str)| {
         notice(&format!(
             "{label} hook failed: [{}]: {why}",
             command.shown()
         ));
-        if command.blocks && event == Event::PreToolUse {
+        if command.blocks && matches!(event, Event::PreToolUse | Event::UserPromptSubmit) {
             said.blocking = Some(blocking(label, command, why));
+            said.why = Some(why.to_owned());
         }
     };
     let exited = match ran {
@@ -857,8 +1145,17 @@ fn said(
         },
         false => None,
     };
+    // A script that is not there, as Claude Code reads a `Stop` hook's exit 2.
+    let missing = event == Event::Stop && stdout.is_empty() && {
+        let stderr = stderr.to_lowercase();
+        stderr.contains("no such file") || stderr.contains("can't open")
+    };
     match (exited.code, &answer) {
-        (Some(2), _) => said.blocking = Some(blocking(label, command, stderr)),
+        (Some(2), _) if !missing => {
+            said.blocking = Some(blocking(label, command, stderr));
+            said.why = Some(stderr.to_owned());
+        }
+        (Some(0), None) if !stdout.is_empty() => said.plain = Some(stdout.to_owned()),
         (Some(0), _) | (_, Some(_)) => {}
         (code, None) => {
             let code = code.map_or("a signal".to_owned(), |code| code.to_string());
@@ -879,7 +1176,12 @@ fn said(
             .map(str::to_owned)
     };
     said.context = field("additionalContext").filter(|context| !context.trim().is_empty());
+    if answer.get("continue").and_then(Value::as_bool) == Some(false) {
+        let reason = answer.get("stopReason").and_then(Value::as_str);
+        said.stop = Some(reason.unwrap_or_default().trim().to_owned());
+    }
     let reason = answer.get("reason").and_then(Value::as_str);
+    let blocked = answer.get("decision").and_then(Value::as_str) == Some("block");
     match event {
         Event::PreToolUse => {
             said.decision = match (
@@ -900,8 +1202,19 @@ fn said(
                 said.blocking = Some(blocking(label, command, why));
             }
         }
+        Event::UserPromptSubmit | Event::Stop => {
+            if blocked {
+                let why = reason.unwrap_or("Blocked by hook");
+                said.blocking = Some(blocking(label, command, why));
+                said.why = Some(why.trim().to_owned());
+            }
+            said.suppress = (specific.and_then(|specific| specific.get("suppressOriginalPrompt")))
+                .and_then(Value::as_bool)
+                == Some(true);
+        }
+        Event::StopFailure => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
-            if answer.get("decision").and_then(Value::as_str) == Some("block") {
+            if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
                 said.blocking = Some(blocking(label, command, why));
             }

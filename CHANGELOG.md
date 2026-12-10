@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.495.0 — Hooks as prompts are sent and turns end
+
+### Added
+
+- Claude Code's `UserPromptSubmit`, `Stop` and `StopFailure` hooks run: the first as a prompt is sent, able to block it or tell the model more; the second where a turn would end, able to keep it going (eight times in a row at most) or end it with `continue: false`; the third when a provider's error ends the turn, matched on Claude Code's kind of error ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.494.0 — Claude Code's hooks around the tools
 
 ### Added

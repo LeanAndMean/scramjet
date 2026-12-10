@@ -796,8 +796,13 @@ pub struct Agent {
     model_scope: Vec<String>,
     /// Whether the coding tools keep out of the credential stores (`sandbox::Hidden`).
     hide_credentials: bool,
-    /// The settings' hooks, run around the agent's tools and its subagents' (`set_hooks`).
+    /// The settings' hooks, run around the agent's tools and its subagents', as prompts are sent
+    /// and as turns end (`set_hooks`).
     hooks: Arc<Hooks>,
+    /// How many times in a row, with no tool call between, `Stop` hooks kept this turn going.
+    stop_blocks: usize,
+    /// Whether `Stop` hooks kept this turn going, their `stop_hook_active`.
+    stop_active: bool,
     /// The paths the user's settings hide as the credential stores are, and re-open (`set_reads`).
     reads: Reads,
     /// The directories made writable without a sandbox (`set_writable`).
@@ -1021,6 +1026,8 @@ impl Agent {
             model_scope: Vec::new(),
             hide_credentials: false,
             hooks: Arc::default(),
+            stop_blocks: 0,
+            stop_active: false,
             reads: Reads::default(),
             writable: Vec::new(),
             offline: false,

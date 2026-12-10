@@ -2594,6 +2594,99 @@ fn a_hook_asking_puts_the_call_to_the_user_with_its_reason() {
 }
 
 #[test]
+fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let failed = b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+    let (endpoint, server) = serve(vec![
+        stream(&fixture::text_events("first", fixture::known_usage())),
+        tool_call("call_1", "bash", json!({"command": "true"})),
+        stream(&fixture::text_events("second", fixture::known_usage())),
+        failed.to_vec(),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "turn-hooks");
+    let root = agent.root().to_owned();
+    let prompt = r#"case $(cat) in *secret*) echo '{"decision": "block", "reason": "no secrets"}';; *) echo 'branch: main';; esac"#;
+    let stop = r#"input=$(cat); echo "$input" >> stop.jsonl; case $input in *'"stop_hook_active":true'*) exit 0;; esac; echo 'run the tests' >&2; exit 2"#;
+    let settings = json!({
+        "UserPromptSubmit": [{"hooks": [{"type": "command", "command": prompt}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": stop}]}],
+        "StopFailure": [
+            {"matcher": "invalid_request", "hooks": [{"type": "command", "command": "cat > failure.json"}]},
+            {"matcher": "rate_limit", "hooks": [{"type": "command", "command": "touch wrong"}]},
+        ],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    let cancel = AtomicBool::new(false);
+    agent.turn("hello", &mut ui, &cancel).unwrap();
+    agent.turn("my secret", &mut ui, &cancel).unwrap();
+    assert!(agent.turn("again", &mut ui, &cancel).is_err());
+    let bodies = server.join().unwrap();
+    let sent = |at: usize| bodies[at]["input"].to_string();
+    assert!(
+        sent(0).contains("<system-reminder>\\nUserPromptSubmit hook success: branch: main"),
+        "{}",
+        sent(0)
+    );
+    assert!(sent(1).contains("Stop hook error: ["), "{}", sent(1));
+    assert!(sent(1).contains("]: run the tests"), "{}", sent(1));
+    assert!(!sent(3).contains("secret"), "{}", sent(3));
+    let stops = std::fs::read_to_string(root.join("stop.jsonl")).unwrap();
+    let stops: Vec<Value> = (stops.lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(stops.len(), 2);
+    assert_eq!(stops[0]["hook_event_name"], "Stop");
+    assert_eq!(stops[0]["stop_hook_active"], false);
+    assert_eq!(stops[0]["last_assistant_message"], "first");
+    assert_eq!(stops[1]["stop_hook_active"], true);
+    assert_eq!(stops[1]["last_assistant_message"], "second");
+    let shown = |text: &str| ui.shown.contains(&format!("notice {text}"));
+    assert!(shown("Stop hook feedback: run the tests"), "{:?}", ui.shown);
+    assert!(
+        shown(
+            "A UserPromptSubmit hook blocked the prompt, which was not sent: no secrets\n\
+             Original prompt: my secret"
+        ),
+        "{:?}",
+        ui.shown
+    );
+    let failure: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("failure.json")).unwrap()).unwrap();
+    assert_eq!(failure["hook_event_name"], "StopFailure");
+    assert_eq!(failure["error"], "invalid_request");
+    assert!(!root.join("wrong").exists());
+}
+
+#[test]
+fn a_stop_hook_that_always_blocks_lets_the_turn_end_after_eight_times() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let reply = || stream(&fixture::text_events("done", fixture::known_usage()));
+    let (endpoint, server) = serve((0..=hooks::STOP_BLOCKS).map(|_| reply()).collect());
+    let (mut agent, _scratch) = agent(endpoint, "stop-cap");
+    let stop = r#"echo '{"decision": "block", "reason": "more"}'"#;
+    let settings = json!({"Stop": [{"hooks": [{"type": "command", "command": stop}]}]});
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent.turn("go", &mut ui, &AtomicBool::new(false)).unwrap();
+    assert_eq!(server.join().unwrap().len(), hooks::STOP_BLOCKS + 1);
+    assert!(
+        (ui.shown.iter())
+            .any(|shown| shown.starts_with("notice A Stop hook kept the turn going 8")),
+        "{:?}",
+        ui.shown
+    );
+}
+
+#[test]
 #[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
 fn a_subagents_calls_run_the_agents_hooks_named_as_its() {
     let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));

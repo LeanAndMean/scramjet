@@ -32,7 +32,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             {"hooks": [{"type": "command", "command": "c", "timeout": 0}]},
         ],
         "PermissionRequest": [{"hooks": [{"type": "command", "command": "d"}]}],
-        "Stop": [{"hooks": [{"type": "command", "command": "e"}]}],
+        "SessionStart": [{"hooks": [{"type": "command", "command": "e"}]}],
         "PostToolUse": {"matcher": "Write"},
         "BeforeEverything": [],
     }));
@@ -43,7 +43,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             "s.json: hooks.PostToolUse must be a list of matchers with their hooks; ignored",
             "s.json: hooks.PreToolUse[1].matcher is not a regular expression; ignored",
             "s.json: hooks.PreToolUse[2].hooks[0].timeout must be seconds, above 0; ignored",
-            "s.json: Scramjet does not run PermissionRequest and Stop hooks, nor \"prompt\" and \
+            "s.json: Scramjet does not run PermissionRequest and SessionStart hooks, nor \"prompt\" and \
              \"http\" hooks; skipped",
         ]
     );
@@ -61,6 +61,40 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
           ignored"
         ]
     );
+}
+
+#[test]
+fn prompt_and_stop_hooks_read_no_matcher_and_stop_failures_match_the_error() {
+    let hook = |command: &str| json!({"type": "command", "command": command});
+    let (hooks, warnings) = read(json!({
+        "UserPromptSubmit": [{"matcher": "(", "hooks": [hook("p")]}],
+        "Stop": [{"matcher": "nothing", "hooks": [hook("s"), {"type": "command",
+            "command": "never", "if": "Bash"}]}],
+        "StopFailure": [
+            {"matcher": "rate_limit|server_error", "hooks": [hook("busy")]},
+            {"matcher": "rate-limit", "hooks": [hook("regex")]},
+            {"hooks": [hook("any")]},
+        ],
+    }));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let on = |event, value| -> Vec<&str> {
+        (hooks.matching_on(event, value).into_iter())
+            .map(|command| command.command.as_str())
+            .collect()
+    };
+    assert_eq!(on(Event::UserPromptSubmit, None), ["p"]);
+    assert_eq!(on(Event::Stop, None), ["s"]);
+    assert_eq!(
+        on(Event::StopFailure, Some("server_error")),
+        ["busy", "any"]
+    );
+    assert_eq!(on(Event::StopFailure, Some("unknown")), ["any"]);
+    assert_eq!(
+        on(Event::StopFailure, Some("rate-limit!")),
+        ["regex", "any"]
+    );
+    let bash = call("bash", json!({"command": "ls"}));
+    assert!(commands(&hooks, Event::PreToolUse, &bash).is_empty());
 }
 
 #[test]
@@ -233,6 +267,63 @@ fn a_hooks_exit_and_output_are_read_as_claude_codes_are() {
              1 column 2",
             "PreToolUse:Bash hook failed: [check]: timed out after 600 s",
         ]
+    );
+}
+
+#[test]
+fn prompt_and_stop_hooks_output_is_read_as_claude_codes_is() {
+    let command = Command {
+        command: "check".into(),
+        args: None,
+        timeout: None,
+        rule: None,
+        blocks: false,
+        background: false,
+    };
+    let exited = |code: i32, stdout: &str, stderr: &str| {
+        Ok(Exited {
+            code: Some(code),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        })
+    };
+    let mut told = Vec::new();
+    let mut said = |event: Event, ran| {
+        super::said(event, event.name(), &command, ran, &mut |text| {
+            told.push(text.to_owned())
+        })
+    };
+    let prompt = Event::UserPromptSubmit;
+    let plain = said(prompt, exited(0, "branch: main\n", ""));
+    assert_eq!(plain.plain.as_deref(), Some("branch: main"));
+    assert!(plain.blocking.is_none());
+    let block = r#"{"decision": "block", "reason": "no secrets", "hookSpecificOutput": {"suppressOriginalPrompt": true}}"#;
+    let block = said(prompt, exited(0, block, ""));
+    assert_eq!(block.why.as_deref(), Some("no secrets"));
+    assert!(block.suppress && block.plain.is_none());
+    let stopped = said(
+        prompt,
+        exited(0, r#"{"continue": false, "stopReason": "later"}"#, ""),
+    );
+    assert_eq!(stopped.stop.as_deref(), Some("later"));
+    let stop = Event::Stop;
+    let feedback = said(stop, exited(2, "", "run the tests"));
+    assert_eq!(
+        feedback.blocking.as_deref(),
+        Some("Stop hook error: [check]: run the tests")
+    );
+    let missing = said(stop, exited(2, "", "bash: x.sh: No such file or directory"));
+    assert!(missing.blocking.is_none());
+    let context = r#"{"hookSpecificOutput": {"additionalContext": "lint first"}}"#;
+    assert_eq!(
+        said(stop, exited(0, context, "")).context.as_deref(),
+        Some("lint first")
+    );
+    let failure = said(Event::StopFailure, exited(2, r#"{"continue": false}"#, "x"));
+    assert!(failure.blocking.is_none() && failure.stop.is_none());
+    assert_eq!(
+        told,
+        ["Stop hook failed: [check]: exit code 2: bash: x.sh: No such file or directory"]
     );
 }
 

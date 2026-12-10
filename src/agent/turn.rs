@@ -54,6 +54,10 @@ impl Agent {
         ui: &mut dyn AgentUi,
         cancel: &AtomicBool,
     ) -> Result<(), AgentError> {
+        let Some(told) = self.prompt_hooks(prompt, ui, cancel) else {
+            return Ok(());
+        };
+        (self.stop_blocks, self.stop_active) = (0, false);
         self.follow_runtime(ui, true, cancel);
         self.compaction_failed = None;
         self.compact_before_prompt(ui, cancel)?;
@@ -80,6 +84,7 @@ impl Agent {
             }
         };
         self.add_shown(message, ui)?;
+        self.add_hook_context(told)?;
         self.unanswered = Some(Unanswered {
             parent,
             at: self.conversation.len() - 1,
@@ -223,6 +228,7 @@ impl Agent {
             match ran {
                 Err(AgentError::Paused) => return Err(AgentError::Paused),
                 Err(error) => {
+                    self.stop_failure_hooks(&error, ui, cancel);
                     self.suggestion = suggest::Pending::Nothing;
                     self.interrupted = self.lifecycle.interrupted();
                     self.save_command()?;
@@ -527,11 +533,12 @@ to a larger-context model)"
             self.follow_runtime(ui, false, cancel);
             if calls.is_empty() {
                 self.compact_when_full(ui, cancel)?;
-                if self.continue_queued(ui, cancel)? {
+                if self.continue_queued(ui, cancel)? || self.stop_hooks_go_on(ui, cancel)? {
                     continue;
                 }
                 return Ok(());
             }
+            self.stop_blocks = 0;
             let calls = self.start_calls(calls, ui);
             if self.after_calls(calls, ui, cancel)? {
                 return Ok(());
@@ -554,7 +561,7 @@ to a larger-context model)"
         self.save_command()?;
         if ends {
             self.compact_when_full(ui, cancel)?;
-            return Ok(!self.continue_queued(ui, cancel)?);
+            return Ok(!(self.continue_queued(ui, cancel)? || self.stop_hooks_go_on(ui, cancel)?));
         }
         Ok(false)
     }
@@ -588,6 +595,9 @@ to a larger-context model)"
         self.suggestion = suggest::Pending::Nothing;
         let mut added = false;
         for prompt in messages {
+            let Some(told) = self.prompt_hooks(&prompt, ui, cancel) else {
+                continue;
+            };
             let Some(message) = self.user_message(&prompt, ui, cancel) else {
                 continue;
             };
@@ -599,6 +609,7 @@ to a larger-context model)"
                 None => ui.user_prompt(&prompt),
             }
             self.add_shown(message, ui)?;
+            self.add_hook_context(told)?;
             self.prompts.push(prompt);
         }
         self.save_command()?;
