@@ -207,7 +207,7 @@ Built; moved to [INTERFACE.md](INTERFACE.md#orbit-the-default-animation-steer-of
 
 ### Other tools' workflows as command sets (steer of 2026-12-07)
 
-Built; moved to [COMMAND-SETS.md](COMMAND-SETS.md#other-tools-workflows-as-command-sets-steer-of-2026-12-07) on 2026-12-10 for room: the claim that a command set reproduces the workflows other tools program, built with today's features only as seven sets in the public `LeanAndMean/scramjet-workflows` (`v0.1.0`; demonstrations under their originals' names, not maintained long term; item 156). The same workflows, not the same guarantees. Writing subagents are the sets' requirement; the read-only default stays. The harness gaps found, (1) a declared fresh session, (2) a loop's cap or exit check, (3) a set-root variable, and `-p` chaining, are deferred to a later steer, and come back only if a set's own fix fails when tried.
+Built; moved to [COMMAND-SETS.md](COMMAND-SETS.md#other-tools-workflows-as-command-sets-steer-of-2026-12-07) on 2026-12-10 for room: the claim that a command set reproduces the workflows other tools program, built with today's features only as seven sets in the public `LeanAndMean/scramjet-workflows` (`v0.1.0`; demonstrations under their originals' names, not maintained long term; item 156). The same workflows, not the same guarantees. Writing subagents are the sets' requirement; the read-only default stays. Of the harness gaps found, (3) a set-root variable is agreed (item 163, [below](#a-sets-own-directory-third-steer-of-2026-12-10)); (1) a declared fresh session, (2) a loop's cap or exit check, and `-p` chaining are not built, and come back only if a set's own fix fails when tried.
 
 ### More harnesses' sessions, and orbit first (third steer of 2026-12-09)
 
@@ -233,6 +233,10 @@ The user asked what next steps would be useful. Agreed, in this order:
    - **`/hooks`**, as both name it, lists the hooks by event with their source and what is wrong with them, and is where a project's hooks are approved.
    - Subagents' tool calls run the tool hooks, as Claude Code's do (after 160 (e)); ACP sessions run hooks as the full screen does. The loop decides the details, each a `Choice:`.
 3. **Item 162, retiring superseded choices** (the user: "go through and retire the ones that are superseded or are no longer relevant"). The loop goes through the `Choice:` trailers no `Reviewed:` trailer covers and retires each whose choice is gone from the product (removed, or replaced by a later change to the same thing), was decided by a later steer, or concerns a state that no longer exists (the alpha releases, migrations finished, tests or documents since rewritten), with `Reviewed: <commit> <choice, in a few words> — retired: <what superseded it>` trailers in docs-only commits, so the user can check any of them. Every choice whose effect is still in the product waits for the user, however small; the next steer gets them as a digest grouped by area, the most consequential first.
+
+### A set's own directory (third steer of 2026-12-10)
+
+Item 163, after 162: native sets' commands and agents get `${CLAUDE_PLUGIN_ROOT}` as their set's directory, as Claude Code plugins' commands do and 161's `hooks/hooks.json` will, so a set ships scripts its commands call. Written with forward slashes (`C:/…`; plugins' too), checked on the Windows build; a script's portability is the set's. Not built from the same talk: per-set consent for writing subagents, a command's own `sandbox:`, a declared fresh session, loop caps, `-p` chaining, a skills hook; each comes back only if a run shows the need.
 
 ## Essential responsibilities and invariants
 
