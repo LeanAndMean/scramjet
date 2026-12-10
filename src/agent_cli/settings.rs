@@ -325,6 +325,8 @@ pub(super) struct Settings {
     pub(super) run_mcp: (Vec<McpServer>, bool),
     /// `modelCatalogs`: the URLs of the model catalogs providers come from (`agent::Catalog`).
     pub(super) model_catalogs: Vec<String>,
+    /// `hooks`, Claude Code's: commands run before and after the agent's tools.
+    pub(super) hooks: std::sync::Arc<scramjet::agent::Hooks>,
     /// The project the sandbox's rows are for, and their default (`project`).
     project: Option<project::Project>,
     /// What is wrong in the file; those keys keep their defaults.
@@ -512,6 +514,7 @@ impl Settings {
             disabled_mcp_servers: Vec::new(),
             run_mcp: (Vec::new(), false),
             model_catalogs: Vec::new(),
+            hooks: Default::default(),
             project: None,
             warnings: Vec::new(),
         }
@@ -828,6 +831,10 @@ impl Settings {
             Err(()) => self.warnings.push(format!(
                 "{path}: modelCatalogs must be a list of URLs; ignored"
             )),
+        }
+        if let Some(hooks) = object.get("hooks") {
+            let read = scramjet::agent::Hooks::read(hooks, &path, &mut self.warnings);
+            std::sync::Arc::make_mut(&mut self.hooks).extend(read);
         }
         self.apply_sandbox(&path, object);
     }
@@ -1768,6 +1775,7 @@ const KEYS: &[(&str, &[&str])] = &[
             "mcpServers",
             "disabledMcpServers",
             "modelCatalogs",
+            "hooks",
             BLOCK_READS,
             "permissions",
             "sandboxNetwork",

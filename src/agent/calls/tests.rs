@@ -2459,3 +2459,197 @@ fn only_the_sandbox_note_says_the_ssh_agent_is_hidden() {
         "{hiding}"
     );
 }
+
+#[test]
+fn hooks_run_around_the_tools_and_block_change_and_tell_as_claude_codes_do() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        tool_call("call_1", "bash", json!({"command": "rm -f kept"})),
+        tool_call("call_2", "bash", json!({"command": "echo hi"})),
+        tool_call("call_3", "write", json!({"path": "a.txt", "content": "x"})),
+        tool_call("call_4", "ls", json!({})),
+        tool_call("call_5", "bash", json!({"command": "exit 3"})),
+        stream(&fixture::text_events("done", fixture::known_usage())),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "hooks");
+    let root = agent.root().to_owned();
+    std::fs::write(root.join("kept"), "").unwrap();
+    let pre = "input=$(cat); echo \"$input\" >> pre.jsonl; case $input in *'\"rm '*) echo 'no rm here' >&2; exit 2;; esac";
+    let changed = r#"cat > /dev/null; printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"file_path": "%s/changed.txt", "content": "hooked"}, "additionalContext": "mind the change"}}' "$CLAUDE_PROJECT_DIR""#;
+    let failed = "cat > failed.json; echo 'look again' >&2; exit 2";
+    let settings = json!({
+        "PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": pre}]},
+            {"matcher": "Write", "hooks": [{"type": "command", "command": changed}]},
+            {"matcher": "ls", "hooks": [{"type": "command", "command": "echo oops >&2; exit 1"}]},
+        ],
+        "PostToolUse": [
+            {"matcher": "Edit|Write", "hooks": [{"type": "command",
+                "command": "cat > post.json; echo '{\"systemMessage\": \"formatted\"}'"}]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "if": "Bash(echo *)",
+                "command": "cat > /dev/null; echo '{\"hookSpecificOutput\": {\"updatedToolOutput\": \"[redacted]\"}}'"}]},
+        ],
+        "PostToolUseFailure": [{"hooks": [{"type": "command", "command": failed}]}],
+    });
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent.turn("go", &mut ui, &AtomicBool::new(false)).unwrap();
+    server.join().unwrap();
+    let outputs: Vec<_> = (agent.conversation().iter())
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert_eq!(
+        outputs[0],
+        format!("PreToolUse:Bash hook error: [{pre}]: no rm here")
+    );
+    assert!(root.join("kept").exists());
+    assert_eq!(outputs[1], "[redacted]");
+    let pre = std::fs::read_to_string(root.join("pre.jsonl")).unwrap();
+    assert_eq!(pre.lines().count(), 3, "{pre}");
+    let pre: Value = serde_json::from_str(pre.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(pre["hook_event_name"], "PreToolUse");
+    assert_eq!(pre["tool_name"], "Bash");
+    assert_eq!(pre["tool_input"], json!({"command": "echo hi"}));
+    assert_eq!(pre["cwd"], root.to_string_lossy().as_ref());
+    assert_eq!(pre["permission_mode"], "bypassPermissions");
+    assert_eq!(pre["session_id"], agent.session.id());
+    assert_eq!(
+        pre["transcript_path"],
+        agent.session.path().to_string_lossy().as_ref()
+    );
+    assert!(pre.get("agent_id").is_none());
+    assert!(!root.join("a.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("changed.txt")).unwrap(),
+        "hooked"
+    );
+    assert!(
+        outputs[2].ends_with("\n\nPreToolUse:Write hook additional context: mind the change"),
+        "{}",
+        outputs[2]
+    );
+    let post: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("post.json")).unwrap()).unwrap();
+    let written = root.join("changed.txt").to_string_lossy().into_owned();
+    assert_eq!(post["hook_event_name"], "PostToolUse");
+    assert_eq!(post["tool_name"], "Write");
+    assert_eq!(post["tool_input"]["file_path"], written.as_str());
+    assert_eq!(post["tool_response"]["filePath"], written.as_str());
+    assert!(post["duration_ms"].is_u64(), "{post}");
+    assert!(
+        ui.shown.contains(&"notice formatted".to_owned()),
+        "{:?}",
+        ui.shown
+    );
+    assert!(outputs[3].contains("changed.txt"), "{}", outputs[3]);
+    let oops = "notice PreToolUse:LS hook failed: [echo oops >&2; exit 1]: exit code 1: oops";
+    assert!(ui.shown.contains(&oops.to_owned()), "{:?}", ui.shown);
+    assert!(
+        outputs[4].ends_with(&format!(
+            "\n\nPostToolUseFailure:Bash hook error: [{failed}]: look again"
+        )),
+        "{}",
+        outputs[4]
+    );
+    let failed: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("failed.json")).unwrap()).unwrap();
+    assert_eq!(failed["tool_input"], json!({"command": "exit 3"}));
+    assert!(failed["error"].as_str().unwrap().contains('3'), "{failed}");
+}
+
+#[test]
+fn a_hook_asking_puts_the_call_to_the_user_with_its_reason() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        tool_call("call_1", "bash", json!({"command": "touch made"})),
+        stream(&fixture::text_events("done", fixture::known_usage())),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "hook-asks");
+    let ask = r#"echo '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "It touches files."}}'"#;
+    let settings = json!({"PreToolUse": [{"hooks": [{"type": "command", "command": ask}]}]});
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent.turn("go", &mut ui, &AtomicBool::new(false)).unwrap();
+    server.join().unwrap();
+    assert_eq!(ui.questions, 1);
+    assert!(
+        ui.shown
+            .contains(&"question [settings] It touches files.".to_owned()),
+        "{:?}",
+        ui.shown
+    );
+    assert!(!agent.root().join("made").exists());
+    let outputs: Vec<_> = (agent.conversation().iter())
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert_eq!(outputs, ["The user denied this tool call."]);
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "needs the sandbox, which Windows lacks")]
+fn a_subagents_calls_run_the_agents_hooks_named_as_its() {
+    let reply = |text: &str| stream(&fixture::text_events(text, fixture::known_usage()));
+    let (endpoint, server) = serve(vec![
+        tool_call(
+            "call_1",
+            subagent::NAME,
+            json!({"agent":"looker","task":"Look"}),
+        ),
+        tool_calls(&[
+            ("bash", json!({"command": "echo secret"})),
+            ("bash", json!({"command": "echo open"})),
+        ]),
+        reply("looked"),
+        reply("done"),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "subagent-hooks");
+    let root = agent.root().to_owned();
+    let agents = root.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = "---\nname: looker\ndescription: Looks\ntools: bash\n---\n";
+    std::fs::write(agents.join("looker.md"), file).unwrap();
+    agent.agents_directories = vec![agents];
+    let log = "input=$(cat); echo \"$input\" >> \"$CLAUDE_PROJECT_DIR/pre.jsonl\"; case $input in *secret*) echo 'not that' >&2; exit 2;; esac";
+    let settings = json!({
+        "PreToolUse": [{"matcher": "Bash|Task", "hooks": [{"type": "command", "command": log}]}],
+        "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
+            "command": "cat > /dev/null; echo '{\"hookSpecificOutput\": {\"additionalContext\": \"noted\"}}'"}]}],
+    });
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent
+        .turn("look", &mut ui, &AtomicBool::new(false))
+        .unwrap();
+    let bodies = server.join().unwrap();
+    let results = outputs(&bodies[2]);
+    assert_eq!(
+        results[0].1,
+        format!("PreToolUse:Bash hook error: [{log}]: not that")
+    );
+    assert_eq!(
+        results[1].1,
+        "open\n\nPostToolUse:Bash hook additional context: noted"
+    );
+    let logged: Vec<Value> = (std::fs::read_to_string(root.join("pre.jsonl"))
+        .unwrap()
+        .lines())
+    .map(|line| serde_json::from_str(line).unwrap())
+    .collect();
+    assert_eq!(logged.len(), 3, "{logged:?}");
+    assert_eq!(logged[0]["tool_name"], "Agent");
+    assert!(logged[0].get("agent_type").is_none());
+    for child in &logged[1..] {
+        assert_eq!(child["agent_type"], "looker");
+        assert!(child["agent_id"].is_string(), "{child}");
+        assert_eq!(child["session_id"], logged[0]["session_id"]);
+    }
+}

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.494.0 — Claude Code's hooks around the tools
+
+### Added
+
+- Claude Code's `hooks` setting, copied into the settings as it is: `PreToolUse`, `PostToolUse` and `PostToolUseFailure` command hooks run around the agent's and its subagents' tool calls, with Claude Code's tool names (and Codex's `apply_patch`), input fields, `if` rules, exit codes and JSON output (`permissionDecision`, `updatedInput`, `additionalContext`, `updatedToolOutput`, `systemMessage`), exec form, `onFailure` and `async`. Its other events and kinds of hooks are named in one warning and skipped; `--bare` runs none ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.493.0 — An update hint for managed installs
 
 ### Added

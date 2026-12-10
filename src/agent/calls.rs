@@ -9,7 +9,8 @@ use super::skills::Skills;
 use super::tools::{self, Approval, Call, Output};
 use super::{
     Agent, AgentError, AgentUi, Answer, DIFF, FAILED, SUBAGENTS, ToolDetail, Usage, forge,
-    get_command, mcp, permissions, publish, question, sandbox, status, subagent, suggest, switch,
+    get_command, hooks, mcp, permissions, publish, question, sandbox, status, subagent, suggest,
+    switch,
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -156,7 +157,23 @@ impl Agent {
             sandbox: self.config.sandbox.clone(),
             mcp: self.mcp.clone(),
             scratch: self.scratch.clone(),
+            hooks: self.bound_hooks(),
         }
+    }
+
+    /// The settings' hooks with what their input says of the session, if there are any.
+    fn bound_hooks(&self) -> Option<hooks::Bound> {
+        (!self.hooks.is_empty() && !super::bare()).then(|| hooks::Bound {
+            hooks: self.hooks.clone(),
+            session_id: self.session.id(),
+            transcript: self.session.path().to_owned(),
+            mode: match self.config.ask {
+                true => "default",
+                false => "bypassPermissions",
+            },
+            project: self.config.root.clone(),
+            agent: None,
+        })
     }
 
     /// Runs a coding tool's `call` as the agent's calls run, without their display:
@@ -611,6 +628,7 @@ struct Kit {
     sandbox: Option<Sandbox>,
     mcp: Option<Arc<mcp::Servers>>,
     scratch: Arc<sandbox::Scratch>,
+    hooks: Option<hooks::Bound>,
 }
 
 impl Kit {
@@ -641,6 +659,7 @@ impl Kit {
                 subagents: &self.subagents,
                 writable: self.writable.clone(),
                 sandbox: self.sandbox.as_ref(),
+                hooks: self.hooks.as_ref(),
             },
             hide_credentials: self.hide_credentials,
             asks_for_writes: self.asks_for_writes,
@@ -665,14 +684,20 @@ pub(super) struct Tools<'a> {
 }
 
 impl Tools<'_> {
-    /// Runs `call` and shows its result; with the usage of its children, if any.
+    /// Runs `call` between the hooks matching it and shows its result; with the usage of its
+    /// children, if any.
     pub(super) fn run(
         &self,
         call: &Call,
         ui: &mut dyn AgentUi,
         cancel: &AtomicBool,
     ) -> (Output, Usage) {
-        let (output, usage) = self.run_tool(call, ui, cancel);
+        let (output, usage) = match self.parent.hooks {
+            Some(hooks) => hooks.around(call, self.parent.root, ui, cancel, |call, ui| {
+                self.run_tool(call, ui, cancel)
+            }),
+            None => self.run_tool(call, ui, cancel),
+        };
         ui.tool_result(
             call.name,
             &output.text,

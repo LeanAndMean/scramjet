@@ -1,0 +1,269 @@
+use super::*;
+
+fn read(value: Value) -> (Hooks, Vec<String>) {
+    let mut warnings = Vec::new();
+    (Hooks::read(&value, "s.json", &mut warnings), warnings)
+}
+
+fn call(name: &str, arguments: Value) -> Call<'_> {
+    Call { name, arguments }
+}
+
+fn commands<'a>(hooks: &'a Hooks, event: Event, call: &Call) -> Vec<&'a str> {
+    let names = names(call);
+    (hooks
+        .matching(event, call, &names, Path::new("/p"))
+        .into_iter())
+    .map(|command| command.command.as_str())
+    .collect()
+}
+
+#[test]
+fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
+    let (hooks, warnings) = read(json!({
+        "PreToolUse": [
+            {"matcher": "Bash", "hooks": [
+                {"type": "command", "command": "a", "timeout": 5},
+                {"type": "prompt", "prompt": "Safe?"},
+                {"type": "command", "command": "a"},
+                {"type": "http", "url": "http://localhost"},
+            ]},
+            {"matcher": "(", "hooks": [{"type": "command", "command": "b"}]},
+            {"hooks": [{"type": "command", "command": "c", "timeout": 0}]},
+        ],
+        "PermissionRequest": [{"hooks": [{"type": "command", "command": "d"}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": "e"}]}],
+        "PostToolUse": {"matcher": "Write"},
+        "BeforeEverything": [],
+    }));
+    assert_eq!(
+        warnings,
+        [
+            "s.json: hooks.BeforeEverything is not one of Claude Code's events; ignored",
+            "s.json: hooks.PostToolUse must be a list of matchers with their hooks; ignored",
+            "s.json: hooks.PreToolUse[1].matcher is not a regular expression; ignored",
+            "s.json: hooks.PreToolUse[2].hooks[0].timeout must be seconds, above 0; ignored",
+            "s.json: Scramjet does not run PermissionRequest and Stop hooks, nor \"prompt\" and \
+             \"http\" hooks; skipped",
+        ]
+    );
+    let bash = call("bash", json!({"command": "ls"}));
+    assert_eq!(commands(&hooks, Event::PreToolUse, &bash), ["a"]);
+    let names = names(&bash);
+    let found = hooks.matching(Event::PreToolUse, &bash, &names, Path::new("/p"));
+    assert_eq!(found[0].timeout, Some(Duration::from_secs(5)));
+    assert!(commands(&hooks, Event::PostToolUse, &bash).is_empty());
+    let (_, warnings) = read(json!(["no setting's type"]));
+    assert_eq!(
+        warnings,
+        [
+            "s.json: hooks must be an object of events, each a list of matchers with their hooks; \
+          ignored"
+        ]
+    );
+}
+
+#[test]
+fn matchers_take_claude_codes_codexs_and_scramjets_tool_names() {
+    let command = |matcher: &str| json!([{"matcher": matcher, "hooks": [{"type": "command", "command": matcher}]}]);
+    let (hooks, warnings) = read(json!({"PostToolUse": [
+        command("Edit|Write")[0], command("apply_patch")[0], command("edit")[0],
+        command("mcp__github__.*")[0], command("Task")[0], command("Glob, LS")[0],
+        command("*")[0], command("^Bash$")[0],
+    ]}));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let post =
+        |name: &str, arguments: Value| commands(&hooks, Event::PostToolUse, &call(name, arguments));
+    assert_eq!(
+        post("edit", json!({})),
+        ["Edit|Write", "apply_patch", "edit", "*"]
+    );
+    assert_eq!(post("write", json!({})), ["Edit|Write", "apply_patch", "*"]);
+    let mcp = json!({"server": "github", "tool": "search", "arguments": {}});
+    assert_eq!(post(mcp::CALL, mcp), ["mcp__github__.*", "*"]);
+    assert_eq!(post(subagent::NAME, json!({})), ["Task", "*"]);
+    assert_eq!(post("find", json!({})), ["Glob, LS", "*"]);
+    assert_eq!(post("bash", json!({})), ["*", "^Bash$"]);
+    assert_eq!(names(&call("bash", json!({})))[0], "Bash");
+}
+
+#[test]
+fn a_hooks_if_narrows_it_by_the_commands_and_paths_claude_codes_rules_name() {
+    let command = |rule: &str| json!({"type": "command", "command": rule, "if": rule});
+    let (hooks, warnings) = read(json!({"PreToolUse": [{"hooks": [
+        command("Bash(git *)"), command("Bash(rm:*)"), command("Edit(*.ts)"),
+        command("Edit(src/**)"), command("Write"), command("Read(//etc/**)"),
+    ]}, {"hooks": [{"type": "command", "command": "x", "if": "Bash(git"}]}]}));
+    assert_eq!(
+        warnings,
+        [
+            "s.json: hooks.PreToolUse[1].hooks[0].if must be a permission rule, such as \
+          \"Bash(git *)\"; ignored"
+        ]
+    );
+    let pre =
+        |name: &str, arguments: Value| commands(&hooks, Event::PreToolUse, &call(name, arguments));
+    let bash = |command: &str| pre("bash", json!({"command": command}));
+    assert_eq!(bash("FOO=bar git push"), ["Bash(git *)"]);
+    assert_eq!(bash("npm test && git"), ["Bash(git *)"]);
+    assert_eq!(bash("rm -rf x | cat"), ["Bash(rm:*)"]);
+    assert!(bash("ls; gitk").is_empty());
+    assert_eq!(bash("echo $(date)"), ["Bash(git *)", "Bash(rm:*)"]);
+    let edit = |path: &str| pre("edit", json!({"path": path, "edits": []}));
+    assert_eq!(edit("a/b.ts"), ["Edit(*.ts)"]);
+    assert_eq!(edit("/p/src/deep/c.rs"), ["Edit(src/**)"]);
+    assert!(edit("/elsewhere/src/c.rs").is_empty());
+    assert!(edit("lib/c.rs").is_empty());
+    assert_eq!(pre("write", json!({"path": "any"})), ["Write"]);
+    assert_eq!(
+        pre("read", json!({"path": "/etc/hosts"})),
+        ["Read(//etc/**)"]
+    );
+    assert!(pre("read", json!({"path": "hosts"})).is_empty());
+}
+
+#[test]
+fn hooks_are_given_claude_codes_file_fields_and_what_they_change_reaches_scramjets() {
+    let root = Path::new("/p");
+    let edit = call(
+        "edit",
+        json!({"path": "a.rs", "edits": [{"oldText": "x", "newText": "y"}]}),
+    );
+    let input = tool_input(&edit, root);
+    assert_eq!(input["file_path"], "/p/a.rs");
+    assert_eq!(
+        (
+            &input["old_string"],
+            &input["new_string"],
+            &input["replace_all"]
+        ),
+        (&json!("x"), &json!("y"), &json!(false))
+    );
+    let mut updated = input.clone();
+    updated["new_string"] = json!("z");
+    updated["file_path"] = json!("/p/b.rs");
+    assert_eq!(
+        arguments(&edit, updated, root),
+        json!({"path": "/p/b.rs", "edits": [{"oldText": "x", "newText": "z", "replaceAll": false}]})
+    );
+    let mut updated = input;
+    updated["path"] = json!("c.rs");
+    assert_eq!(
+        arguments(&edit, updated, root),
+        json!({"path": "c.rs", "edits": [{"oldText": "x", "newText": "y"}]})
+    );
+    let mcp = call(
+        mcp::CALL,
+        json!({"server": "s", "tool": "t", "arguments": {"q": 1}}),
+    );
+    assert_eq!(tool_input(&mcp, root), json!({"q": 1}));
+    assert_eq!(
+        arguments(&mcp, json!({"q": 2}), root),
+        json!({"server": "s", "tool": "t", "arguments": {"q": 2}})
+    );
+}
+
+#[test]
+fn a_hooks_exit_and_output_are_read_as_claude_codes_are() {
+    let command = Command {
+        command: "check".into(),
+        args: None,
+        timeout: None,
+        rule: None,
+        blocks: false,
+        background: false,
+    };
+    let exited = |code: i32, stdout: &str, stderr: &str| {
+        Ok(Exited {
+            code: Some(code),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        })
+    };
+    let mut told = Vec::new();
+    let mut said = |event, command: &Command, ran| {
+        super::said(event, "PreToolUse:Bash", command, ran, &mut |text| {
+            told.push(text.to_owned())
+        })
+    };
+    let pre = Event::PreToolUse;
+    let blocked = said(pre, &command, exited(2, "", "no rm"));
+    assert_eq!(
+        blocked.blocking.as_deref(),
+        Some("PreToolUse:Bash hook error: [check]: no rm")
+    );
+    let allowed_but_2 = r#"{"hookSpecificOutput": {"permissionDecision": "allow"}}"#;
+    assert!(
+        said(pre, &command, exited(2, allowed_but_2, "x"))
+            .blocking
+            .is_some()
+    );
+    let denied = r#"{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "db"}, "systemMessage": "careful"}"#;
+    let denied = said(pre, &command, exited(1, denied, ""));
+    assert_eq!(
+        denied.blocking.as_deref(),
+        Some("PreToolUse:Bash hook error: [check]: db")
+    );
+    let failed = said(pre, &command, exited(1, "plain", "broke"));
+    assert!(failed.blocking.is_none());
+    let invalid = said(pre, &command, exited(0, "{not json}", ""));
+    assert!(invalid.blocking.is_none());
+    let blocking = Command {
+        blocks: true,
+        ..command.clone()
+    };
+    let timed_out = said(pre, &blocking, Err("timed out after 600 s".into()));
+    assert_eq!(
+        timed_out.blocking.as_deref(),
+        Some("PreToolUse:Bash hook error: [check]: timed out after 600 s")
+    );
+    let replaced =
+        r#"{"hookSpecificOutput": {"updatedToolOutput": {"stdout": "[redacted]", "stderr": ""}}}"#;
+    let replaced = said(Event::PostToolUse, &command, exited(0, replaced, ""));
+    assert_eq!(
+        replaced.output.as_ref().and_then(output_text).as_deref(),
+        Some("[redacted]")
+    );
+    assert_eq!(
+        told,
+        [
+            "careful",
+            "PreToolUse:Bash hook failed: [check]: exit code 1: broke",
+            "PreToolUse:Bash hook failed: [check]: its JSON output: key must be a string at line \
+             1 column 2",
+            "PreToolUse:Bash hook failed: [check]: timed out after 600 s",
+        ]
+    );
+}
+
+#[test]
+fn a_hook_in_exec_form_gets_its_arguments_unquoted_and_the_project_directory() {
+    if crate::agent::tests::missing("sh") {
+        return;
+    }
+    let command = Command {
+        command: "sh".into(),
+        args: Some(vec![
+            "-c".into(),
+            "cat; printf ' %s %s' \"$1\" \"$CLAUDE_PROJECT_DIR\"".into(),
+            "it's".into(),
+            "${CLAUDE_PROJECT_DIR}/x y".into(),
+        ]),
+        timeout: None,
+        rule: None,
+        blocks: false,
+        background: false,
+    };
+    let cwd = std::env::temp_dir();
+    let ran = run_hook(
+        &command,
+        b"{}",
+        &cwd,
+        Path::new("/proj"),
+        TIMEOUT,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(ran.code, Some(0));
+    assert_eq!(ran.stdout, "{} /proj/x y /proj");
+}

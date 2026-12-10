@@ -23,6 +23,7 @@ mod forge;
 mod get_command;
 mod goal;
 mod guidance;
+mod hooks;
 mod image;
 mod instructions;
 mod leftovers;
@@ -73,6 +74,7 @@ pub use commands::{Command, Commands, Origin, Set, Sets, scramjet_1_directory, s
 pub use compaction::{AutoCompaction, Compaction, SavedCompaction};
 pub use get_command::{FRAME as INSTRUCTIONS_FRAME, NAME as GET_COMMAND};
 pub use goal::{GoalCheck, Verdict};
+pub use hooks::{EVENTS as HOOK_EVENTS, Hooks};
 pub use image::{decode_base64, mime as image_type, set_images};
 pub use instructions::{Part, Section};
 pub use lint::{Diagnostic, Severity, lint};
@@ -794,6 +796,8 @@ pub struct Agent {
     model_scope: Vec<String>,
     /// Whether the coding tools keep out of the credential stores (`sandbox::Hidden`).
     hide_credentials: bool,
+    /// The settings' hooks, run around the agent's tools and its subagents' (`set_hooks`).
+    hooks: Arc<Hooks>,
     /// The paths the user's settings hide as the credential stores are, and re-open (`set_reads`).
     reads: Reads,
     /// The directories made writable without a sandbox (`set_writable`).
@@ -1016,6 +1020,7 @@ impl Agent {
             runtime_windows: HashMap::new(),
             model_scope: Vec::new(),
             hide_credentials: false,
+            hooks: Arc::default(),
             reads: Reads::default(),
             writable: Vec::new(),
             offline: false,
@@ -2187,6 +2192,12 @@ impl Agent {
     /// always do. A `!` command, which the user runs, never does.
     pub fn set_hide_credentials(&mut self, hide: bool) {
         self.hide_credentials = hide;
+    }
+
+    /// The hooks run before and after the agent's tools and its subagents' in the turns that
+    /// follow, as Claude Code's `hooks` setting runs them; none with `--bare`.
+    pub fn set_hooks(&mut self, hooks: Arc<Hooks>) {
+        self.hooks = hooks;
     }
 
     /// Hides `reads.deny` (the settings' `sandbox.filesystem.denyRead`) but what `reads.allow`

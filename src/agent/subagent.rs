@@ -893,6 +893,8 @@ pub(super) struct Parent<'a> {
     pub writable: Vec<PathBuf>,
     /// The agent's own sandbox, outside which no child writes.
     pub sandbox: Option<&'a sandbox::Sandbox>,
+    /// The agent's hooks, which its children's calls run as its own do.
+    pub hooks: Option<&'a super::hooks::Bound>,
 }
 
 impl Parent<'_> {
@@ -1788,6 +1790,7 @@ uncommitted.",
         model: &job.model,
     };
     let mut overflow_recovered = false;
+    let hooks = parent.hooks.map(|hooks| hooks.for_agent(&agent.name));
     for _ in 0..MAX_STEPS {
         if cancel.load(Ordering::Relaxed) {
             run.error = Some((Some("aborted"), "Subagent was aborted".into()));
@@ -1914,6 +1917,7 @@ uncommitted.",
             network,
             claude,
             touched: touched.clone(),
+            hooks: hooks.clone(),
         });
         let mut shown = ChildUi {
             report: &mut *report,
@@ -2058,6 +2062,8 @@ struct ChildTools {
     /// Whether the files its calls touched are collected, for the instructions they bring in.
     claude: bool,
     touched: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    /// The agent's hooks, for the child's calls.
+    hooks: Option<super::hooks::Bound>,
 }
 
 /// Runs a child's call as `Batch` runs the agent's: read-only, or in the child's sandbox when
@@ -2073,33 +2079,42 @@ fn child_runner(kit: ChildTools) -> batch::Run {
                 hidden,
                 ..
             } = &kit;
-            let ran = match (tools.contains(&call.name), writer) {
-                (false, _) => Ok(Output::failure(tools::not_found(call.name, tools))),
-                (true, Some(writer)) => {
-                    call.run_in_sandbox(cwd, writer, hidden, cancel, &mut |_| {})
+            let run = |call: &Call, _: &mut dyn AgentUi| {
+                let ran = match writer {
+                    Some(writer) => call.run_in_sandbox(cwd, writer, hidden, cancel, &mut |_| {}),
+                    None => call.run_read_only(cwd, hidden, kit.network, cancel),
+                };
+                let mut output =
+                    ran.unwrap_or_else(|error| Output::failure(format!("Error: {error}")));
+                if !output.failed
+                    && kit.claude
+                    && let Some(path) = guidance::touched(call, cwd)
+                {
+                    (kit.touched.lock().unwrap_or_else(|e| e.into_inner())).push(path);
                 }
-                (true, None) => call.run_read_only(cwd, hidden, kit.network, cancel),
+                if call.name == "bash" && output.failed {
+                    let mut bound = (writer.iter())
+                        .flat_map(|writer| writer.writable_roots(cwd))
+                        .collect::<Vec<_>>();
+                    bound.push(cwd.clone());
+                    let command = call.arguments["command"].as_str().unwrap_or_default();
+                    let unseen = hidden.unseen_in_tmp(command, &bound);
+                    if !unseen.is_empty() {
+                        output.text += &sandbox::unseen_in_tmp(&unseen, unseen_way_out);
+                    }
+                }
+                (output, Usage::default())
             };
-            let mut output = ran.unwrap_or_else(|error| Output::failure(format!("Error: {error}")));
-            if !output.failed
-                && kit.claude
-                && let Some(path) = guidance::touched(call, cwd)
-            {
-                (kit.touched.lock().unwrap_or_else(|e| e.into_inner())).push(path);
-            }
-            if call.name == "bash" && output.failed {
-                let mut bound = (writer.iter())
-                    .flat_map(|writer| writer.writable_roots(cwd))
-                    .collect::<Vec<_>>();
-                bound.push(cwd.clone());
-                let command = call.arguments["command"].as_str().unwrap_or_default();
-                let unseen = hidden.unseen_in_tmp(command, &bound);
-                if !unseen.is_empty() {
-                    output.text += &sandbox::unseen_in_tmp(&unseen, unseen_way_out);
-                }
-            }
+            let (output, usage) = match (tools.contains(&call.name), &kit.hooks) {
+                (false, _) => (
+                    Output::failure(tools::not_found(call.name, tools)),
+                    Usage::default(),
+                ),
+                (true, Some(hooks)) => hooks.around(call, cwd, ui, cancel, run),
+                (true, None) => run(call, ui),
+            };
             ui.tool_result(call.name, &output.text, None, output.failed);
-            (output, Usage::default())
+            (output, usage)
         },
     )
 }

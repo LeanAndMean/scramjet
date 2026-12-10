@@ -206,6 +206,26 @@ fn the_settings_reference_lists_what_is_read() {
 }
 
 #[test]
+fn claude_codes_hooks_are_read_with_one_warning_for_what_does_not_run() {
+    let scratch = Scratch::new("hooks");
+    assert!(settings_with(&scratch, "{}").hooks.is_empty());
+    let settings = settings_with(
+        &scratch,
+        r#"{"hooks": {"PostToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "cargo fmt"}]}],
+            "Notification": [{"hooks": [{"type": "command", "command": "notify-send hi"}]}],
+            "SessionEnd": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
+    );
+    assert!(!settings.hooks.is_empty());
+    assert_eq!(settings.warnings.len(), 1, "{:?}", settings.warnings);
+    assert!(
+        settings.warnings[0]
+            .ends_with(": Scramjet does not run Notification and SessionEnd hooks; skipped"),
+        "{:?}",
+        settings.warnings
+    );
+}
+
+#[test]
 fn a_mistyped_key_is_warned_of_with_the_one_meant() {
     let scratch = Scratch::new("mistyped");
     let settings = settings_with(
