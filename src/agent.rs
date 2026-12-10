@@ -552,6 +552,8 @@ pub enum AgentError {
     MaxTurns(u32),
     /// The run spent the dollars `set_max_budget` allows.
     MaxBudget(f64),
+    /// A hook stopped what was asked: why, as the user is told.
+    Hook(String),
 }
 impl std::fmt::Display for AgentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -562,6 +564,7 @@ impl std::fmt::Display for AgentError {
                 write!(f, "provider: {message}")
             }
             Self::ContextOverflow(message) => write!(f, "context overflow: {message}"),
+            Self::Hook(why) => f.write_str(why),
             Self::CompactionFailed(error) => write!(f, "automatic compaction failed: {error}"),
             Self::Session(error) => write!(f, "session: {error}"),
             Self::TooManySteps => write!(f, "stopped after {MAX_STEPS} model requests in one turn"),

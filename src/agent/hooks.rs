@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 10] = [
+pub const EVENTS: [&str; 12] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -22,10 +22,12 @@ pub const EVENTS: [&str; 10] = [
     "SubagentStop",
     "SessionStart",
     "SessionEnd",
+    "PreCompact",
+    "PostCompact",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 25] = [
+const NOT_RUN: [&str; 23] = [
     "Setup",
     "InstructionsLoaded",
     "UserPromptExpansion",
@@ -45,8 +47,6 @@ const NOT_RUN: [&str; 25] = [
     "FileChanged",
     "WorktreeCreate",
     "WorktreeRemove",
-    "PreCompact",
-    "PostCompact",
     "PreModelSwitch",
     "PostModelSwitch",
     "Elicitation",
@@ -58,6 +58,9 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Claude Code's time limit for a `UserPromptSubmit` hook, which holds up every prompt.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The most of each `PreCompact` hook's output given to the summary, as Claude Code cuts it.
+const INSTRUCTIONS_CHARS: usize = 10_000;
 
 /// Claude Code's budget for `SessionEnd` hooks, and the most a hook's own timeout raises it to.
 const SESSION_END_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -83,10 +86,14 @@ enum Event {
     SessionStart,
     /// Its matcher names the reason: `clear`, `resume`, `prompt_input_exit` or `other`.
     SessionEnd,
+    /// Its matcher names the trigger: `manual` (`/compact`) or `auto`.
+    PreCompact,
+    /// Its matcher names the trigger, as `PreCompact`'s.
+    PostCompact,
 }
 
 impl Event {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
@@ -97,6 +104,8 @@ impl Event {
         Self::SubagentStop,
         Self::SessionStart,
         Self::SessionEnd,
+        Self::PreCompact,
+        Self::PostCompact,
     ];
 
     fn name(self) -> &'static str {
@@ -939,6 +948,59 @@ impl Bound {
         }
     }
 
+    /// Runs the `PreCompact` hooks matching `trigger`, `manual` or `auto`, given the user's
+    /// `instructions` for the summary: what they print, for the summary's instructions, or `Err`
+    /// with why the compaction is not to run.
+    pub fn compacting(
+        &self,
+        trigger: &str,
+        instructions: &str,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<String>, String> {
+        let event = Event::PreCompact;
+        let commands = self.hooks.matching_on(event, Some(trigger));
+        if commands.is_empty() {
+            return Ok(Vec::new());
+        }
+        let instructions = Some(instructions.trim()).filter(|given| !given.is_empty());
+        let input = json!({"trigger": trigger, "custom_instructions": instructions});
+        let label = format!("{}:{trigger}", event.name());
+        let said = self.run(event, &label, &commands, input, cwd, notice, cancel);
+        let blocked: Vec<&str> = said.iter().filter_map(|said| said.why.as_deref()).collect();
+        if !blocked.is_empty() {
+            return Err(blocked.join("\n"));
+        }
+        Ok((said.into_iter())
+            .filter_map(|said| said.plain)
+            .map(|plain| match plain.char_indices().nth(INSTRUCTIONS_CHARS) {
+                Some((at, _)) => {
+                    format!("{}\n[cut at {INSTRUCTIONS_CHARS} characters]", &plain[..at])
+                }
+                None => plain,
+            })
+            .collect())
+    }
+
+    /// Runs the `PostCompact` hooks matching `trigger` once a compaction wrote `summary`.
+    pub fn compacted(
+        &self,
+        trigger: &str,
+        summary: &str,
+        cwd: &Path,
+        notice: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) {
+        let event = Event::PostCompact;
+        let commands = self.hooks.matching_on(event, Some(trigger));
+        if !commands.is_empty() {
+            let input = json!({"trigger": trigger, "compact_summary": summary});
+            let label = format!("{}:{trigger}", event.name());
+            self.run(event, &label, &commands, input, cwd, notice, cancel);
+        }
+    }
+
     /// A tool event's input but the session's fields.
     fn tool_event(&self, call: &Call, names: &[String], cwd: &Path) -> Value {
         let mut input = json!({"tool_name": names[0], "tool_input": tool_input(call, cwd)});
@@ -1248,6 +1310,48 @@ impl Agent {
         self.add_hook_context(told)
     }
 
+    /// The instructions for a compaction's summary: `focus` with what `PreCompact` hooks add to
+    /// it; `Err` when one blocks the compaction.
+    pub(super) fn pre_compact_hooks(
+        &self,
+        focus: &str,
+        automatic: bool,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Result<String, AgentError> {
+        let Some(hooks) = self.bound_hooks() else {
+            return Ok(focus.to_owned());
+        };
+        let trigger = if automatic { "auto" } else { "manual" };
+        let notice = &mut |text: &str| ui.notice(text);
+        match hooks.compacting(trigger, focus, &self.config.root, notice, cancel) {
+            Ok(added) if added.is_empty() => Ok(focus.to_owned()),
+            Ok(added) => Ok(([focus.trim()].into_iter())
+                .chain(added.iter().map(String::as_str))
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")),
+            Err(why) => Err(AgentError::Hook(format!(
+                "compaction blocked by PreCompact hook: {why}"
+            ))),
+        }
+    }
+
+    /// Runs the `PostCompact` hooks once a compaction wrote `summary`.
+    pub(super) fn post_compact_hooks(
+        &self,
+        summary: &str,
+        automatic: bool,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) {
+        if let Some(hooks) = self.bound_hooks() {
+            let trigger = if automatic { "auto" } else { "manual" };
+            let notice = &mut |text: &str| ui.notice(text);
+            hooks.compacted(trigger, summary, &self.config.root, notice, cancel);
+        }
+    }
+
     /// Runs the `SessionEnd` hooks for `reason` once a session whose `SessionStart` hooks ran
     /// ends: `clear`, `resume` (another session continues), `prompt_input_exit` (the user
     /// quit) or `other`.
@@ -1312,7 +1416,11 @@ fn said(
             "{label} hook failed: [{}]: {why}",
             command.shown()
         ));
-        if command.blocks && matches!(event, Event::PreToolUse | Event::UserPromptSubmit) {
+        let blocks = matches!(
+            event,
+            Event::PreToolUse | Event::UserPromptSubmit | Event::PreCompact
+        );
+        if command.blocks && blocks {
             said.blocking = Some(blocking(label, command, why));
             said.why = Some(why.to_owned());
         }
@@ -1348,7 +1456,12 @@ fn said(
     };
     match (exited.code, &answer) {
         // As Claude Code, where the session or subagent goes on and the user sees why.
-        (Some(2), _) if matches!(event, Event::SubagentStart | Event::SessionStart) => {
+        (Some(2), _)
+            if matches!(
+                event,
+                Event::SubagentStart | Event::SessionStart | Event::PostCompact
+            ) =>
+        {
             failed(&mut said, stderr, notice);
             return said;
         }
@@ -1367,7 +1480,11 @@ fn said(
     let Some(answer) = answer else {
         return said;
     };
-    if let Some(message) = answer.get("systemMessage").and_then(Value::as_str) {
+    // As Claude Code, which drops it for compactions.
+    let compacting = matches!(event, Event::PreCompact | Event::PostCompact);
+    if let Some(message) = answer.get("systemMessage").and_then(Value::as_str)
+        && !compacting
+    {
         notice(message);
     }
     let specific = answer.get("hookSpecificOutput").and_then(Value::as_object);
@@ -1403,7 +1520,7 @@ fn said(
                 said.blocking = Some(blocking(label, command, why));
             }
         }
-        Event::UserPromptSubmit | Event::Stop | Event::SubagentStop => {
+        Event::UserPromptSubmit | Event::Stop | Event::SubagentStop | Event::PreCompact => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");
                 said.blocking = Some(blocking(label, command, why));
@@ -1413,7 +1530,11 @@ fn said(
                 .and_then(Value::as_bool)
                 == Some(true);
         }
-        Event::StopFailure | Event::SubagentStart | Event::SessionStart | Event::SessionEnd => {}
+        Event::StopFailure
+        | Event::SubagentStart
+        | Event::SessionStart
+        | Event::SessionEnd
+        | Event::PostCompact => {}
         Event::PostToolUse | Event::PostToolUseFailure => {
             if blocked {
                 let why = reason.unwrap_or("Blocked by hook");

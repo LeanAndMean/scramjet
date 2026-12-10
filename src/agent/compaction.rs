@@ -943,6 +943,18 @@ impl Agent {
         let Some(cut) = Cut::of(&self.conversation, previous_files, keep_recent, focus) else {
             return Ok(None);
         };
+        let instructions = self.pre_compact_hooks(focus, automatic.is_some(), ui, cancel)?;
+        let cut = match instructions == focus {
+            true => cut,
+            false => {
+                let previous_files = self.session.compacted_files();
+                let conversation = &self.conversation;
+                match Cut::of(conversation, previous_files, keep_recent, &instructions) {
+                    Some(cut) => cut,
+                    None => return Ok(None),
+                }
+            }
+        };
         let (at, files) = (cut.at, cut.files.clone());
         let mut spent = Spent::default();
         let summary = cut.summary(reserve, &mut |prompt, tokens| {
@@ -969,6 +981,7 @@ impl Agent {
         self.retrieved.clear();
         // What `SessionStart` hooks told the model may be summarized away too.
         self.session_start.get_or_insert("compact");
+        self.post_compact_hooks(&summary, automatic.is_some(), ui, cancel);
         // Unknown until the next response reports it.
         self.usage.context_tokens = None;
         ui.usage(
@@ -1043,7 +1056,15 @@ impl Agent {
             return Ok(());
         };
         if self.full(tokens, window) {
-            self.auto_compact(AutoCompaction::Threshold, ui, cancel)?;
+            match self.auto_compact(AutoCompaction::Threshold, ui, cancel) {
+                // As Claude Code, the conversation goes on uncompacted.
+                Err(AgentError::CompactionFailed(error))
+                    if matches!(*error, AgentError::Hook(_)) =>
+                {
+                    ui.compaction_failed(&error);
+                }
+                result => drop(result?),
+            }
         }
         Ok(())
     }

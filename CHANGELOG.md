@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.498.0 — Hooks around compactions
+
+### Added
+
+- Claude Code's `PreCompact` hooks run before a compaction, matched on `manual` (`/compact`) or `auto`: what they print is added to the summary's instructions, and exit code 2 or `decision: "block"` stops the compaction ([hooks](docs/guide/configuration.md#hooks)).
+- Claude Code's `PostCompact` hooks run after one, given the summary as `compact_summary`.
+
 ## 2.497.0 — Hooks as sessions start and end
 
 ### Added

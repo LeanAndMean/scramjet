@@ -1323,3 +1323,78 @@ model. (nothing is old enough to compact)"
     assert!(ui.replies.is_empty());
     assert!(ui.retries.is_empty());
 }
+
+#[test]
+fn pre_and_post_compact_hooks_block_instruct_and_see_the_summary() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        stream(&overflow_events()),
+        stream(&fixture::text_events("summary", fixture::known_usage())),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "compact-hooks");
+    let root = agent.root().to_owned();
+    let settings = json!({
+        "PreCompact": [
+            {"matcher": "manual", "hooks": [{"type": "command",
+                "command": "cat >> pre.jsonl; echo >> pre.jsonl; echo Keep the file names"}]},
+            {"matcher": "auto", "hooks": [{"type": "command",
+                "command": "echo Commit first >&2; exit 2"}]},
+        ],
+        "PostCompact": [{"hooks": [{"type": "command",
+            "command": "cat >> post.jsonl; echo '{\"systemMessage\": \"dropped\"}'"}]}],
+    });
+    let mut warnings = Vec::new();
+    let hooks = crate::agent::hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(std::sync::Arc::new(hooks));
+    seed_long_conversation(&mut agent);
+    let mut ui = Recorder::default();
+    let cancel = AtomicBool::new(false);
+    // A blocked compaction after an overflow ends the turn on the overflow.
+    let error = agent.turn("continue", &mut ui, &cancel).unwrap_err();
+    assert!(matches!(error, AgentError::ContextOverflow(_)), "{error}");
+    let said = error.to_string();
+    assert!(
+        said.ends_with("(compaction blocked by PreCompact hook: Commit first)"),
+        "{said}"
+    );
+    assert!(ui.compactions.is_empty());
+    let before = agent.conversation().to_vec();
+    // A blocked compaction past the threshold leaves the conversation as it was.
+    let blocked = agent.compact("", Some(AutoCompaction::Threshold), &mut ui, &cancel);
+    let Err(blocked) = blocked else {
+        panic!("a compaction ran");
+    };
+    assert_eq!(agent.conversation(), before);
+    assert_eq!(
+        blocked.to_string(),
+        "compaction blocked by PreCompact hook: Commit first"
+    );
+    let compaction = agent.compact("the plan", None, &mut ui, &cancel).unwrap();
+    let summary = compaction.unwrap().summary;
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let asked = requests[1]["input"].to_string();
+    assert!(
+        asked.contains(r"Additional focus: the plan\nKeep the file names"),
+        "{asked}"
+    );
+    let read = |name: &str| -> Value {
+        serde_json::from_str(std::fs::read_to_string(root.join(name)).unwrap().trim()).unwrap()
+    };
+    let pre = read("pre.jsonl");
+    assert_eq!(pre["hook_event_name"], "PreCompact");
+    assert_eq!(pre["trigger"], "manual");
+    assert_eq!(pre["custom_instructions"], "the plan");
+    let post = read("post.jsonl");
+    assert_eq!(post["hook_event_name"], "PostCompact");
+    assert_eq!(post["trigger"], "manual");
+    assert_eq!(post["compact_summary"], summary.as_str());
+    assert!(
+        !ui.shown.iter().any(|shown| shown.contains("dropped")),
+        "{:?}",
+        ui.shown
+    );
+}

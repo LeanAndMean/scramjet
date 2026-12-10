@@ -1,0 +1,120 @@
+{
+  "size": "100x34",
+  "settings": {
+    "compaction": {
+      "keepRecentTokens": 20
+    },
+    "hooks": {
+      "PreCompact": [
+        {
+          "matcher": "manual",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "cat >> \"${TMPDIR:-/tmp}/compact-hooks.jsonl\"; echo >> \"${TMPDIR:-/tmp}/compact-hooks.jsonl\"; echo Keep the file names"
+            }
+          ]
+        },
+        {
+          "matcher": "auto",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "echo Commit first >&2; exit 2"
+            }
+          ]
+        }
+      ],
+      "PostCompact": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "cat >> \"${TMPDIR:-/tmp}/compact-hooks.jsonl\"; echo >> \"${TMPDIR:-/tmp}/compact-hooks.jsonl\"; echo 'Logged the summary' >&2; exit 2"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replies": [
+    [
+      {
+        "text": "Read src/main.rs; it is short."
+      }
+    ],
+    [
+      {
+        "text": "Read src/lib.rs; it is short too."
+      }
+    ],
+    [
+      {
+        "text": "## Goal\n\nRead the two files.\n\n## Progress\n\nsrc/main.rs was read."
+      }
+    ],
+    [
+      {
+        "text": "The turn read src/lib.rs."
+      }
+    ],
+    [
+      {
+        "text": "Both files, as before."
+      }
+    ]
+  ],
+  "steps": [
+    {
+      "until": "[Skills]"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "read main\r"
+    },
+    {
+      "until": "it is short."
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "type": "read lib\r"
+    },
+    {
+      "until": "short too."
+    },
+    {
+      "sleep": 0.3
+    },
+    {
+      "type": "/compact the plan\r"
+    },
+    {
+      "until": "Logged the summary"
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "type": "and now?\r"
+    },
+    {
+      "until": "as before."
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "shot": "after"
+    },
+    {
+      "type": "/quit\r"
+    },
+    {
+      "sleep": 1.0
+    }
+  ]
+}

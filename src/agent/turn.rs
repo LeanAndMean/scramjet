@@ -479,7 +479,18 @@ finish and is not checked on. Reply to continue.",
                 }
                 Err(AgentError::ContextOverflow(message)) if !overflow_recovered => {
                     overflow_recovered = true;
-                    if !self.auto_compact(AutoCompaction::Overflow, ui, cancel)? {
+                    let compacted = match self.auto_compact(AutoCompaction::Overflow, ui, cancel) {
+                        // As Claude Code, the overflow is what the turn ends on.
+                        Err(AgentError::CompactionFailed(error))
+                            if matches!(*error, AgentError::Hook(_)) =>
+                        {
+                            return Err(AgentError::ContextOverflow(format!(
+                                "{message} ({error})"
+                            )));
+                        }
+                        compacted => compacted?,
+                    };
+                    if !compacted {
                         return Err(AgentError::ContextOverflow(format!(
                             "{message} (nothing is old enough to compact)"
                         )));

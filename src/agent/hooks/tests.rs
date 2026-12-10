@@ -32,7 +32,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             {"hooks": [{"type": "command", "command": "c", "timeout": 0}]},
         ],
         "PermissionRequest": [{"hooks": [{"type": "command", "command": "d"}]}],
-        "PreCompact": [{"hooks": [{"type": "command", "command": "e"}]}],
+        "Notification": [{"hooks": [{"type": "command", "command": "e"}]}],
         "PostToolUse": {"matcher": "Write"},
         "BeforeEverything": [],
     }));
@@ -43,7 +43,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             "s.json: hooks.PostToolUse must be a list of matchers with their hooks; ignored",
             "s.json: hooks.PreToolUse[1].matcher is not a regular expression; ignored",
             "s.json: hooks.PreToolUse[2].hooks[0].timeout must be seconds, above 0; ignored",
-            "s.json: Scramjet does not run PermissionRequest and PreCompact hooks, nor \"prompt\" and \
+            "s.json: Scramjet does not run Notification and PermissionRequest hooks, nor \"prompt\" and \
              \"http\" hooks; skipped",
         ]
     );
