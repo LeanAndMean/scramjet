@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.502.0 — Hooks that answer for you
+
+### Added
+
+- Claude Code's `PermissionRequest` hooks run as you are about to be asked whether a call may run (under `--ask`, or a `PreToolUse` hook's `ask`): their `decision` allows it without asking (with `updatedInput` to change it) or denies it with a `message` for the model, `interrupt: true` ending the turn after it; one that decides nothing leaves the question to you ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.501.0 — Hooks as Scramjet waits for you
 
 ### Added

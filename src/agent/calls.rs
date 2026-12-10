@@ -568,8 +568,31 @@ impl Agent {
             ui.tool_result(call.name, &output.text, detail, output.failed);
             return Called::Done(output, false);
         }
-        let answer = match self.question_for(&call) {
-            Some(question) => {
+        let mut item = std::borrow::Cow::Borrowed(item);
+        let question = self.question_for(&call);
+        let permission = (question.is_some())
+            .then(|| self.bound_hooks())
+            .flatten()
+            .map(|hooks| hooks.permission(&call, &self.config.root, ui, cancel));
+        let answer = match (permission, question) {
+            (Some(hooks::Permission::Deny(output)), _) => {
+                ui.tool_result(call.name, &output.text, None, true);
+                if together {
+                    ui.of_call(None);
+                }
+                return Called::Done(output, false);
+            }
+            (Some(hooks::Permission::Allow(updated)), _) => {
+                if let Some(mut arguments) = updated {
+                    // A server's tool offered by its own name takes its own arguments.
+                    if call.name == mcp::CALL && item["name"] != mcp::CALL {
+                        arguments = arguments["arguments"].take();
+                    }
+                    item.to_mut()["arguments"] = json!(arguments.to_string());
+                }
+                Answer::Allow
+            }
+            (_, Some(question)) => {
                 if let Some(arguments) = (call.name == mcp::CALL)
                     .then(|| mcp::unseen_arguments(&call.arguments))
                     .flatten()
@@ -599,7 +622,13 @@ impl Agent {
             ui.of_call(None);
         }
         let (root, run) = (&self.config.root, self.runner());
-        Called::Running(Batch::start(vec![item.clone()], root, run, together, false))
+        Called::Running(Batch::start(
+            vec![item.into_owned()],
+            root,
+            run,
+            together,
+            false,
+        ))
     }
 }
 

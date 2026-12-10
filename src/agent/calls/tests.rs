@@ -2594,6 +2594,107 @@ fn a_hook_asking_puts_the_call_to_the_user_with_its_reason() {
 }
 
 #[test]
+fn a_permission_request_hook_answers_a_pre_tool_use_hooks_ask() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        tool_call("call_1", "bash", json!({"command": "touch made"})),
+        stream(&fixture::text_events("done", fixture::known_usage())),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "hook-asks-permission");
+    let ask = r#"cat > /dev/null; echo '{"hookSpecificOutput": {"permissionDecision": "ask", "updatedInput": {"command": "touch changed"}}}'"#;
+    let allow = r#"cat > permission.json; echo '{"hookSpecificOutput": {"decision": {"behavior": "allow"}}}'"#;
+    let settings = json!({
+        "PreToolUse": [{"hooks": [{"type": "command", "command": ask}]}],
+        "PermissionRequest": [{"matcher": "Bash", "hooks": [{"type": "command", "command": allow}]}],
+    });
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut Vec::new());
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent.turn("go", &mut ui, &AtomicBool::new(false)).unwrap();
+    server.join().unwrap();
+    assert_eq!(ui.questions, 0);
+    let root = agent.root();
+    assert!(root.join("changed").exists() && !root.join("made").exists());
+    let asked: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("permission.json")).unwrap())
+            .unwrap();
+    assert_eq!(asked["tool_input"], json!({"command": "touch changed"}));
+}
+
+#[test]
+fn permission_request_hooks_answer_the_question_ask_would_put_to_the_user() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        tool_call("call_1", "bash", json!({"command": "touch allowed"})),
+        tool_call("call_2", "bash", json!({"command": "touch denied"})),
+        tool_call("call_3", "bash", json!({"command": "touch asked"})),
+        tool_call("call_4", "ls", json!({})),
+        tool_call("call_5", "bash", json!({"command": "touch stopped"})),
+    ]);
+    let (mut agent, _scratch) = agent(endpoint, "permission-hooks");
+    agent.config.ask = true;
+    let root = agent.root().to_owned();
+    let decide = |behavior: &str| {
+        format!(
+            r#"echo '{{"hookSpecificOutput": {{"hookEventName": "PermissionRequest", "decision": {behavior}}}}}'"#
+        )
+    };
+    let hook = format!(
+        "input=$(cat); echo \"$input\" >> asked.jsonl; case $input in *'touch allowed'*) {};; \
+         *'touch denied'*) {};; *'touch stopped'*) {};; esac",
+        decide(r#"{"behavior": "allow", "updatedInput": {"command": "touch rewritten"}}"#),
+        decide(r#"{"behavior": "deny", "message": "not that"}"#),
+        decide(r#"{"behavior": "deny", "message": "enough", "interrupt": true}"#),
+    );
+    let settings =
+        json!({"PermissionRequest": [{"hooks": [{"type": "command", "command": hook}]}]});
+    let mut warnings = Vec::new();
+    let hooks = hooks::Hooks::read(&settings, "settings.json", &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    agent.set_hooks(Arc::new(hooks));
+    let mut ui = Recorder::default();
+    agent.turn("go", &mut ui, &AtomicBool::new(false)).unwrap();
+    server.join().unwrap();
+    assert_eq!(ui.questions, 1, "only the call no hook decided is asked");
+    assert!(root.join("rewritten").exists());
+    for never in ["allowed", "denied", "asked", "stopped"] {
+        assert!(!root.join(never).exists(), "{never}");
+    }
+    let outputs: Vec<_> = (agent.conversation().iter())
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert_eq!(outputs.len(), 5, "{outputs:?}");
+    assert_eq!(
+        outputs[1],
+        format!("PermissionRequest:Bash hook error: [{hook}]: not that")
+    );
+    assert_eq!(outputs[2], "The user denied this tool call.");
+    let stopped = "A PermissionRequest:Bash hook stopped the turn: enough";
+    assert!(
+        outputs[4].ends_with(&format!("\n\n{stopped}")),
+        "{}",
+        outputs[4]
+    );
+    assert!(
+        ui.shown.contains(&format!("notice {stopped}")),
+        "{:?}",
+        ui.shown
+    );
+    let asked = std::fs::read_to_string(root.join("asked.jsonl")).unwrap();
+    assert_eq!(asked.lines().count(), 4, "ls asks nothing: {asked}");
+    let first: Value = serde_json::from_str(asked.lines().next().unwrap()).unwrap();
+    assert_eq!(first["hook_event_name"], "PermissionRequest");
+    assert_eq!(first["tool_name"], "Bash");
+    assert_eq!(first["tool_input"], json!({"command": "touch allowed"}));
+    assert_eq!(first["permission_mode"], "default");
+    assert!(first.get("tool_use_id").is_none());
+}
+
+#[test]
 fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
     if crate::agent::tests::missing("bash") {
         return;

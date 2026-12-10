@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
-pub const EVENTS: [&str; 14] = [
+pub const EVENTS: [&str; 15] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -26,16 +26,16 @@ pub const EVENTS: [&str; 14] = [
     "PostCompact",
     "Interrupt",
     "Notification",
+    "PermissionRequest",
 ];
 
 /// Claude Code's other events (2.1.336), whose hooks are read and skipped.
-const NOT_RUN: [&str; 21] = [
+const NOT_RUN: [&str; 20] = [
     "Setup",
     "InstructionsLoaded",
     "UserPromptExpansion",
     "PreSkillShellCommand",
     "MessageDisplay",
-    "PermissionRequest",
     "PostToolBatch",
     "PermissionDenied",
     "TaskCreated",
@@ -102,10 +102,12 @@ enum Event {
     Interrupt,
     /// Its matcher names the notification's type: `permission_prompt` or `idle_prompt`.
     Notification,
+    /// Matched on the tool's name, as the tools' events are.
+    PermissionRequest,
 }
 
 impl Event {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::PreToolUse,
         Self::PostToolUse,
         Self::PostToolUseFailure,
@@ -120,6 +122,7 @@ impl Event {
         Self::PostCompact,
         Self::Interrupt,
         Self::Notification,
+        Self::PermissionRequest,
     ];
 
     fn name(self) -> &'static str {
@@ -661,6 +664,18 @@ struct Said {
     stop: Option<String>,
     /// `UserPromptSubmit`'s `suppressOriginalPrompt`.
     suppress: bool,
+    /// `PermissionRequest`'s `interrupt` with its `deny`: the turn ends.
+    interrupt: bool,
+}
+
+/// What `PermissionRequest` hooks decide of a call the user is about to be asked of.
+pub(super) enum Permission {
+    /// None decided: the user is asked.
+    Ask,
+    /// One allowed it, with the call's arguments from its `updatedInput` if it gave them.
+    Allow(Option<Value>),
+    /// One denied it: the call's result.
+    Deny(Output),
 }
 
 impl Bound {
@@ -692,7 +707,7 @@ impl Bound {
         let names = names(call);
         let mut told: Vec<String> = Vec::new();
         let mut stops: Vec<String> = Vec::new();
-        let changed;
+        let (changed, permitted);
         let mut call = call;
         let before = self.hooks.matching(Event::PreToolUse, call, &names, cwd);
         if !before.is_empty() {
@@ -716,20 +731,34 @@ impl Bound {
                 let output = Output::failure(blocked.join("\n"));
                 return (self.stopping_with(output, stops, ui), Usage::default());
             }
-            let decided = |decision| said.iter().find(|said| said.decision == Some(decision));
-            if let Some(asking) = decided("ask") {
-                let reason = asking.reason.clone().unwrap_or_default();
-                if !ask(call, &reason, cwd, ui, cancel) {
-                    let output = Output::failure("The user denied this tool call.".to_owned());
-                    return (self.stopping_with(output, stops, ui), Usage::default());
-                }
-            }
             if let Some(updated) = said.iter().find_map(|said| said.updated.clone()) {
                 changed = Call {
                     name: call.name,
                     arguments: arguments(call, updated, cwd),
                 };
                 call = &changed;
+            }
+            let decided = |decision| said.iter().find(|said| said.decision == Some(decision));
+            if let Some(asking) = decided("ask") {
+                let reason = asking.reason.clone().unwrap_or_default();
+                match self.permission(call, cwd, ui, cancel) {
+                    Permission::Deny(output) => {
+                        return (self.stopping_with(output, stops, ui), Usage::default());
+                    }
+                    Permission::Allow(Some(arguments)) => {
+                        permitted = Call {
+                            name: call.name,
+                            arguments,
+                        };
+                        call = &permitted;
+                    }
+                    Permission::Allow(None) => {}
+                    Permission::Ask if ask(call, &reason, cwd, ui, cancel) => {}
+                    Permission::Ask => {
+                        let output = Output::failure("The user denied this tool call.".to_owned());
+                        return (self.stopping_with(output, stops, ui), Usage::default());
+                    }
+                }
             }
             told.extend(
                 (said.into_iter())
@@ -777,6 +806,62 @@ impl Bound {
             output.text = format!("{}\n\n{}", output.text.trim_end(), told.join("\n"));
         }
         (self.stopping_with(output, stops, ui), usage)
+    }
+
+    /// Runs the `PermissionRequest` hooks matching `call`, as the user is about to be asked
+    /// whether it may run, and reads their `decision`: a `deny` wins over an `allow`, and a hook
+    /// failing with `onFailure: "block"` denies it. Their `continue: false`, or a `deny`'s
+    /// `interrupt`, ends the turn after the call.
+    pub fn permission(
+        &self,
+        call: &Call,
+        cwd: &Path,
+        ui: &mut dyn AgentUi,
+        cancel: &AtomicBool,
+    ) -> Permission {
+        let event = Event::PermissionRequest;
+        let names = names(call);
+        let commands = self.hooks.matching(event, call, &names, cwd);
+        if commands.is_empty() {
+            return Permission::Ask;
+        }
+        let label = format!("{}:{}", event.name(), names[0]);
+        let input = self.tool_event(call, &names, cwd);
+        let said = self.run(
+            event,
+            &label,
+            &commands,
+            input,
+            cwd,
+            &mut |text| ui.notice(text),
+            cancel,
+        );
+        let mut stops: Vec<String> = stop_of(&label, &said).into_iter().collect();
+        let denied: Vec<&Said> = said.iter().filter(|said| said.blocking.is_some()).collect();
+        if !denied.is_empty() {
+            if let Some(interrupting) = denied.iter().find(|said| said.interrupt) {
+                stops.push(match interrupting.why.as_deref().unwrap_or_default() {
+                    "" => format!("A {label} hook stopped the turn."),
+                    why => format!("A {label} hook stopped the turn: {why}"),
+                });
+            }
+            let why: Vec<&str> = (denied.iter())
+                .filter_map(|said| said.blocking.as_deref())
+                .collect();
+            let output = Output::failure(why.join("\n"));
+            return Permission::Deny(self.stopping_with(output, stops, ui));
+        }
+        if let Some(first) = stops.first() {
+            for stop in &stops {
+                ui.notice(stop);
+            }
+            self.stopped.set(first.clone());
+        }
+        let Some(allowed) = said.iter().find(|said| said.decision == Some("allow")) else {
+            return Permission::Ask;
+        };
+        let updated = (allowed.updated.clone()).map(|updated| arguments(call, updated, cwd));
+        Permission::Allow(updated)
     }
 
     /// `output` with what `stops`, the tools' hooks' `continue: false`, say: told to the user
@@ -1588,7 +1673,10 @@ fn said(
         ));
         let blocks = matches!(
             event,
-            Event::PreToolUse | Event::UserPromptSubmit | Event::PreCompact
+            Event::PreToolUse
+                | Event::UserPromptSubmit
+                | Event::PreCompact
+                | Event::PermissionRequest
         );
         if command.blocks && blocks {
             said.blocking = Some(blocking(label, command, why));
@@ -1633,6 +1721,14 @@ fn said(
             ) =>
         {
             failed(&mut said, stderr, notice);
+            return said;
+        }
+        // As Claude Code, which reads no decision in it.
+        (Some(2), _) if event == Event::PermissionRequest => {
+            notice(&format!(
+                "{label} hook error: [{}]: {stderr}",
+                command.shown()
+            ));
             return said;
         }
         (Some(2), _) if !missing => {
@@ -1688,6 +1784,31 @@ fn said(
             if said.decision == Some("deny") {
                 let why = said.reason.as_deref().unwrap_or("Blocked by hook");
                 said.blocking = Some(blocking(label, command, why));
+            }
+        }
+        Event::PermissionRequest => {
+            let decision =
+                (specific.and_then(|specific| specific.get("decision"))).and_then(Value::as_object);
+            let part = |name: &str| decision.and_then(|decision| decision.get(name));
+            match part("behavior").and_then(Value::as_str) {
+                Some("allow") => {
+                    said.decision = Some("allow");
+                    said.updated = part("updatedInput")
+                        .filter(|updated| updated.is_object())
+                        .cloned();
+                }
+                Some("deny") => {
+                    said.decision = Some("deny");
+                    let why = part("message").and_then(Value::as_str).unwrap_or_default();
+                    said.why = Some(why.trim().to_owned());
+                    let why = match why.trim() {
+                        "" => "Denied by hook",
+                        why => why,
+                    };
+                    said.blocking = Some(blocking(label, command, why));
+                    said.interrupt = part("interrupt").and_then(Value::as_bool) == Some(true);
+                }
+                _ => {}
             }
         }
         Event::UserPromptSubmit | Event::Stop | Event::SubagentStop | Event::PreCompact => {

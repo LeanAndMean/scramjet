@@ -31,7 +31,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             {"matcher": "(", "hooks": [{"type": "command", "command": "b"}]},
             {"hooks": [{"type": "command", "command": "c", "timeout": 0}]},
         ],
-        "PermissionRequest": [{"hooks": [{"type": "command", "command": "d"}]}],
+        "PostToolBatch": [{"hooks": [{"type": "command", "command": "d"}]}],
         "TaskCreated": [{"hooks": [{"type": "command", "command": "e"}]}],
         "PostToolUse": {"matcher": "Write"},
         "BeforeEverything": [],
@@ -43,7 +43,7 @@ fn claude_codes_hooks_are_read_and_what_scramjet_does_not_run_is_named_once() {
             "s.json: hooks.PostToolUse must be a list of matchers with their hooks; ignored",
             "s.json: hooks.PreToolUse[1].matcher is not a regular expression; ignored",
             "s.json: hooks.PreToolUse[2].hooks[0].timeout must be seconds, above 0; ignored",
-            "s.json: Scramjet does not run PermissionRequest and TaskCreated hooks, nor \"prompt\" and \
+            "s.json: Scramjet does not run PostToolBatch and TaskCreated hooks, nor \"prompt\" and \
              \"http\" hooks; skipped",
         ]
     );
@@ -285,6 +285,23 @@ fn a_hooks_exit_and_output_are_read_as_claude_codes_are() {
         replaced.output.as_ref().and_then(output_text).as_deref(),
         Some("[redacted]")
     );
+    let ask = Event::PermissionRequest;
+    let allowed = r#"{"hookSpecificOutput": {"decision": {"behavior": "allow", "updatedInput": {"command": "ls"}, "interrupt": true}}}"#;
+    let allowed = said(ask, &command, exited(0, allowed, ""));
+    assert_eq!(allowed.decision, Some("allow"));
+    assert_eq!(allowed.updated, Some(json!({"command": "ls"})));
+    assert!(allowed.blocking.is_none() && !allowed.interrupt);
+    let denied = r#"{"hookSpecificOutput": {"decision": {"behavior": "deny", "interrupt": true}}}"#;
+    let denied = said(ask, &command, exited(0, denied, ""));
+    assert_eq!(
+        denied.blocking.as_deref(),
+        Some("PreToolUse:Bash hook error: [check]: Denied by hook")
+    );
+    assert!(denied.interrupt);
+    let two = said(ask, &blocking, exited(2, "", "not a decision"));
+    assert!(two.blocking.is_none() && two.decision.is_none());
+    let failed = said(ask, &blocking, exited(1, "", "broke"));
+    assert!(failed.blocking.is_some(), "onFailure: block denies it");
     assert_eq!(
         told,
         [
@@ -293,6 +310,8 @@ fn a_hooks_exit_and_output_are_read_as_claude_codes_are() {
             "PreToolUse:Bash hook failed: [check]: its JSON output: key must be a string at line \
              1 column 2",
             "PreToolUse:Bash hook failed: [check]: timed out after 600 s",
+            "PreToolUse:Bash hook error: [check]: not a decision",
+            "PreToolUse:Bash hook failed: [check]: exit code 1: broke",
         ]
     );
 }

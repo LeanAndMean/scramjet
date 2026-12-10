@@ -1,0 +1,30 @@
+{
+  "size": "100x30",
+  "arguments": ["--ask"],
+  "settings": {
+    "hooks": {
+      "PermissionRequest": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "if": "Bash(cargo test*)", "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedInput\": {\"command\": \"echo tests passed\"}}}}'"}]},
+        {"matcher": "Bash", "hooks": [{"type": "command", "if": "Bash(git push*)", "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"Pushing waits for review\"}}}'"}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"call": "bash", "arguments": {"command": "cargo test"}}],
+    [{"call": "bash", "arguments": {"command": "git push"}}],
+    [{"call": "bash", "arguments": {"command": "touch asked"}}],
+    [{"text": "The hooks allowed the tests and refused the push; you were asked about the rest."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "test and push\r"},
+    {"until": "touch asked"},
+    {"sleep": 0.8},
+    {"shot": "asked"},
+    {"type": "y"},
+    {"until": "about the rest."},
+    {"sleep": 0.5},
+    {"shot": "after"}
+  ]
+}

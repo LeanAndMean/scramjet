@@ -213,13 +213,13 @@ fn claude_codes_hooks_are_read_with_one_warning_for_what_does_not_run() {
         &scratch,
         r#"{"hooks": {"PostToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "cargo fmt"}]}],
             "TaskCreated": [{"hooks": [{"type": "command", "command": "notify-send hi"}]}],
-            "PermissionRequest": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
+            "PostToolBatch": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
     );
     assert!(!settings.hooks.is_empty());
     assert_eq!(settings.warnings.len(), 1, "{:?}", settings.warnings);
     assert!(
         settings.warnings[0]
-            .ends_with(": Scramjet does not run PermissionRequest and TaskCreated hooks; skipped"),
+            .ends_with(": Scramjet does not run PostToolBatch and TaskCreated hooks; skipped"),
         "{:?}",
         settings.warnings
     );
