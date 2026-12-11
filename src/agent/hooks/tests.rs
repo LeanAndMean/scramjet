@@ -233,6 +233,7 @@ fn a_hooks_exit_and_output_are_read_as_claude_codes_are() {
         rule: None,
         blocks: false,
         background: false,
+        plugin: None,
     };
     let exited = |code: i32, stdout: &str, stderr: &str| {
         Ok(Exited {
@@ -325,6 +326,7 @@ fn prompt_and_stop_hooks_output_is_read_as_claude_codes_is() {
         rule: None,
         blocks: false,
         background: false,
+        plugin: None,
     };
     let exited = |code: i32, stdout: &str, stderr: &str| {
         Ok(Exited {
@@ -390,6 +392,7 @@ fn a_hook_in_exec_form_gets_its_arguments_unquoted_and_the_project_directory() {
         rule: None,
         blocks: false,
         background: false,
+        plugin: None,
     };
     let cwd = std::env::temp_dir();
     let ran = run_hook(
@@ -403,6 +406,67 @@ fn a_hook_in_exec_form_gets_its_arguments_unquoted_and_the_project_directory() {
     .unwrap();
     assert_eq!(ran.code, Some(0));
     assert_eq!(ran.stdout, "{} /proj/x y /proj");
+}
+
+#[test]
+fn a_plugins_hooks_get_its_directories_and_make_its_data_directory_once_named() {
+    if crate::agent::tests::missing("sh") {
+        return;
+    }
+    let scratch =
+        std::env::temp_dir().join(format!("scramjet-plugin-hooks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let (root, data) = (scratch.join("plugin"), scratch.join("data"));
+    std::fs::create_dir_all(root.join("hooks")).unwrap();
+    let file = json!({"description": "Lints", "hooks": {"PostToolUse": [{"hooks": [
+        {"type": "command", "command": "sh",
+            "args": ["-c", "printf '%s %s' \"$1\" \"$CLAUDE_PLUGIN_ROOT\"", "_", "${CLAUDE_PLUGIN_DATA}/x"]},
+        {"type": "command", "command": "sh", "args": ["-c", "printenv | grep ^CLAUDE_PLUGIN_D"]},
+    ]}]}});
+    std::fs::write(root.join("hooks/hooks.json"), file.to_string()).unwrap();
+    let plugin = Plugin {
+        root: root.clone(),
+        data: Some(data.clone()),
+    };
+    let mut warnings = Vec::new();
+    let hooks = Hooks::of_plugin(plugin.clone(), &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let found = hooks.matching_on(Event::PostToolUse, None);
+    assert_eq!(found.len(), 2);
+    let run = |command: &Command| {
+        let cancel = AtomicBool::new(false);
+        run_hook(
+            command,
+            b"{}",
+            &scratch,
+            Path::new("/proj"),
+            TIMEOUT,
+            &cancel,
+        )
+        .unwrap()
+    };
+    let printed = run(found[1]).stdout;
+    assert_eq!(printed, format!("CLAUDE_PLUGIN_DATA={}\n", data.display()));
+    assert!(
+        !data.exists(),
+        "made though no hook names it in its command"
+    );
+    let ran = run(found[0]);
+    assert_eq!(
+        ran.stdout,
+        format!("{}/x {}", data.display(), root.display())
+    );
+    assert!(data.is_dir());
+    let mut settings = found[0].clone();
+    settings.plugin = None;
+    assert!(
+        !settings.same(found[0]),
+        "a plugin's copy of a handler runs apart"
+    );
+    std::fs::write(root.join("hooks/hooks.json"), "{\"PostToolUse\": [").unwrap();
+    assert!(Hooks::of_plugin(plugin, &mut warnings).is_empty());
+    assert!(warnings[0].contains("hooks.json: EOF"), "{warnings:?}");
+    std::fs::remove_dir_all(&scratch).unwrap();
 }
 
 #[test]

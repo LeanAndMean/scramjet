@@ -3174,3 +3174,61 @@ fn a_subagents_tool_hook_saying_continue_false_ends_only_the_subagent() {
         ui.shown
     );
 }
+
+#[test]
+fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_sets_do_not() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let (endpoint, server) = serve(vec![
+        tool_call("call_1", "bash", json!({"command": "echo hi"})),
+        stream(&fixture::text_events("done", fixture::known_usage())),
+    ]);
+    let root = std::env::temp_dir().join(format!("scramjet-set-hooks-{}", std::process::id()));
+    let _scratch = ScratchDir::new(root.clone());
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let hooks = |command: &str| {
+        json!({"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": command}]}]}})
+        .to_string()
+    };
+    write("lint/commands/x.md", "x");
+    write(
+        "lint/hooks/hooks.json",
+        &hooks(r#"echo "$CLAUDE_PLUGIN_ROOT" >> "$CLAUDE_PROJECT_DIR/ran""#),
+    );
+    write("broken/commands/y.md", "y");
+    write("broken/hooks/hooks.json", "[]");
+    write(".scramjet/own/commands/z.md", "z");
+    write(
+        ".scramjet/own/hooks/hooks.json",
+        &hooks(r#"echo own >> "$CLAUDE_PROJECT_DIR/ran""#),
+    );
+    let path = root.join("session.jsonl");
+    std::fs::write(&path, "{\"type\":\"session\",\"version\":1}\n").unwrap();
+    let mut config = config(endpoint, &root);
+    config.command_sets = vec![root.join("lint"), root.join("broken")];
+    let mut agent = Agent::start(config, crate::agent::SessionChoice::Open(path)).unwrap();
+    let problems: Vec<_> = (agent.installed().problems.into_iter())
+        .filter(|problem| problem.text.starts_with("hooks: "))
+        .map(|problem| problem.text)
+        .collect();
+    let broken = root.join("broken/hooks/hooks.json");
+    assert_eq!(
+        problems,
+        [format!(
+            "hooks: {}: must be an object with \"hooks\"; ignored",
+            broken.display()
+        )]
+    );
+    agent
+        .turn("go", &mut Recorder::default(), &AtomicBool::new(false))
+        .unwrap();
+    server.join().unwrap();
+    let ran = std::fs::read_to_string(root.join("ran")).unwrap();
+    assert_eq!(ran, format!("{}\n", root.join("lint").display()));
+}

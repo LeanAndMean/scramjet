@@ -22,6 +22,7 @@ fn only_problems_in_a_claude_code_plugins_files_are_the_plugins() {
         directory: PathBuf::from("/cache").join(name),
         origin,
         skills: None,
+        data: None,
     };
     let sets = [
         set("toolkit", Origin::ClaudeCode),

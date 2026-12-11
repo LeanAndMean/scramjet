@@ -802,8 +802,13 @@ pub struct Agent {
     model_scope: Vec<String>,
     /// Whether the coding tools keep out of the credential stores (`sandbox::Hidden`).
     hide_credentials: bool,
-    /// The settings' hooks, run around the agent's tools and its subagents', as prompts are sent,
-    /// as turns end and as sessions start and end (`set_hooks`).
+    /// The settings' hooks (`set_hooks`).
+    settings_hooks: Arc<Hooks>,
+    /// The `hooks/hooks.json` of the installed sets and Claude Code's plugins on, and what is
+    /// wrong in them.
+    set_hooks: (Hooks, Vec<Problem>),
+    /// The settings' hooks then the sets', run around the agent's tools and its subagents', as
+    /// prompts are sent, as turns end and as sessions start and end.
     hooks: Arc<Hooks>,
     /// Where a tool's hook leaves `continue: false` for the calls' loop to end the turn on.
     hook_stop: hooks::Stopped,
@@ -1040,6 +1045,8 @@ impl Agent {
             runtime_windows: HashMap::new(),
             model_scope: Vec::new(),
             hide_credentials: false,
+            settings_hooks: Arc::default(),
+            set_hooks: Default::default(),
             hooks: Arc::default(),
             hook_stop: hooks::Stopped::default(),
             session_start: Some(match (forked, conversation.is_empty()) {
@@ -1306,7 +1313,15 @@ impl Agent {
         );
         self.agents_directories = subagent::user_directories();
         self.agent_directory = login::config_directory().filter(|_| !bare());
+        self.set_hooks = hooks::of_sets(self.sets.list());
+        self.join_hooks();
         self.instruct();
+    }
+
+    fn join_hooks(&mut self) {
+        let mut hooks = (*self.settings_hooks).clone();
+        hooks.extend(self.set_hooks.0.clone());
+        self.hooks = Arc::new(hooks);
     }
 
     /// The stores hidden from the instructions read: the credential stores, but what the reads
@@ -1955,6 +1970,7 @@ impl Agent {
         problems.extend(prefixed(self.claude_commands.warnings(), "commands: "));
         problems.extend(prefixed(self.skills.warnings(), "skills: "));
         problems.extend(prefixed(&self.prompt_files.1, "instructions: "));
+        problems.extend(prefixed(&self.set_hooks.1, "hooks: "));
         problems.extend(edges.diagnostics);
         Installed {
             sets: self.sets.list().to_vec(),
@@ -2231,10 +2247,12 @@ impl Agent {
         self.hide_credentials = hide;
     }
 
-    /// The hooks run before and after the agent's tools and its subagents' in the turns that
-    /// follow, as Claude Code's `hooks` setting runs them; none with `--bare`.
+    /// The settings' hooks, run before the sets' and plugins' before and after the agent's tools
+    /// and its subagents' in the turns that follow, as Claude Code's `hooks` setting runs them;
+    /// none with `--bare`.
     pub fn set_hooks(&mut self, hooks: Arc<Hooks>) {
-        self.hooks = hooks;
+        self.settings_hooks = hooks;
+        self.join_hooks();
     }
 
     /// Hides `reads.deny` (the settings' `sandbox.filesystem.denyRead`) but what `reads.allow`

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.505.0 — Hooks from sets and plugins
+
+### Added
+
+- Command sets and Claude Code's plugins run the hooks in their `hooks/hooks.json`, as Claude Code's plugins do, after the settings' hooks, with `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` set and replaced in exec form; a project's own sets' wait for approval to come ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.504.0 — Stop hooks see the loop
 
 ### Added

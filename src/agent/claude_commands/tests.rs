@@ -238,12 +238,14 @@ fn a_plugins_commands_are_named_by_it_and_given_its_directory() {
             directory: directory.clone(),
             origin: Origin::ClaudeCode,
             skills: None,
+            data: None,
         },
         Set {
             name: "other".into(),
             directory: directory.clone(),
             origin: Origin::Installed,
             skills: None,
+            data: None,
         },
     ];
     let found = ClaudeCommands::load(&plugins(&sets).collect::<Vec<_>>(), &scratch.0);

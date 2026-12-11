@@ -738,6 +738,7 @@ fn a_claude_code_plugins_command_runs_by_its_name_and_its_skill_as_skill_name() 
         directory: plugin.clone(),
         origin: super::super::Origin::ClaudeCode,
         skills: None,
+        data: None,
     }];
     agent.claude_commands = super::super::ClaudeCommands::discover(&scratch.0, &sets, true);
     agent.skills =

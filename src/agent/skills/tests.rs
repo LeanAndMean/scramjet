@@ -578,6 +578,7 @@ fn a_claude_code_plugins_listed_skill_directories_are_its_only_ones() {
         directory: plugin.clone(),
         origin: Origin::ClaudeCode,
         skills,
+        data: None,
     };
     let options = SkillOptions::default();
     let names = |set: Set| -> Vec<String> {

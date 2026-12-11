@@ -1,0 +1,23 @@
+{
+  "size": "100x30",
+  "files": {
+    "lint/.claude-plugin/plugin.json": "{\"name\": \"lint\"}\n",
+    "lint/commands/check.md": "---\ndescription: Check the project\n---\nCheck it.\n",
+    "lint/hooks/hooks.json": "{\"description\": \"Lints after each command\", \"hooks\": {\"PostToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"sh\", \"args\": [\"${CLAUDE_PLUGIN_ROOT}/check.sh\", \"${CLAUDE_PLUGIN_DATA}\"]}]}]}}\n",
+    "lint/check.sh": "cat > /dev/null\necho checked >> \"$1/runs\"\nprintf '{\"systemMessage\": \"lint ran from %s, run %s\"}' \"${CLAUDE_PLUGIN_ROOT##*/}\" \"$(wc -l < \"$1/runs\" | tr -d ' ')\"\n"
+  },
+  "arguments": ["--plugin-dir", "lint"],
+  "replies": [
+    [{"call": "bash", "arguments": {"command": "echo one"}}],
+    [{"call": "bash", "arguments": {"command": "echo two"}}],
+    [{"text": "Both ran, and the plugin's hook after each."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "run both\r"},
+    {"until": "after each."},
+    {"sleep": 0.8},
+    {"shot": "plugin-hooks"}
+  ]
+}

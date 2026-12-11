@@ -448,12 +448,25 @@ pub struct Command {
     blocks: bool,
     /// `async`: run without waiting for it, what it says not read.
     background: bool,
+    /// The command set or Claude Code plugin whose `hooks/hooks.json` gives it.
+    plugin: Option<Arc<Plugin>>,
+}
+
+/// A command set's or a Claude Code plugin's directories, as its hooks see them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plugin {
+    /// `CLAUDE_PLUGIN_ROOT`.
+    pub root: PathBuf,
+    /// `CLAUDE_PLUGIN_DATA`, made when a hook names it.
+    pub data: Option<PathBuf>,
 }
 
 impl Command {
-    /// Whether it is the same handler as `other`, which runs once for both.
+    /// Whether it is the same handler as `other`, which runs once for both. A plugin's copy
+    /// stays separate, as in Claude Code.
     fn same(&self, other: &Self) -> bool {
-        (self.command == other.command && self.args == other.args) && self.rule == other.rule
+        (self.command == other.command && self.args == other.args)
+            && (self.rule == other.rule && self.plugin == other.plugin)
     }
 
     /// As the user sees it in what is said of its run.
@@ -517,6 +530,44 @@ impl Hooks {
         }
         if let Some(said) = skipped.said() {
             warnings.push(format!("{path}: Scramjet does not run {said}; skipped"));
+        }
+        hooks
+    }
+
+    /// The hooks of the command set or Claude Code plugin `plugin`, from its `hooks/hooks.json`
+    /// (`{"hooks": …}`), none without one.
+    pub fn of_plugin(plugin: Plugin, warnings: &mut Vec<String>) -> Self {
+        let path = plugin.root.join("hooks").join("hooks.json");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(error) => {
+                warnings.push(format!("could not read {}: {error}", path.display()));
+                return Self::default();
+            }
+        };
+        let shown = path.display().to_string();
+        let value = match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(file)) => file.get("hooks").cloned().unwrap_or_default(),
+            Ok(_) => {
+                warnings.push(format!(
+                    "{shown}: must be an object with \"hooks\"; ignored"
+                ));
+                return Self::default();
+            }
+            Err(error) => {
+                warnings.push(format!("{shown}: {error}; ignored"));
+                return Self::default();
+            }
+        };
+        let mut hooks = Self::read(&value, &shown, warnings);
+        let plugin = Arc::new(plugin);
+        for command in hooks
+            .groups
+            .iter_mut()
+            .flat_map(|group| &mut group.commands)
+        {
+            command.plugin = Some(plugin.clone());
         }
         hooks
     }
@@ -732,7 +783,28 @@ fn read_command(
         rule,
         blocks,
         background: hook.get("async").and_then(Value::as_bool) == Some(true),
+        plugin: None,
     })
+}
+
+/// The hooks of the installed `sets` and Claude Code's plugins on among them, in their order, and
+/// what is wrong in them. A project's own sets' are not run.
+pub(super) fn of_sets(sets: &[super::Set]) -> (Hooks, Vec<super::Problem>) {
+    let (mut hooks, mut problems) = (Hooks::default(), Vec::new());
+    for set in sets
+        .iter()
+        .filter(|set| set.origin != super::Origin::Project)
+    {
+        let mut warnings = Vec::new();
+        let plugin = Plugin {
+            root: set.directory.clone(),
+            data: set.data.clone(),
+        };
+        hooks.extend(Hooks::of_plugin(plugin, &mut warnings));
+        let file = set.directory.join("hooks").join("hooks.json");
+        problems.extend((warnings.into_iter()).map(|text| super::Problem::in_file(text, &file)));
+    }
+    (hooks, problems)
 }
 
 /// The hooks with what their input says of the session.
@@ -1454,10 +1526,24 @@ fn run_hook(
 ) -> Result<Exited, String> {
     use std::io::Read;
     use std::process::Stdio;
+    let mut places = vec![("CLAUDE_PROJECT_DIR", project.to_owned())];
+    if let Some(plugin) = &command.plugin {
+        places.push(("CLAUDE_PLUGIN_ROOT", plugin.root.clone()));
+        if let Some(data) = &plugin.data {
+            let named = |text: &str| text.contains("CLAUDE_PLUGIN_DATA");
+            if named(&command.command) || command.args.iter().flatten().any(|arg| named(arg)) {
+                let _ = std::fs::create_dir_all(data);
+            }
+            places.push(("CLAUDE_PLUGIN_DATA", data.clone()));
+        }
+    }
     let mut process = match &command.args {
         Some(args) => {
-            let directory = project.to_string_lossy();
-            let placed = |text: &str| text.replace("${CLAUDE_PROJECT_DIR}", &directory);
+            let placed = |text: &str| {
+                (places.iter()).fold(text.to_owned(), |text, (name, path)| {
+                    text.replace(&format!("${{{name}}}"), &path.to_string_lossy())
+                })
+            };
             let mut process = std::process::Command::new(placed(&command.command));
             process.args(args.iter().map(|arg| placed(arg)));
             process
@@ -1468,7 +1554,10 @@ fn run_hook(
             process
         }
     };
-    process.current_dir(cwd).env("CLAUDE_PROJECT_DIR", project);
+    process.current_dir(cwd);
+    for (name, path) in &places {
+        process.env(name, path);
+    }
     let mut process = crate::os::own_session(process)
         .map_err(|e| format!("cannot start {}: {e}", command.command))?;
     process

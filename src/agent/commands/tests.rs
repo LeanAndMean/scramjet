@@ -55,6 +55,7 @@ fn plugin_dirs_given_go_first_and_replace_what_has_their_names() {
         name: name.into(),
         directory: at(directory),
         skills: None,
+        data: None,
     };
     let given = [at("checkout"), at("tool"), at("bare-plugin")];
     let installed = [at("installed/mach12"), at("installed/other")];
@@ -63,7 +64,7 @@ fn plugin_dirs_given_go_first_and_replace_what_has_their_names() {
         plugin("lsp", "cache/lsp"),
     ];
     let mut problems = Vec::new();
-    let (installed, plugins) = with_given(&given, &installed, enabled, &mut problems);
+    let (installed, plugins) = with_given(&given, None, &installed, enabled, &mut problems);
     assert_eq!(installed, [at("checkout"), at("installed/other")]);
     let named: Vec<_> = (plugins.iter())
         .map(|plugin| (plugin.name.as_str(), plugin.directory.clone()))
@@ -93,7 +94,7 @@ fn plugin_dirs_given_go_first_and_replace_what_has_their_names() {
     );
     assert!(sets.warnings().is_empty());
     scratch.file("bad/.claude-plugin/plugin.json", r#"{"name": "a b"}"#);
-    let (_, plugins) = with_given(&[at("bad")], &[], Vec::new(), &mut problems);
+    let (_, plugins) = with_given(&[at("bad")], None, &[], Vec::new(), &mut problems);
     assert!(plugins.is_empty());
     assert!(problems[0].text.contains("its name is not usable here"));
 }
@@ -209,6 +210,7 @@ fn claude_codes_plugins_follow_the_installed_sets_and_go_before_the_projects() {
         name: name.into(),
         directory: scratch.0.join("cache").join(name),
         skills: None,
+        data: None,
     };
     let installed = [scratch.0.join("installed/mach12")];
     let plugins = [plugin("mach12"), plugin("dev")];

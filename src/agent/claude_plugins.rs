@@ -14,6 +14,22 @@ pub(super) struct Plugin {
     /// The directories its skills are found in, when its marketplace entry or `plugin.json`
     /// lists some; else its `skills` directory.
     pub skills: Option<Vec<PathBuf>>,
+    /// Its `${CLAUDE_PLUGIN_DATA}`.
+    pub data: Option<PathBuf>,
+}
+
+/// Claude Code's data directory for the plugin `key` (`NAME@MARKETPLACE`, `NAME@inline` for
+/// `--plugin-dir`): `plugins/data/<key>`, all but letters, digits, `_` and `-` made `-`.
+fn data(claude: Option<&Path>, key: &str) -> Option<PathBuf> {
+    let id: String = (key.chars())
+        .map(
+            |c| match c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                true => c,
+                false => '-',
+            },
+        )
+        .collect();
+    Some(claude?.join("plugins").join("data").join(id))
 }
 
 /// The plugins on in a session in `root`, in the order `installed_plugins.json` lists them, with
@@ -80,6 +96,7 @@ pub(super) fn enabled(claude: &Path, root: &Path, problems: &mut Vec<Problem>) -
             name: name.to_owned(),
             directory,
             skills,
+            data: data(Some(claude), key),
         });
     }
     found
@@ -87,7 +104,11 @@ pub(super) fn enabled(claude: &Path, root: &Path, problems: &mut Vec<Problem>) -
 
 /// The plugin in `directory`, as `--plugin-dir` loads it: named by its `plugin.json`'s `name`,
 /// else by the directory's.
-pub(super) fn at(directory: &Path, problems: &mut Vec<Problem>) -> Option<Plugin> {
+pub(super) fn at(
+    claude: Option<&Path>,
+    directory: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<Plugin> {
     let manifest = directory.join(".claude-plugin").join("plugin.json");
     let declared = read(&manifest, problems)
         .and_then(|manifest| manifest.get("name")?.as_str().map(str::to_owned));
@@ -103,6 +124,7 @@ pub(super) fn at(directory: &Path, problems: &mut Vec<Problem>) -> Option<Plugin
     };
     let skills = skill_directories(directory, None, problems);
     Some(Plugin {
+        data: data(claude, &format!("{name}@inline")),
         name,
         directory: directory.to_path_buf(),
         skills,

@@ -47,6 +47,9 @@ pub struct Set {
     /// A Claude Code plugin's own skill directories (`claude_plugins::Plugin::skills`); else
     /// its `skills`.
     pub skills: Option<Vec<PathBuf>>,
+    /// The `${CLAUDE_PLUGIN_DATA}` of its hooks: a Claude Code plugin's in Claude Code's
+    /// directory, else `$XDG_DATA_HOME/scramjet/set-data/<name>`.
+    pub data: Option<PathBuf>,
 }
 
 impl Set {
@@ -87,11 +90,14 @@ impl Set {
                 .ok_or_else(|| format!("{shown} has no usable name"))?
                 .to_owned(),
         };
+        let data = crate::os::base_directory("XDG_DATA_HOME", ".local/share")
+            .map(|data| data.join("scramjet").join("set-data").join(&name));
         Ok(Self {
             name,
             directory: directory.to_path_buf(),
             origin,
             skills: None,
+            data,
         })
     }
 }
@@ -226,6 +232,7 @@ impl Sets {
                     directory: plugin.directory.clone(),
                     origin: Origin::ClaudeCode,
                     skills: plugin.skills.clone(),
+                    data: plugin.data.clone(),
                 });
             }
         }
@@ -272,14 +279,16 @@ impl Sets {
         let project = root.join(".scramjet");
         let scramjet_1 = scramjet_1_directory();
         let mut problems = Vec::new();
-        let plugins = match super::login::claude_directory() {
+        let claude = super::login::claude_directory();
+        let plugins = match &claude {
             Some(claude) if claude_plugins && !cfg!(test) && !super::bare() => {
-                claude_plugins::enabled(&claude, root, &mut problems)
+                claude_plugins::enabled(claude, root, &mut problems)
             }
             _ => Vec::new(),
         };
+        let given = super::plugin_dirs();
         let (installed, plugins) =
-            with_given(super::plugin_dirs(), installed, plugins, &mut problems);
+            with_given(given, claude.as_deref(), installed, plugins, &mut problems);
         let mut sets = Self::find_besides(&installed, &plugins, &project, scramjet_1.as_deref());
         sets.warnings.extend(problems);
         if let Some(global) = global_root() {
@@ -366,6 +375,7 @@ impl Sets {
 /// the release installed.
 fn with_given(
     given: &[PathBuf],
+    claude: Option<&Path>,
     installed: &[PathBuf],
     plugins: Vec<claude_plugins::Plugin>,
     problems: &mut Vec<Problem>,
@@ -373,7 +383,7 @@ fn with_given(
     let (sets, others): (Vec<&PathBuf>, _) =
         (given.iter()).partition(|directory| directory.join("set.yaml").is_file());
     let others: Vec<_> = (others.into_iter())
-        .filter_map(|directory| claude_plugins::at(directory, problems))
+        .filter_map(|directory| claude_plugins::at(claude, directory, problems))
         .collect();
     let names: Vec<String> = (sets.iter().filter_map(|set| Set::name_of(set)))
         .chain(others.iter().map(|plugin| plugin.name.clone()))
