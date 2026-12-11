@@ -327,6 +327,8 @@ pub(super) struct Settings {
     pub(super) model_catalogs: Vec<String>,
     /// `hooks`, Claude Code's: commands run before and after the agent's tools.
     pub(super) hooks: std::sync::Arc<scramjet::agent::Hooks>,
+    /// Those of `warnings` that are about `hooks`, which `/hooks` lists.
+    pub(super) hook_warnings: Vec<String>,
     /// The project the sandbox's rows are for, and their default (`project`).
     project: Option<project::Project>,
     /// What is wrong in the file; those keys keep their defaults.
@@ -515,6 +517,7 @@ impl Settings {
             run_mcp: (Vec::new(), false),
             model_catalogs: Vec::new(),
             hooks: Default::default(),
+            hook_warnings: Vec::new(),
             project: None,
             warnings: Vec::new(),
         }
@@ -833,7 +836,9 @@ impl Settings {
             )),
         }
         if let Some(hooks) = object.get("hooks") {
+            let before = self.warnings.len();
             let read = scramjet::agent::Hooks::read(hooks, &path, &mut self.warnings);
+            (self.hook_warnings).extend(self.warnings[before..].iter().cloned());
             std::sync::Arc::make_mut(&mut self.hooks).extend(read);
         }
         self.apply_sandbox(&path, object);

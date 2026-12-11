@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.506.0 — /hooks
+
+### Added
+
+- `/hooks`, as Claude Code's, lists the hooks the session runs by event, with their matchers and whether each comes from your settings or a command set or plugin, after any problem in them; on the full screen Enter opens the file that gives one ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.505.0 — Hooks from sets and plugins
 
 ### Added

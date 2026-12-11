@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthStr;
 
 /// Scramjet's commands that this agent has, in Scramjet's order, with its descriptions, named
 /// as in Claude Code or Codex where they name the same action differently.
-const SLASH_COMMANDS: [(&str, &str); 32] = [
+const SLASH_COMMANDS: [(&str, &str); 33] = [
     ("settings", "Open settings menu"),
     ("model", "Select model (opens selector UI)"),
     // Shown with the key that cycles in place of "model" (`scoped_models`).
@@ -38,6 +38,10 @@ const SLASH_COMMANDS: [(&str, &str); 32] = [
     (
         "context",
         "Show what the context holds and how much of the window each part takes",
+    ),
+    (
+        "hooks",
+        "Show the hooks the session runs, and open their files",
     ),
     (
         "system-prompt",

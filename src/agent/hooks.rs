@@ -431,7 +431,26 @@ fn path_matches(pattern: &str, path: &Path, cwd: &Path) -> bool {
 struct Group {
     event: Event,
     matcher: Matcher,
+    /// The matcher as the file gives it, empty for none.
+    given: String,
+    /// The `hooks/hooks.json` that gives it, none for the settings'.
+    file: Option<PathBuf>,
     commands: Vec<Command>,
+}
+
+/// A hook as `/hooks` lists it.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub event: &'static str,
+    /// As the file gives it, empty for none; not read for `UserPromptSubmit` and `Stop`.
+    pub matcher: String,
+    /// Whether the event reads its matcher.
+    pub matched: bool,
+    pub command: Command,
+    /// How long it may run.
+    pub limit: Duration,
+    /// The `hooks/hooks.json` that gives it, none for the settings'.
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -470,7 +489,7 @@ impl Command {
     }
 
     /// As the user sees it in what is said of its run.
-    fn shown(&self) -> String {
+    pub fn shown(&self) -> String {
         match &self.args {
             Some(args) => std::iter::once(self.command.as_str())
                 .chain(args.iter().map(String::as_str))
@@ -562,12 +581,11 @@ impl Hooks {
         };
         let mut hooks = Self::read(&value, &shown, warnings);
         let plugin = Arc::new(plugin);
-        for command in hooks
-            .groups
-            .iter_mut()
-            .flat_map(|group| &mut group.commands)
-        {
-            command.plugin = Some(plugin.clone());
+        for group in &mut hooks.groups {
+            group.file = Some(path.clone());
+            for command in &mut group.commands {
+                command.plugin = Some(plugin.clone());
+            }
         }
         hooks
     }
@@ -578,6 +596,24 @@ impl Hooks {
 
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
+    }
+
+    /// Every hook, by event in `EVENTS`' order, each event's in the order they are read.
+    pub fn listed(&self) -> Vec<Listed> {
+        let mut groups: Vec<&Group> = self.groups.iter().collect();
+        groups.sort_by_key(|group| group.event as usize);
+        (groups.into_iter())
+            .flat_map(|group| {
+                (group.commands.iter()).map(|command| Listed {
+                    event: group.event.name(),
+                    matcher: group.given.clone(),
+                    matched: group.event.matched(),
+                    command: command.clone(),
+                    limit: group.event.limit(command),
+                    file: group.file.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The commands run for `event` on `call`, whose tool has `names`, each handler once.
@@ -683,9 +719,12 @@ fn read_group(
             read_command(hook, &format!("{place}.hooks[{at}]"), skipped, warnings)
         })
         .collect();
+    let given = group.get("matcher").and_then(Value::as_str).unwrap_or("");
     (!commands.is_empty()).then_some(Group {
         event,
         matcher,
+        given: given.trim().to_owned(),
+        file: None,
         commands,
     })
 }

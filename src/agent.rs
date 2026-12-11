@@ -75,8 +75,8 @@ pub use compaction::{AutoCompaction, Compaction, SavedCompaction};
 pub use get_command::{FRAME as INSTRUCTIONS_FRAME, NAME as GET_COMMAND};
 pub use goal::{GoalCheck, Verdict};
 pub use hooks::{
-    EVENTS as HOOK_EVENTS, Hooks, Notifier, exiting as hooks_exiting,
-    write_sequences as write_hook_sequences,
+    EVENTS as HOOK_EVENTS, Hooks, Listed as ListedHook, Notifier, Plugin as HookPlugin,
+    exiting as hooks_exiting, write_sequences as write_hook_sequences,
 };
 pub use image::{decode_base64, mime as image_type, set_images};
 pub use instructions::{Part, Section};
@@ -2253,6 +2253,11 @@ impl Agent {
     pub fn set_hooks(&mut self, hooks: Arc<Hooks>) {
         self.settings_hooks = hooks;
         self.join_hooks();
+    }
+
+    /// The hooks of the command sets and Claude Code's plugins, which run after the settings'.
+    pub fn sets_hooks(&self) -> &Hooks {
+        &self.set_hooks.0
     }
 
     /// Hides `reads.deny` (the settings' `sandbox.filesystem.denyRead`) but what `reads.allow`

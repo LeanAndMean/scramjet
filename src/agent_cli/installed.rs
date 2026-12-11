@@ -17,6 +17,10 @@ pub(super) struct Loaded<'a> {
     pub settings: Option<&'a Path>,
     /// Every problem, the settings' first, as `problems` gives them.
     pub problems: &'a [Problem],
+    /// The hooks the session runs.
+    pub hooks: Vec<scramjet::agent::ListedHook>,
+    /// The settings' warnings about their hooks.
+    pub hook_warnings: &'a [String],
 }
 
 /// Rows under headings, with a note for each row and the file it shows, if any, which Enter
@@ -268,6 +272,92 @@ pub(super) fn listing(loaded: &Loaded) -> Listing {
         .collect();
     listing.section("Settings files", files);
     listing
+}
+
+/// `/hooks`' list of what `loaded` has: its hooks, after the problems in them, the settings'
+/// and the sets'.
+pub(super) fn hooks_listing(loaded: &Loaded) -> Listing {
+    let problems: Vec<Problem> = (loaded.problems.iter())
+        .filter(|problem| {
+            problem.text.starts_with("hooks: ")
+                || (problem.text.strip_prefix("settings: "))
+                    .is_some_and(|text| loaded.hook_warnings.iter().any(|w| w == text))
+        })
+        .cloned()
+        .collect();
+    hooks_list(
+        &loaded.hooks,
+        &problems,
+        loaded.settings,
+        &loaded.installed.sets,
+    )
+}
+
+/// `/hooks`' rows: what is wrong in the hooks, then each hook under its event, with its
+/// matcher, where it comes from and its command; Enter opens the file that gives it.
+pub(super) fn hooks_list(
+    listed: &[scramjet::agent::ListedHook],
+    problems: &[Problem],
+    settings: Option<&Path>,
+    sets: &[Set],
+) -> Listing {
+    let mut listing = Listing::default();
+    let rows = (problems.iter())
+        .map(|problem| problem_row(problem, settings))
+        .collect();
+    listing.section("Needs attention", rows);
+    let enter = keymap::key(Binding::SelectConfirm);
+    for event in scramjet::agent::HOOK_EVENTS {
+        let rows = (listed.iter())
+            .filter(|hook| hook.event == event)
+            .map(|hook| {
+                let file = hook.file.as_deref().or(settings);
+                let set = (hook.file.as_deref())
+                    .and_then(|file| sets.iter().find(|set| file.starts_with(&set.directory)));
+                let (source, from) = match set {
+                    Some(set) if set.origin == Origin::ClaudeCode => (
+                        set.name.clone(),
+                        format!("From the Claude Code plugin {}.", set.name),
+                    ),
+                    Some(set) => (
+                        set.name.clone(),
+                        format!("From the command set {}.", set.name),
+                    ),
+                    None => ("settings".to_owned(), "From your settings.".to_owned()),
+                };
+                let unread = match (hook.matcher.is_empty(), hook.matched) {
+                    (false, false) => format!(" Its matcher is not read for {event} hooks."),
+                    _ => String::new(),
+                };
+                let opens = match (file, &enter) {
+                    (Some(file), Some(key)) => format!("\n{key} opens {}.", shown(file)),
+                    _ => String::new(),
+                };
+                let note = format!(
+                    "{from} Runs for at most {}.{unread}{opens}",
+                    seconds(hook.limit)
+                );
+                let command = hook.command.shown();
+                let columns = match (hook.matched, hook.matcher.as_str()) {
+                    (false, _) => vec![source, command],
+                    (true, "") => vec!["*".to_owned(), source, command],
+                    (true, matcher) => vec![matcher.to_owned(), source, command],
+                };
+                (columns, note, file.map(Path::to_path_buf))
+            })
+            .collect();
+        listing.section(event, rows);
+    }
+    listing
+}
+
+/// `600 s`, `1.5 s`.
+fn seconds(limit: std::time::Duration) -> String {
+    let seconds = limit.as_secs_f64();
+    match seconds.fract() == 0.0 {
+        true => format!("{seconds:.0} s"),
+        false => format!("{seconds} s"),
+    }
 }
 
 /// The agents section of `installed`, marking the rows of project agents the approval covers.

@@ -46,6 +46,7 @@ fn slash_commands_filter_and_complete_with_a_trailing_space() {
             "/status",
             "/usage",
             "/context",
+            "/hooks",
             "/system-prompt",
             "/release-notes",
             "/hotkeys",

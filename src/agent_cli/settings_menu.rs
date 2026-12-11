@@ -1522,6 +1522,12 @@ impl Interactive {
             skills: self.session.agent.skills().list(),
             settings: self.session.settings.path(),
             problems,
+            hooks: {
+                let mut hooks = (*self.session.settings.hooks).clone();
+                hooks.extend(self.session.agent.sets_hooks().clone());
+                hooks.listed()
+            },
+            hook_warnings: &self.session.settings.hook_warnings,
         }
     }
 }

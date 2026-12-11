@@ -406,6 +406,9 @@ prompt, the tools, MCP's, the context files, the skills', agents' and commands' 
 messages), with the free space and the compaction reserve; each part's size is estimated from its
 text and scaled to the context the last response reported. On the full screen d shows the items
 under each part, and s the system prompt as /system-prompt does.
+/hooks lists the hooks the session runs (the settings' hooks, then the command sets' and Claude
+Code plugins' hooks/hooks.json), by event with their matchers and where each comes from, after any
+problem in them, as Claude Code's; on the full screen Enter opens the file that gives one.
 /system-prompt shows, on the full screen, the instructions the last request sent, each part under
 a heading, then its tool definitions; before any request, those the next sends. Up and Down,
 PgUp and PgDn, Home and End scroll it, the mouse or Shift and the arrows select, Escape closes it.
@@ -442,7 +445,7 @@ Code's; one due during a turn runs once the turn ends. It lasts while the sessio
 lists the levels the model takes (on the full screen to pick one).
 /theme NAME uses a theme and saves it as theme, as /settings → Appearance → Theme does;
 /theme alone lists the themes (on the full screen to pick one, New theme… among them).
-Typed while a turn runs, /status, /goal, /loop, /usage, /context, /system-prompt, /release-notes, /hotkeys, /keybindings, /rename,
+Typed while a turn runs, /status, /goal, /loop, /usage, /context, /hooks, /system-prompt, /release-notes, /hotkeys, /keybindings, /rename,
 /model, /effort, /theme, /scoped-models, /copy, /export, /settings, /autopilot and /mcp run before its next
 request, /reload and /mcp's
 changes are refused,

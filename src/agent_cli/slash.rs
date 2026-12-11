@@ -8,7 +8,7 @@ use super::interactive::{Interactive, completions};
 use super::settings::{card_level, scramjet_level};
 use super::terminal;
 use super::text::{clip, visible};
-use super::{changelog, clipboard, completion, export, keymap, style};
+use super::{changelog, clipboard, completion, export, installed, keymap, style};
 use scramjet::agent::{Agent, AgentError, MCP_NEEDS_SIGN_IN, McpState, Reach, SandboxMode};
 use std::{
     io::IsTerminal,
@@ -30,6 +30,8 @@ pub(super) enum Builtin<'a> {
     /// With whether the details come first.
     Usage(bool),
     Context,
+    /// Claude Code's `/hooks`: the hooks the session runs.
+    Hooks,
     SystemPrompt,
     ReleaseNotes,
     Hotkeys,
@@ -83,6 +85,7 @@ impl<'a> Builtin<'a> {
                 Self::Usage(argument == "details")
             }
             "context" if argument.is_empty() => Self::Context,
+            "hooks" if argument.is_empty() => Self::Hooks,
             "system-prompt" if argument.is_empty() => Self::SystemPrompt,
             "release-notes" if argument.is_empty() => Self::ReleaseNotes,
             "hotkeys" if argument.is_empty() => Self::Hotkeys,
@@ -126,6 +129,7 @@ impl<'a> Builtin<'a> {
                 | Self::Loop(_)
                 | Self::Usage(_)
                 | Self::Context
+                | Self::Hooks
                 | Self::SystemPrompt
                 | Self::ReleaseNotes
                 | Self::Hotkeys
@@ -166,6 +170,7 @@ impl Interactive {
             Some(Builtin::Status) => self.say(session_info(&self.session.agent).trim_end()),
             Some(Builtin::Usage(details)) => self.usage(details),
             Some(Builtin::Context) => self.context(),
+            Some(Builtin::Hooks) => self.hooks(),
             Some(Builtin::SystemPrompt) => self.system_prompt(),
             Some(Builtin::ReleaseNotes) => self.release_notes(),
             Some(Builtin::Hotkeys) => self.hotkeys(),
@@ -208,6 +213,27 @@ impl Interactive {
                 Err(error) => self.say(&format!("Error: {error}")),
             }
         }
+    }
+
+    /// `/hooks`, as Claude Code's: the hooks the session runs, by event, after what is wrong in
+    /// them; on the full screen in a list whose Enter opens the file that gives a hook.
+    fn hooks(&mut self) {
+        let found = self.session.agent.installed();
+        let problems = self.problems(&found);
+        let listing = installed::hooks_listing(&self.loaded(&found, &problems));
+        if listing.rows.is_empty() {
+            let settings = (self.session.settings.path())
+                .map_or_else(|| "settings.json".to_owned(), scramjet::os::tilde);
+            let note = format!(
+                "No hooks: Claude Code's hooks setting in {settings}, or a command set's \
+                 hooks/hooks.json, adds them"
+            );
+            return self.say_styled(style::MUTED, &note);
+        }
+        if self.screen.is_none() {
+            return self.say(&listing.rows.join("\n"));
+        }
+        self.show_listing("Hooks", installed::hooks_listing);
     }
 
     /// `/release-notes`: what changed in each released version, the newest first; on the full

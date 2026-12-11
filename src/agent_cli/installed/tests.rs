@@ -115,6 +115,8 @@ fn lists_what_is_loaded_with_its_source_under_headings_problems_first() {
         skills: skills.list(),
         settings: Some(&settings),
         problems: &problems,
+        hooks: Vec::new(),
+        hook_warnings: &[],
     };
     let shown = |path: &Path| scramjet::os::tilde(path);
     let list = listing(&loaded);
@@ -271,6 +273,8 @@ fn lists_what_is_loaded_with_its_source_under_headings_problems_first() {
         skills: &[],
         settings: None,
         problems: &[],
+        hooks: Vec::new(),
+        hook_warnings: &[],
     };
     assert_eq!(summary(&empty), "no command sets, agents or skills");
     assert_eq!(listing(&empty).rows.len(), 2);
@@ -308,6 +312,8 @@ fn project_agents_say_whether_the_approval_covers_them_and_offer_to_forget_it() 
         skills: &[],
         settings: None,
         problems: &[],
+        hooks: Vec::new(),
+        hook_warnings: &[],
     };
     let list = listing(&loaded);
     assert_eq!(
@@ -379,6 +385,8 @@ fn a_problem_opens_its_file_or_offers_to_remove_a_link_that_leads_nowhere() {
         skills: &[],
         settings: None,
         problems: &problems,
+        hooks: Vec::new(),
+        hook_warnings: &[],
     };
     let list = listing(&loaded);
     let shown = |path: &Path| path.display().to_string();
@@ -418,4 +426,83 @@ fn launch_says_one_line_at_most() {
         attention(&three).as_deref(),
         Some("3 problems in what was loaded: see Installed in /settings")
     );
+}
+
+#[test]
+fn hooks_are_listed_by_event_with_their_matchers_and_sources_after_their_problems() {
+    use scramjet::agent::{HookPlugin, Hooks};
+    let base = std::env::temp_dir().join(format!("scramjet-hooks-list-{}", std::process::id()));
+    let _scratch = Scratch(base.clone());
+    let settings = base.join("settings.json");
+    let directory = scramjet::os::join(&base, "sets/lint");
+    let file = scramjet::os::join(&directory, "hooks/hooks.json");
+    write(
+        &file,
+        r#"{"hooks": {"PostToolUse": [{"matcher": "Write|Edit",
+            "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/fmt.sh"}]}]}}"#,
+    );
+    let mut warnings = Vec::new();
+    let value = serde_json::json!({
+        "Stop": [{"matcher": "x", "hooks": [{"type": "command", "command": "say done"}]}],
+        "PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "check", "timeout": 30}]},
+            {"hooks": [{"type": "command", "command": "log-all"}]}
+        ],
+        "SessionEnd": [{"hooks": [{"type": "command", "command": "bye"}]}],
+        "Setup": []
+    });
+    let mut hooks = Hooks::read(&value, "~/settings.json", &mut warnings);
+    let plugin = HookPlugin {
+        root: directory.clone(),
+        data: None,
+    };
+    hooks.extend(Hooks::of_plugin(plugin, &mut warnings));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let sets = [Set {
+        name: "lint".into(),
+        directory: directory.clone(),
+        origin: Origin::Installed,
+        skills: None,
+        data: None,
+    }];
+    let problems = [Problem::in_settings(warnings[0].clone())];
+    let listing = hooks_list(&hooks.listed(), &problems, Some(&settings), &sets);
+    let rows: Vec<&str> = listing.rows.iter().map(String::as_str).collect();
+    let at = |row: &str| rows.iter().position(|shown| *shown == row).unwrap();
+    assert_eq!(rows[0], "Needs attention");
+    assert!(rows[1].contains("Setup"), "{rows:?}");
+    let pre = at("PreToolUse");
+    assert_eq!(
+        rows[pre + 1..pre + 3],
+        ["  Bash  settings  check", "  *     settings  log-all"],
+        "{rows:?}"
+    );
+    let post = at("PostToolUse");
+    assert_eq!(
+        rows[post + 1],
+        "  Write|Edit  lint  ${CLAUDE_PLUGIN_ROOT}/fmt.sh"
+    );
+    let stop = at("Stop");
+    assert!(
+        pre < post && post < stop && stop < at("SessionEnd"),
+        "{rows:?}"
+    );
+    assert_eq!(rows[stop + 1], "  settings  say done");
+    let note = |row: usize| listing.notes[row].lines().next().unwrap().to_owned();
+    assert_eq!(note(pre + 1), "From your settings. Runs for at most 30 s.");
+    assert_eq!(
+        note(post + 1),
+        "From the command set lint. Runs for at most 600 s."
+    );
+    assert_eq!(
+        note(stop + 1),
+        "From your settings. Runs for at most 600 s. Its matcher is not read for Stop hooks."
+    );
+    assert_eq!(
+        note(at("SessionEnd") + 1),
+        "From your settings. Runs for at most 1.5 s."
+    );
+    assert_eq!(listing.files[pre + 1].as_deref(), Some(&*settings));
+    assert_eq!(listing.files[post + 1].as_deref(), Some(&*file));
+    assert!(hooks_list(&[], &[], Some(&settings), &sets).rows.is_empty());
 }
