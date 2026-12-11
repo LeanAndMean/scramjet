@@ -53,7 +53,10 @@ A scenario (scripts/screens/*.json) holds:
     "steps":    {"until": TEXT} waits for TEXT on screen, however it wraps, {"type": KEYS} types them,
                 {"sleep": SECONDS}, {"size": COLUMNSxROWS} resizes the terminal, {"shot": NAME} writes
                 NAME.ansi and NAME.png, {"copied": NAME} writes NAME.txt, what the last OSC 52
-                sequence copied (waiting for one; an "env" with SSH_CONNECTION makes every copy one).
+                sequence copied (waiting for one; an "env" with SSH_CONNECTION makes every copy one),
+                {"osc": NAME} writes NAME.txt, the titles, notifications and bells written so far,
+                escaped as Python's repr, a line each (waiting for an OSC 9, 99 or 777 that is no
+                9;4 progress), tmux's and screen's passthrough taken off.
 
 Each request's body is written to requests.jsonl in OUTDIR, a line each.
 
@@ -420,8 +423,8 @@ def main():
                    XDG_CONFIG_HOME=os.path.join(work, 'config'), XDG_DATA_HOME=os.path.join(work, 'data'),
                    TERM='xterm-256color',
                    COLORTERM='truecolor', SCRAMJET_OFFLINE='1')
-        for name in ['WSL_DISTRO_NAME', 'WSL_INTEROP', 'WAYLAND_DISPLAY', 'DISPLAY', 'TMUX', 'VISUAL', 'EDITOR',
-                     'SCRAMJET_CACHE']:
+        for name in ['WSL_DISTRO_NAME', 'WSL_INTEROP', 'WAYLAND_DISPLAY', 'DISPLAY', 'TMUX', 'STY', 'VISUAL',
+                     'EDITOR', 'KITTY_WINDOW_ID', 'SCRAMJET_CACHE']:
             env.pop(name, None)
         # Pages to open in a browser are written down instead.
         os.makedirs(os.path.join(work, 'bin'))
@@ -481,6 +484,7 @@ def main():
         feed = pyte.ByteStream(screen)
         lock = threading.Lock()
         copies = []
+        written = []
 
         def read():
             while True:
@@ -496,6 +500,10 @@ def main():
                             os.write(master, answers[question])
                 with lock:
                     copies.extend(re.findall(rb'\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)', data))
+                    bare = re.sub(rb'\x1bP(?:tmux;)?((?:[^\x1b]|\x1b\x1b)*)\x1b\\',
+                                  lambda found: found.group(1).replace(b'\x1b\x1b', b'\x1b'), data)
+                    written.extend(seen for seen in re.findall(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x07', bare)
+                                   if seen == b'\x07' or re.match(rb'\x1b\](0|1|2|9|99|777);', seen))
                     # The full screen starts on the alternate screen, which pyte does not keep apart.
                     start = data.rfind(b'\x1b[?1049h')
                     if start >= 0:
@@ -546,6 +554,21 @@ def main():
                 path = os.path.join(options.outdir, options.name + step['copied'] + '.txt')
                 with open(path, 'w') as file:
                     file.write(text)
+                print(path)
+            elif 'osc' in step:
+                def notified():
+                    return any(re.match(rb'\x1b\](9|99|777);', seen) and not seen.startswith(b'\x1b]9;4;')
+                               for seen in written)
+                deadline = time.monotonic() + options.timeout
+                while not notified():
+                    if time.monotonic() > deadline or process.poll() is not None:
+                        sys.exit('screens: no notification was written for %r' % step['osc'])
+                    time.sleep(.05)
+                with lock:
+                    lines = [repr(seen.decode()) for seen in written]
+                path = os.path.join(options.outdir, options.name + step['osc'] + '.txt')
+                with open(path, 'w') as file:
+                    file.write('\n'.join(lines) + '\n')
                 print(path)
             elif 'shot' in step:
                 base = os.path.join(options.outdir, options.name + step['shot'])

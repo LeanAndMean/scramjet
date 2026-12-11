@@ -1,0 +1,27 @@
+{
+  "size": "100x30",
+  "settings": {
+    "hooks": {
+      "UserPromptSubmit": [
+        {"hooks": [
+          {"type": "command", "command": "echo '{\"terminalSequence\": \"\\u001b]2;Scramjet: working\\u0007\"}'"},
+          {"type": "command", "command": "echo '{\"terminalSequence\": \"\\u001b]52;c;aGk=\\u0007\"}'"}
+        ]}
+      ],
+      "Stop": [
+        {"hooks": [{"type": "command", "command": "echo '{\"terminalSequence\": \"\\u001b]777;notify;Scramjet;Turn done\\u001b\\\\\\u0007\"}'"}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"text": "Done."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "tidy up\r"},
+    {"until": "Done."},
+    {"osc": "sequences"},
+    {"shot": "after"}
+  ]
+}

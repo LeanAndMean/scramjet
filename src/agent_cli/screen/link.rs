@@ -433,6 +433,12 @@ impl Handle {
         })?;
         *KEEPING.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((to.clone(), wake.try_clone()?));
+        let (sequences, wakes) = (to.clone(), wake.try_clone()?);
+        scramjet::agent::write_hook_sequences(Some(Box::new(move |sequence| {
+            if sequences.send(ToScreen::Terminal(sequence)).is_ok() {
+                let _ = (&wakes).write(&[0]);
+            }
+        })));
         Ok(Self {
             link: Link {
                 to,
@@ -495,6 +501,7 @@ impl Handle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        scramjet::agent::write_hook_sequences(None);
         self.link.send(ToScreen::Quit);
         let joined = thread.join();
         let _ = io::stderr().write_all(super::held_panics().as_bytes());

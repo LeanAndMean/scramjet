@@ -6,8 +6,8 @@ use super::tools::{self, Call, Output};
 use super::{Agent, AgentError, AgentUi, Answer, PROBE, Usage, mcp, subagent};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The events run, as Claude Code names them.
@@ -79,6 +79,132 @@ pub fn exiting() {
 
 /// The most of a hook's output that is read.
 const OUTPUT_BYTES: u64 = 64 * 1024;
+
+/// What writes hooks' `terminalSequence`s to the terminal: the full screen's, while it is shown.
+type Writer = Box<dyn Fn(String) + Send>;
+static TERMINAL: Mutex<Option<Writer>> = Mutex::new(None);
+
+/// Sets where hooks' `terminalSequence`s go from now on; none drops them, as Claude Code does
+/// outside its interactive interface.
+pub fn write_sequences(writer: Option<Writer>) {
+    *TERMINAL.lock().unwrap_or_else(PoisonError::into_inner) = writer;
+}
+
+/// Claude Code's limit on a `terminalSequence`, in bytes.
+const SEQUENCE_BYTES: usize = 4096;
+
+/// `sequence` as Claude Code writes it, or `None` when anything in it is outside its allowlist:
+/// bare BELs and OSC 0, 1, 2, 9, 99 and 777, each ended by BEL or ST, their text stripped of
+/// control characters and written again, inside tmux's or screen's passthrough when `var` says
+/// one is between. An OSC 9 that is not 9;4's progress may not start with a digit, which some
+/// terminals read as another command.
+fn terminal_sequence(sequence: &str, var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if sequence.is_empty() || sequence.len() > SEQUENCE_BYTES {
+        return None;
+    }
+    let set = |name| var(name).is_some_and(|value| !value.is_empty());
+    let mux = match () {
+        _ if set("TMUX") => Some("\x1bPtmux;"),
+        _ if set("STY") => Some("\x1bP"),
+        _ => None,
+    };
+    let kitty = var("TERM").as_deref() == Some("xterm-kitty") || set("KITTY_WINDOW_ID");
+    let mut written = String::new();
+    let mut rest = sequence;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix('\x07') {
+            written.push('\x07');
+            rest = after;
+            continue;
+        }
+        let body = rest.strip_prefix("\x1b]")?;
+        let end = body.find(['\x07', '\x1b'])?;
+        rest = match &body[end..] {
+            after if after.starts_with('\x07') => &after[1..],
+            after => after.strip_prefix("\x1b\\")?,
+        };
+        let (number, text) = body[..end].split_once(';').unwrap_or((&body[..end], ""));
+        if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let number: u32 = number.parse().ok()?;
+        if ![0, 1, 2, 9, 99, 777].contains(&number) {
+            return None;
+        }
+        let text: String = (text.chars())
+            .filter(|&c| c >= ' ' && c != '\x7f' && !('\u{80}'..='\u{9f}').contains(&c))
+            .collect();
+        if number == 9 && !progress(&text) && starts_with_digit(&text) {
+            return None;
+        }
+        let ending = match kitty || (number == 99 && mux != Some("\x1bP")) {
+            true => "\x1b\\",
+            false => "\x07",
+        };
+        let osc = format!("\x1b]{number};{text}{ending}");
+        match mux {
+            Some(start) => {
+                written += start;
+                written += &osc.replace('\x1b', "\x1b\x1b");
+                written += "\x1b\\";
+            }
+            None => written += &osc,
+        }
+    }
+    Some(written)
+}
+
+/// Whether `text` is OSC 9;4's progress, as Claude Code's `4;[0-4](;(100|\d{1,2})?)?`.
+fn progress(text: &str) -> bool {
+    let Some(rest) = text
+        .strip_prefix('4')
+        .and_then(|rest| rest.strip_prefix(';'))
+    else {
+        return false;
+    };
+    let (state, value) = rest
+        .split_once(';')
+        .map_or((rest, None), |(s, v)| (s, Some(v)));
+    let state_ok = matches!(state, "0" | "1" | "2" | "3" | "4");
+    let value_ok = value.is_none_or(|value| {
+        value.is_empty()
+            || value == "100"
+            || (value.len() <= 2 && value.bytes().all(|byte| byte.is_ascii_digit()))
+    });
+    state_ok && value_ok
+}
+
+/// Whether `text` starts with a number, after spaces and an optional sign.
+fn starts_with_digit(text: &str) -> bool {
+    let text =
+        text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{180e}' || c == '\u{200b}');
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    text.chars().next().is_some_and(char::is_numeric)
+}
+
+/// Writes the `terminalSequence` of what a hook printed, if it is a JSON object with one in the
+/// allowlist, to the terminal, whatever its exit code and its event, as Claude Code does.
+fn write_sequence(ran: &Result<Exited, String>) {
+    let Ok(exited) = ran else {
+        return;
+    };
+    let stdout = exited.stdout.trim();
+    if !(stdout.starts_with('{') && stdout.ends_with('}')) {
+        return;
+    }
+    let Ok(answer) = serde_json::from_str::<Map<String, Value>>(stdout) else {
+        return;
+    };
+    let Some(sequence) = answer.get("terminalSequence").and_then(Value::as_str) else {
+        return;
+    };
+    let terminal = TERMINAL.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(write) = terminal.as_ref()
+        && let Some(sequence) = terminal_sequence(sequence, |name| std::env::var(name).ok())
+    {
+        write(sequence);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Event {
@@ -1659,6 +1785,7 @@ fn said(
     notice: &mut dyn FnMut(&str),
 ) -> Said {
     let mut said = Said::default();
+    write_sequence(&ran);
     // As Claude Code, which reads nothing of what they say.
     if matches!(
         event,

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.503.0 — Hooks that reach the terminal
+
+### Added
+
+- A hook's `terminalSequence`, as Claude Code's, is written to the terminal on the full screen: a window title, a desktop notification (OSC 9, 99 or 777) or a bell, from any event, through tmux's or screen's passthrough; anything outside that allowlist is ignored ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.502.0 — Hooks that answer for you
 
 ### Added

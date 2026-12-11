@@ -404,3 +404,72 @@ fn a_hook_in_exec_form_gets_its_arguments_unquoted_and_the_project_directory() {
     assert_eq!(ran.code, Some(0));
     assert_eq!(ran.stdout, "{} /proj/x y /proj");
 }
+
+#[test]
+fn a_terminal_sequence_is_written_again_only_from_claude_codes_allowlist() {
+    let none = |_: &str| None;
+    let sequence = |text: &str| terminal_sequence(text, none);
+    assert_eq!(sequence("\x07").as_deref(), Some("\x07"));
+    assert_eq!(
+        sequence("\x1b]777;notify;Scramjet;Done\x1b\\\x07").as_deref(),
+        Some("\x1b]777;notify;Scramjet;Done\x07\x07")
+    );
+    assert_eq!(sequence("\x1b]0\x07").as_deref(), Some("\x1b]0;\x07"));
+    assert_eq!(
+        sequence("\x1b]2;a\tb\u{9b}c\x07").as_deref(),
+        Some("\x1b]2;abc\x07")
+    );
+    assert_eq!(
+        sequence("\x1b]99;;Hi\x07").as_deref(),
+        Some("\x1b]99;;Hi\x1b\\")
+    );
+    assert_eq!(
+        sequence("\x1b]9;4;1;50\x07").as_deref(),
+        Some("\x1b]9;4;1;50\x07")
+    );
+    assert_eq!(
+        sequence("\x1b]9;Build done\x07").as_deref(),
+        Some("\x1b]9;Build done\x07")
+    );
+    for rejected in [
+        "",
+        "plain",
+        "\x1b[31m",
+        "\x1b]52;c;aGk=\x07",
+        "\x1b]8;;http://x\x07",
+        "\x1b]1337;File=x\x07",
+        "\x1b]2;unterminated",
+        "\x1b]2;a\x1b[0m\x07",
+        "\x1b]x;a\x07",
+        "\x1b]9;1;2\x07",
+        "\x1b]9; -3 apples\x07",
+        "\x1b]9;4;5\x07",
+        "\x07\x1b]0;ok\x07\x1b[2J",
+    ] {
+        assert_eq!(sequence(rejected), None, "{rejected:?}");
+    }
+    assert_eq!(sequence(&format!("\x1b]2;{}\x07", "a".repeat(4096))), None);
+}
+
+#[test]
+fn a_terminal_sequence_passes_through_tmux_and_screen_and_ends_as_kitty_takes_it() {
+    let with = |name: &'static str, value: &'static str| {
+        move |asked: &str| (asked == name).then(|| value.to_owned())
+    };
+    assert_eq!(
+        terminal_sequence("\x1b]0;t\x07\x07", with("TMUX", "/tmp/tmux-1/default,1,0")).as_deref(),
+        Some("\x1bPtmux;\x1b\x1b]0;t\x07\x1b\\\x07")
+    );
+    assert_eq!(
+        terminal_sequence("\x1b]99;;Hi\x07", with("STY", "1.pts-0")).as_deref(),
+        Some("\x1bP\x1b\x1b]99;;Hi\x07\x1b\\")
+    );
+    assert_eq!(
+        terminal_sequence("\x1b]0;t\x07", with("TERM", "xterm-kitty")).as_deref(),
+        Some("\x1b]0;t\x1b\\")
+    );
+    assert_eq!(
+        terminal_sequence("\x1b]0;t\x07", with("TMUX", "")).as_deref(),
+        Some("\x1b]0;t\x07")
+    );
+}
