@@ -3176,14 +3176,13 @@ fn a_subagents_tool_hook_saying_continue_false_ends_only_the_subagent() {
 }
 
 #[test]
-fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_sets_do_not() {
+fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approved() {
     if crate::agent::tests::missing("bash") {
         return;
     }
-    let (endpoint, server) = serve(vec![
-        tool_call("call_1", "bash", json!({"command": "echo hi"})),
-        stream(&fixture::text_events("done", fixture::known_usage())),
-    ]);
+    let call = || tool_call("call_1", "bash", json!({"command": "echo hi"}));
+    let done = || stream(&fixture::text_events("done", fixture::known_usage()));
+    let (endpoint, server) = serve(vec![call(), done(), call(), done()]);
     let root = std::env::temp_dir().join(format!("scramjet-set-hooks-{}", std::process::id()));
     let _scratch = ScratchDir::new(root.clone());
     let write = |path: &str, text: &str| {
@@ -3206,29 +3205,87 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_sets_do_not
     write(".scramjet/own/commands/z.md", "z");
     write(
         ".scramjet/own/hooks/hooks.json",
-        &hooks(r#"echo own >> "$CLAUDE_PROJECT_DIR/ran""#),
+        &hooks(r#"echo "own $CLAUDE_PLUGIN_ROOT" >> "$CLAUDE_PROJECT_DIR/ran""#),
+    );
+    write(
+        ".scramjet/hooks.json",
+        &hooks(r#"echo project >> "$CLAUDE_PROJECT_DIR/ran""#),
     );
     let path = root.join("session.jsonl");
     std::fs::write(&path, "{\"type\":\"session\",\"version\":1}\n").unwrap();
     let mut config = config(endpoint, &root);
     config.command_sets = vec![root.join("lint"), root.join("broken")];
     let mut agent = Agent::start(config, crate::agent::SessionChoice::Open(path)).unwrap();
-    let problems: Vec<_> = (agent.installed().problems.into_iter())
-        .filter(|problem| problem.text.starts_with("hooks: "))
-        .map(|problem| problem.text)
-        .collect();
-    let broken = root.join("broken/hooks/hooks.json");
+    agent.approvals = Some(root.join("state/approved-agents.json"));
+    agent.load();
+    let problems = |agent: &Agent| -> Vec<String> {
+        (agent.installed().problems.into_iter())
+            .filter(|problem| problem.text.starts_with("hooks: "))
+            .map(|problem| problem.text)
+            .collect()
+    };
+    let (broken, project, own) = (
+        root.join("broken/hooks/hooks.json"),
+        root.join(".scramjet/hooks.json"),
+        root.join(".scramjet/own/hooks/hooks.json"),
+    );
+    let unapproved = |file: &std::path::Path, why: &str| {
+        format!(
+            "hooks: {}: {why}, so they do not run; /hooks approves them",
+            file.display()
+        )
+    };
+    let not = "this project's hooks are not approved";
     assert_eq!(
-        problems,
-        [format!(
-            "hooks: {}: must be an object with \"hooks\"; ignored",
-            broken.display()
+        problems(&agent),
+        [
+            format!(
+                "hooks: {}: must be an object with \"hooks\"; ignored",
+                broken.display()
+            ),
+            unapproved(&project, not),
+            unapproved(&own, not),
+        ]
+    );
+    let approvals = |agent: &Agent| -> Vec<_> {
+        (agent.listed_hooks(&hooks::Hooks::default()).into_iter())
+            .map(|hook| hook.approval)
+            .collect()
+    };
+    let not = Some(crate::agent::ProjectApproval::NotApproved);
+    assert_eq!(approvals(&agent), [None, not, not]);
+    let turn = |agent: &mut Agent| {
+        agent
+            .turn("go", &mut Recorder::default(), &AtomicBool::new(false))
+            .unwrap();
+    };
+    turn(&mut agent);
+    let ran = || std::fs::read_to_string(root.join("ran")).unwrap();
+    let lint = format!("{}\n", root.join("lint").display());
+    assert_eq!(ran(), lint);
+    assert_eq!(agent.approve_project_hooks().unwrap(), 2);
+    assert_eq!(problems(&agent).len(), 1);
+    turn(&mut agent);
+    server.join().unwrap();
+    let own_root = root.join(".scramjet/own");
+    let after = format!("{lint}{lint}project\nown {}\n", own_root.display());
+    assert_eq!(ran(), after);
+    // Approved in later sessions until a file changes; forgetting stops them.
+    agent.load();
+    let yes = Some(crate::agent::ProjectApproval::Approved);
+    assert_eq!(approvals(&agent), [None, yes, yes]);
+    write(".scramjet/hooks.json", &hooks("echo changed"));
+    agent.load();
+    let changed = Some(crate::agent::ProjectApproval::Changed);
+    assert_eq!(approvals(&agent), [None, changed, yes]);
+    assert_eq!(
+        problems(&agent)[1..],
+        [unapproved(
+            &project,
+            "changed since you approved this project's hooks"
         )]
     );
-    agent
-        .turn("go", &mut Recorder::default(), &AtomicBool::new(false))
-        .unwrap();
-    server.join().unwrap();
-    let ran = std::fs::read_to_string(root.join("ran")).unwrap();
-    assert_eq!(ran, format!("{}\n", root.join("lint").display()));
+    assert_eq!(agent.forget_project_hooks().unwrap(), 2);
+    agent.load();
+    assert_eq!(approvals(&agent), [None, not, not]);
 }

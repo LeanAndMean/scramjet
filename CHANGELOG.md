@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.507.0 — A project's own hooks
+
+### Added
+
+- A project's own hooks, in its `.scramjet/hooks.json` and its own sets' `hooks/hooks.json`, run once you approve them for that project: Enter on one in `/hooks` approves them, and a hook file added or changed since is asked about again ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.506.0 — /hooks
 
 ### Added

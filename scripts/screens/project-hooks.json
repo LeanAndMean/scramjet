@@ -1,0 +1,41 @@
+{
+  "size": "100x30",
+  "files": {
+    ".scramjet/hooks.json": "{\"hooks\": {\"PostToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"echo '{\\\"systemMessage\\\": \\\"the project hook ran\\\"}'\"}]}]}}\n"
+  },
+  "env": {"EDITOR": "true", "VISUAL": "true"},
+  "replies": [
+    [{"call": "bash", "arguments": {"command": "echo first"}}],
+    [{"text": "First done."}],
+    [{"call": "bash", "arguments": {"command": "echo second"}}],
+    [{"text": "Second done."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"shot": "start"},
+    {"type": "first\r"},
+    {"until": "First done."},
+    {"sleep": 0.3},
+    {"shot": "unapproved-turn"},
+    {"type": "/hooks\r"},
+    {"until": "PostToolUse"},
+    {"sleep": 0.3},
+    {"shot": "list"},
+    {"type": "\u001b[B\u001b[B\u001b[B"},
+    {"sleep": 0.3},
+    {"shot": "moved"},
+    {"type": "\r"},
+    {"sleep": 0.5},
+    {"shot": "question"},
+    {"type": "\r"},
+    {"sleep": 0.5},
+    {"shot": "approved"},
+    {"type": "\u001b"},
+    {"sleep": 0.5},
+    {"type": "second\r"},
+    {"until": "Second done."},
+    {"sleep": 0.3},
+    {"shot": "approved-turn"}
+  ]
+}

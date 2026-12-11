@@ -506,3 +506,60 @@ fn hooks_are_listed_by_event_with_their_matchers_and_sources_after_their_problem
     assert_eq!(listing.files[post + 1].as_deref(), Some(&*file));
     assert!(hooks_list(&[], &[], Some(&settings), &sets).rows.is_empty());
 }
+
+#[test]
+fn a_projects_own_hooks_are_listed_with_whether_they_are_approved() {
+    use scramjet::agent::{Hooks, ListedHook};
+    let value = serde_json::json!({
+        "PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "fmt"}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": "check"}]}]
+    });
+    let file = PathBuf::from("/repo/.scramjet/hooks.json");
+    let listed: Vec<ListedHook> = (Hooks::read(&value, "x", &mut Vec::new()).listed())
+        .into_iter()
+        .zip([ProjectApproval::NotApproved, ProjectApproval::Approved])
+        .map(|(hook, approval)| ListedHook {
+            file: Some(file.clone()),
+            approval: Some(approval),
+            ..hook
+        })
+        .collect();
+    let listing = hooks_list(&listed, &[], None, &[]);
+    let rows: Vec<&str> = listing.rows.iter().map(String::as_str).collect();
+    assert_eq!(
+        rows,
+        [
+            "PostToolUse",
+            "  Edit  project, not approved  fmt",
+            "Stop",
+            "  project  check"
+        ]
+    );
+    assert_eq!(
+        listing.project_hooks,
+        [
+            None,
+            Some(ProjectApproval::NotApproved),
+            None,
+            Some(ProjectApproval::Approved)
+        ]
+    );
+    let note = |row: usize| listing.notes[row].lines().next().unwrap().to_owned();
+    assert!(
+        note(1).starts_with(
+            "From this project's .scramjet/hooks.json. Project hooks are repo-controlled and run \
+             as you, outside the sandbox: it does not run until you approve this project's hooks."
+        ),
+        "{}",
+        note(1)
+    );
+    assert!(
+        note(3).starts_with(
+            "From this project's .scramjet/hooks.json. You approved this project's hooks as \
+             they are."
+        ),
+        "{}",
+        note(3)
+    );
+    assert_eq!(listing.files[1].as_deref(), Some(&*file));
+}

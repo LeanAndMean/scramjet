@@ -34,6 +34,9 @@ pub(super) struct Listing {
     /// The rows of project agents the user's approval covers, as they are or were, which Enter
     /// also offers to forget.
     pub approved: Vec<bool>,
+    /// The rows of a project's own hooks, with whether the user's approval covers them, which
+    /// Enter offers to approve or to forget.
+    pub project_hooks: Vec<Option<ProjectApproval>>,
 }
 
 /// A row's columns, its note and its file.
@@ -51,6 +54,7 @@ impl Listing {
         self.notes.push(String::new());
         self.files.push(None);
         self.approved.push(false);
+        self.project_hooks.push(None);
         let columns = rows.iter().map(|(columns, ..)| columns.len()).max();
         let widths: Vec<usize> = (0..columns.unwrap_or(0).saturating_sub(1))
             .map(|at| {
@@ -72,6 +76,7 @@ impl Listing {
             self.notes.push(note);
             self.files.push(file);
             self.approved.push(false);
+            self.project_hooks.push(None);
         }
     }
 
@@ -308,29 +313,40 @@ pub(super) fn hooks_list(
     listing.section("Needs attention", rows);
     let enter = keymap::key(Binding::SelectConfirm);
     for event in scramjet::agent::HOOK_EVENTS {
-        let rows = (listed.iter())
-            .filter(|hook| hook.event == event)
+        let hooks: Vec<_> = listed.iter().filter(|hook| hook.event == event).collect();
+        let rows = (hooks.iter())
             .map(|hook| {
                 let file = hook.file.as_deref().or(settings);
                 let set = (hook.file.as_deref())
                     .and_then(|file| sets.iter().find(|set| file.starts_with(&set.directory)));
-                let (source, from) = match set {
-                    Some(set) if set.origin == Origin::ClaudeCode => (
+                let (source, from) = match (set, hook.approval) {
+                    (_, Some(approval)) => project_source(set, approval),
+                    (Some(set), _) if set.origin == Origin::ClaudeCode => (
                         set.name.clone(),
                         format!("From the Claude Code plugin {}.", set.name),
                     ),
-                    Some(set) => (
+                    (Some(set), _) => (
                         set.name.clone(),
                         format!("From the command set {}.", set.name),
                     ),
-                    None => ("settings".to_owned(), "From your settings.".to_owned()),
+                    (None, _) => ("settings".to_owned(), "From your settings.".to_owned()),
                 };
                 let unread = match (hook.matcher.is_empty(), hook.matched) {
                     (false, false) => format!(" Its matcher is not read for {event} hooks."),
                     _ => String::new(),
                 };
-                let opens = match (file, &enter) {
-                    (Some(file), Some(key)) => format!("\n{key} opens {}.", shown(file)),
+                let opens = match (file, &enter, hook.approval) {
+                    (Some(file), Some(key), None) => format!("\n{key} opens {}.", shown(file)),
+                    (Some(file), key, Some(approval)) => {
+                        let does = match (key, approval) {
+                            (None, _) => String::new(),
+                            (Some(key), ProjectApproval::Approved) => {
+                                format!(" {key} opens its file or forgets the approval.")
+                            }
+                            (Some(key), _) => format!(" {key} approves them or opens its file."),
+                        };
+                        format!("{does}\n{}", shown(file))
+                    }
                     _ => String::new(),
                 };
                 let note = format!(
@@ -346,9 +362,38 @@ pub(super) fn hooks_list(
                 (columns, note, file.map(Path::to_path_buf))
             })
             .collect();
+        let first = listing.rows.len() + 1;
         listing.section(event, rows);
+        for (at, hook) in hooks.iter().enumerate() {
+            if hook.approval.is_some() {
+                listing.project_hooks[first + at] = hook.approval;
+            }
+        }
     }
     listing
+}
+
+/// A project's own hook's source column and where its note says it comes from, with whether
+/// it runs.
+fn project_source(set: Option<&Set>, approval: ProjectApproval) -> (String, String) {
+    let file = match set {
+        Some(set) => format!("this project's command set {}", set.name),
+        None => "this project's .scramjet/hooks.json".to_owned(),
+    };
+    let (state, says) = match approval {
+        ProjectApproval::Approved => ("project", "You approved this project's hooks as they are."),
+        ProjectApproval::Changed => (
+            "project, changed",
+            "Changed since you approved this project's hooks: it does not run until you approve \
+             them again.",
+        ),
+        ProjectApproval::NotApproved => (
+            "project, not approved",
+            "Project hooks are repo-controlled and run as you, outside the sandbox: it does not \
+             run until you approve this project's hooks.",
+        ),
+    };
+    (state.to_owned(), format!("From {file}. {says}"))
 }
 
 /// `600 s`, `1.5 s`.

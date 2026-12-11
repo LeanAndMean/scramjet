@@ -451,6 +451,8 @@ pub struct Listed {
     pub limit: Duration,
     /// The `hooks/hooks.json` that gives it, none for the settings'.
     pub file: Option<PathBuf>,
+    /// Whether the user's approval covers it, for a project's own.
+    pub approval: Option<super::ProjectApproval>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -557,14 +559,25 @@ impl Hooks {
     /// (`{"hooks": …}`), none without one.
     pub fn of_plugin(plugin: Plugin, warnings: &mut Vec<String>) -> Self {
         let path = plugin.root.join("hooks").join("hooks.json");
-        let text = match std::fs::read_to_string(&path) {
+        Self::of_file(&path, Some(plugin), warnings).map_or_else(Self::default, |(hooks, _)| hooks)
+    }
+
+    /// The hooks of the file `path` (`{"hooks": …}`), with the digest of its text, as approvals
+    /// record it; none without the file. `plugin`'s directories are those its hooks see.
+    fn of_file(
+        path: &Path,
+        plugin: Option<Plugin>,
+        warnings: &mut Vec<String>,
+    ) -> Option<(Self, String)> {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
             Err(error) => {
                 warnings.push(format!("could not read {}: {error}", path.display()));
-                return Self::default();
+                return None;
             }
         };
+        let digest = super::approvals::digest(&text);
         let shown = path.display().to_string();
         let value = match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(file)) => file.get("hooks").cloned().unwrap_or_default(),
@@ -572,22 +585,22 @@ impl Hooks {
                 warnings.push(format!(
                     "{shown}: must be an object with \"hooks\"; ignored"
                 ));
-                return Self::default();
+                return Some((Self::default(), digest));
             }
             Err(error) => {
                 warnings.push(format!("{shown}: {error}; ignored"));
-                return Self::default();
+                return Some((Self::default(), digest));
             }
         };
         let mut hooks = Self::read(&value, &shown, warnings);
-        let plugin = Arc::new(plugin);
+        let plugin = plugin.map(Arc::new);
         for group in &mut hooks.groups {
-            group.file = Some(path.clone());
+            group.file = Some(path.to_path_buf());
             for command in &mut group.commands {
-                command.plugin = Some(plugin.clone());
+                command.plugin = plugin.clone();
             }
         }
-        hooks
+        Some((hooks, digest))
     }
 
     pub fn extend(&mut self, other: Self) {
@@ -611,6 +624,7 @@ impl Hooks {
                     command: command.clone(),
                     limit: group.event.limit(command),
                     file: group.file.clone(),
+                    approval: None,
                 })
             })
             .collect()
@@ -844,6 +858,79 @@ pub(super) fn of_sets(sets: &[super::Set]) -> (Hooks, Vec<super::Problem>) {
         problems.extend((warnings.into_iter()).map(|text| super::Problem::in_file(text, &file)));
     }
     (hooks, problems)
+}
+
+/// A file of a project's own hooks, which run only once the user approves them as they are.
+#[derive(Clone, Debug)]
+pub(super) struct ProjectFile {
+    pub path: PathBuf,
+    /// Of the text read, as approvals record it.
+    pub digest: String,
+    pub approval: super::ProjectApproval,
+    pub hooks: Hooks,
+}
+
+/// The hooks a project gives itself, each file's with whether `approvals` covers it as it is:
+/// the project's `.scramjet/hooks.json` (`{"hooks": …}`, as Codex's `.codex/hooks.json`), then
+/// the `hooks/hooks.json` of its own sets in `sets`; and what is wrong in them. A file with no
+/// hook is left out.
+pub(super) fn of_project(
+    root: &Path,
+    sets: &[super::Set],
+    approvals: &super::approvals::Approvals,
+) -> (Vec<ProjectFile>, Vec<super::Problem>) {
+    let own = (sets.iter())
+        .filter(|set| set.origin == super::Origin::Project)
+        .map(|set| {
+            let plugin = Plugin {
+                root: set.directory.clone(),
+                data: set.data.clone(),
+            };
+            (set.directory.join("hooks").join("hooks.json"), Some(plugin))
+        });
+    let files = std::iter::once((root.join(".scramjet").join("hooks.json"), None)).chain(own);
+    let (mut found, mut problems) = (Vec::new(), Vec::new());
+    for (path, plugin) in files {
+        let mut warnings = Vec::new();
+        let read = Hooks::of_file(&path, plugin, &mut warnings);
+        problems.extend((warnings.into_iter()).map(|text| super::Problem::in_file(text, &path)));
+        let Some((hooks, digest)) = read.filter(|(hooks, _)| !hooks.is_empty()) else {
+            continue;
+        };
+        let approval = match approvals.file_approved(&path, &digest) {
+            true => super::ProjectApproval::Approved,
+            false if approvals.file_known(&path) => super::ProjectApproval::Changed,
+            false => super::ProjectApproval::NotApproved,
+        };
+        found.push(ProjectFile {
+            path,
+            digest,
+            approval,
+            hooks,
+        });
+    }
+    (found, problems)
+}
+
+/// What needs the user in a project's own hooks: each file whose hooks do not run until they
+/// approve them.
+pub(super) fn unapproved(files: &[ProjectFile]) -> Vec<super::Problem> {
+    (files.iter())
+        .filter_map(|file| {
+            let why = match file.approval {
+                super::ProjectApproval::Approved => return None,
+                super::ProjectApproval::Changed => {
+                    "changed since you approved this project's hooks"
+                }
+                super::ProjectApproval::NotApproved => "this project's hooks are not approved",
+            };
+            let text = format!(
+                "{}: {why}, so they do not run; /hooks approves them",
+                file.path.display()
+            );
+            Some(super::Problem::in_file(text, &file.path))
+        })
+        .collect()
 }
 
 /// The hooks with what their input says of the session.

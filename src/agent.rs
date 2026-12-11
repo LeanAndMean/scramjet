@@ -807,7 +807,10 @@ pub struct Agent {
     /// The `hooks/hooks.json` of the installed sets and Claude Code's plugins on, and what is
     /// wrong in them.
     set_hooks: (Hooks, Vec<Problem>),
-    /// The settings' hooks then the sets', run around the agent's tools and its subagents', as
+    /// The project's own hooks, its `.scramjet/hooks.json` and its own sets', which run once the
+    /// user approves them, and what is wrong in them.
+    project_hooks: (Vec<hooks::ProjectFile>, Vec<Problem>),
+    /// The settings' hooks then the sets' and the project's approved, run around the agent's tools and its subagents', as
     /// prompts are sent, as turns end and as sessions start and end.
     hooks: Arc<Hooks>,
     /// Where a tool's hook leaves `continue: false` for the calls' loop to end the turn on.
@@ -1047,6 +1050,7 @@ impl Agent {
             hide_credentials: false,
             settings_hooks: Arc::default(),
             set_hooks: Default::default(),
+            project_hooks: Default::default(),
             hooks: Arc::default(),
             hook_stop: hooks::Stopped::default(),
             session_start: Some(match (forked, conversation.is_empty()) {
@@ -1314,6 +1318,8 @@ impl Agent {
         self.agents_directories = subagent::user_directories();
         self.agent_directory = login::config_directory().filter(|_| !bare());
         self.set_hooks = hooks::of_sets(self.sets.list());
+        let approved = approvals::Approvals::read(self.hook_approvals().as_deref());
+        self.project_hooks = hooks::of_project(&self.config.root, self.sets.list(), &approved);
         self.join_hooks();
         self.instruct();
     }
@@ -1321,7 +1327,17 @@ impl Agent {
     fn join_hooks(&mut self) {
         let mut hooks = (*self.settings_hooks).clone();
         hooks.extend(self.set_hooks.0.clone());
+        for file in &self.project_hooks.0 {
+            if file.approval == ProjectApproval::Approved {
+                hooks.extend(file.hooks.clone());
+            }
+        }
         self.hooks = Arc::new(hooks);
+    }
+
+    /// Where the user's approvals of project hooks are remembered.
+    fn hook_approvals(&self) -> Option<PathBuf> {
+        self.approvals.as_deref().map(approvals::hooks_path)
     }
 
     /// The stores hidden from the instructions read: the credential stores, but what the reads
@@ -1971,6 +1987,11 @@ impl Agent {
         problems.extend(prefixed(self.skills.warnings(), "skills: "));
         problems.extend(prefixed(&self.prompt_files.1, "instructions: "));
         problems.extend(prefixed(&self.set_hooks.1, "hooks: "));
+        problems.extend(prefixed(&self.project_hooks.1, "hooks: "));
+        problems.extend(prefixed(
+            &hooks::unapproved(&self.project_hooks.0),
+            "hooks: ",
+        ));
         problems.extend(edges.diagnostics);
         Installed {
             sets: self.sets.list().to_vec(),
@@ -2191,6 +2212,42 @@ impl Agent {
         autonomy::apply(global, root, &steps.suggested(), scope)
     }
 
+    /// Approves running the project's own hooks as they were read, from now on and in later
+    /// sessions until one of their files is added or changed; how many files it covered.
+    pub fn approve_project_hooks(&mut self) -> std::io::Result<usize> {
+        let Some(path) = self.hook_approvals() else {
+            return Err(std::io::Error::other(
+                "no state directory to remember it in",
+            ));
+        };
+        let files: Vec<(&Path, &str)> = (self.project_hooks.0.iter())
+            .map(|file| (file.path.as_path(), file.digest.as_str()))
+            .collect();
+        approvals::remember_files(&path, &files)?;
+        for file in &mut self.project_hooks.0 {
+            file.approval = ProjectApproval::Approved;
+        }
+        self.join_hooks();
+        Ok(self.project_hooks.0.len())
+    }
+
+    /// Forgets the user's approval of the project's own hooks, which stop running; how many
+    /// files it covered.
+    pub fn forget_project_hooks(&mut self) -> std::io::Result<usize> {
+        let Some(path) = self.hook_approvals() else {
+            return Ok(0);
+        };
+        let files: Vec<&Path> = (self.project_hooks.0.iter())
+            .map(|file| file.path.as_path())
+            .collect();
+        let forgotten = approvals::forget_files(&path, &files)?;
+        for file in &mut self.project_hooks.0 {
+            file.approval = ProjectApproval::NotApproved;
+        }
+        self.join_hooks();
+        Ok(forgotten)
+    }
+
     /// Forgets the user's approval of running the project's agents, so that the next subagent
     /// call naming one asks again; how many agent files it covered.
     pub fn forget_project_agents(&self) -> std::io::Result<usize> {
@@ -2255,9 +2312,21 @@ impl Agent {
         self.join_hooks();
     }
 
-    /// The hooks of the command sets and Claude Code's plugins, which run after the settings'.
-    pub fn sets_hooks(&self) -> &Hooks {
-        &self.set_hooks.0
+    /// Every hook of the session as `/hooks` lists them, by event: `settings`', then the command
+    /// sets' and Claude Code's plugins', then the project's own, with whether the user approved
+    /// them.
+    pub fn listed_hooks(&self, settings: &Hooks) -> Vec<hooks::Listed> {
+        let mut hooks = settings.clone();
+        hooks.extend(self.set_hooks.0.clone());
+        let mut listed = hooks.listed();
+        for file in &self.project_hooks.0 {
+            let approval = Some(file.approval);
+            listed.extend(
+                (file.hooks.listed().into_iter()).map(|hook| hooks::Listed { approval, ..hook }),
+            );
+        }
+        listed.sort_by_key(|hook| HOOK_EVENTS.iter().position(|event| *event == hook.event));
+        listed
     }
 
     /// Hides `reads.deny` (the settings' `sandbox.filesystem.denyRead`) but what `reads.allow`

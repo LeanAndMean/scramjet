@@ -13,8 +13,8 @@ use super::theme_editor::ThemeEditor;
 use super::{background, editor, installed, palette, select, style};
 use scramjet::agent::{
     Approval, Approvals, CODING_TOOLS, Choice, Chosen, ClaudeCodeFound, Edge, HARNESS_TOOLS,
-    Installed, NextStep, NextSteps, Problem, Publication, Scope, Setting, config_directory,
-    shortened, write_replacing,
+    Installed, NextStep, NextSteps, Problem, ProjectApproval, Publication, Scope, Setting,
+    config_directory, shortened, write_replacing,
 };
 use std::{
     path::{Path, PathBuf},
@@ -1398,6 +1398,8 @@ impl Interactive {
                 match installed::broken_link(file) {
                     Some(target) => self.remove_link(file, &target),
                     None if listing.approved[index] && self.forget_approval(file) => {}
+                    None if (listing.project_hooks[index])
+                        .is_some_and(|approval| self.project_hooks_approval(file, approval)) => {}
                     None => {
                         self.edit_installed(file);
                         edited = Some(file.clone());
@@ -1472,6 +1474,75 @@ impl Interactive {
         }
     }
 
+    /// Asks whether to open `file`, which gives some of the project's own hooks, or to approve
+    /// them (forget the approval when `approval` covers them), and does it when chosen; `false`:
+    /// open the file.
+    fn project_hooks_approval(&mut self, file: &Path, approval: ProjectApproval) -> bool {
+        let Some(screen) = &self.screen else {
+            return true;
+        };
+        let open = Choice {
+            label: format!("Open {}", shortened(&file.display().to_string())),
+            description: None,
+            value: String::new(),
+        };
+        let (question, change) = match approval {
+            ProjectApproval::Approved => (
+                "Open it, or forget the approval?",
+                Choice {
+                    label: "Forget the approval of this project's hooks".to_owned(),
+                    description: Some("They stop running until you approve them again.".to_owned()),
+                    value: String::new(),
+                },
+            ),
+            _ => (
+                "Approve this project's hooks?",
+                Choice {
+                    label: "Approve this project's hooks".to_owned(),
+                    description: Some(
+                        "Project hooks are repo-controlled and run as you, outside the sandbox: \
+                         approve them only in a repository you trust. Remembered for this \
+                         project until one of its hook files is added or changed."
+                            .to_owned(),
+                    ),
+                    value: String::new(),
+                },
+            ),
+        };
+        let choices = match approval {
+            ProjectApproval::Approved => [open, change],
+            _ => [change, open],
+        };
+        let question = select::Picker::question(question, &choices, None);
+        let Some(chosen) = screen.pick(question.held()) else {
+            return true;
+        };
+        let approved = approval == ProjectApproval::Approved;
+        if chosen == usize::from(!approved) {
+            return false;
+        }
+        let agent = &mut self.session.agent;
+        match approved {
+            true => {
+                match agent.forget_project_hooks() {
+                    Ok(_) => self.say_styled(
+                        style::MUTED,
+                        "Forgot the approval of this project's hooks; they no longer run",
+                    ),
+                    Err(error) => self.say(&format!("Error: the approval stays: {error}")),
+                }
+                true
+            }
+            false => {
+                match agent.approve_project_hooks() {
+                    Ok(_) => self.say_styled(style::MUTED, "Approved this project's hooks"),
+                    Err(error) => self.say(&format!("Error: not approved: {error}")),
+                }
+                true
+            }
+        }
+    }
+
     /// Removes the link `file`, which leads to `target`, once the user confirms and while it
     /// still leads nowhere, then reads what was loaded again as `edit_installed` does.
     fn remove_link(&mut self, file: &Path, target: &Path) {
@@ -1522,11 +1593,7 @@ impl Interactive {
             skills: self.session.agent.skills().list(),
             settings: self.session.settings.path(),
             problems,
-            hooks: {
-                let mut hooks = (*self.session.settings.hooks).clone();
-                hooks.extend(self.session.agent.sets_hooks().clone());
-                hooks.listed()
-            },
+            hooks: (self.session.agent).listed_hooks(&self.session.settings.hooks),
             hook_warnings: &self.session.settings.hook_warnings,
         }
     }

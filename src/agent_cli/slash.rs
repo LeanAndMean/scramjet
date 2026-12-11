@@ -225,8 +225,8 @@ impl Interactive {
             let settings = (self.session.settings.path())
                 .map_or_else(|| "settings.json".to_owned(), scramjet::os::tilde);
             let note = format!(
-                "No hooks: Claude Code's hooks setting in {settings}, or a command set's \
-                 hooks/hooks.json, adds them"
+                "No hooks: Claude Code's hooks setting in {settings}, a project's \
+                 .scramjet/hooks.json or a command set's hooks/hooks.json adds them"
             );
             return self.say_styled(style::MUTED, &note);
         }
