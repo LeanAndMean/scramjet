@@ -266,6 +266,7 @@ fn claude_count(row: Row, found: &ClaudeCodeFound, kind: &str) -> Option<String>
         Row::ClaudeInstructions => (found.instructions, "file", "files"),
         Row::ClaudeAgents => (found.agents, "agent", "agents"),
         Row::ClaudeMemory => (found.memory, "file", "files"),
+        Row::ClaudeHooks => (found.hooks, "hook", "hooks"),
         _ => (found.plugins, "plugin", "plugins"),
     };
     let kind = if one == "file" { kind } else { "" };
@@ -488,7 +489,8 @@ impl Interactive {
             | Row::ClaudeInstructions
             | Row::ClaudeAgents
             | Row::ClaudePlugins
-            | Row::ClaudeMemory => {
+            | Row::ClaudeMemory
+            | Row::ClaudeHooks => {
                 let found = found.get_or_init(|| self.session.agent.claude_code_found());
                 claude_value(self.session.settings.claude_code_of(row), row, found)
             }

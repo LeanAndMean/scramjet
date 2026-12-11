@@ -563,3 +563,47 @@ fn a_projects_own_hooks_are_listed_with_whether_they_are_approved() {
     );
     assert_eq!(listing.files[1].as_deref(), Some(&*file));
 }
+
+#[test]
+fn claude_codes_settings_hooks_are_listed_as_claude_codes() {
+    use scramjet::agent::{Hooks, ListedHook};
+    let value = serde_json::json!({
+        "Stop": [{"hooks": [{"type": "command", "command": "say"}]}]
+    });
+    let hook = Hooks::read(&value, "x", &mut Vec::new()).listed().remove(0);
+    let user = PathBuf::from("/home/u/.claude/settings.json");
+    let project = PathBuf::from("/repo/.claude/settings.local.json");
+    let listed = [
+        ListedHook {
+            file: Some(user.clone()),
+            ..hook.clone()
+        },
+        ListedHook {
+            file: Some(project),
+            approval: Some(ProjectApproval::NotApproved),
+            ..hook
+        },
+    ];
+    let listing = hooks_list(&listed, &[], None, &[]);
+    let rows: Vec<&str> = listing.rows.iter().map(String::as_str).collect();
+    assert_eq!(
+        rows,
+        [
+            "Stop",
+            "  Claude Code            say",
+            "  project, not approved  say"
+        ]
+    );
+    let note = |row: usize| listing.notes[row].lines().next().unwrap().to_owned();
+    assert!(
+        note(1).starts_with("From Claude Code's settings. "),
+        "{}",
+        note(1)
+    );
+    assert!(
+        note(2).starts_with("From this project's .claude/settings.local.json. "),
+        "{}",
+        note(2)
+    );
+    assert_eq!(listing.files[1].as_deref(), Some(&*user));
+}

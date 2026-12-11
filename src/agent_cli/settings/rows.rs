@@ -45,6 +45,7 @@ pub(in crate::agent_cli) enum Row {
     ClaudeAgents,
     ClaudePlugins,
     ClaudeMemory,
+    ClaudeHooks,
 }
 
 /// `/settings`' headings, each over its rows, in the order shown.
@@ -125,7 +126,7 @@ pub(in crate::agent_cli) struct Switch {
 }
 
 /// The switches of `/settings`, each read from the file, shown and saved through its entry here.
-pub(in crate::agent_cli) const SWITCHES: [Switch; 16] = [
+pub(in crate::agent_cli) const SWITCHES: [Switch; 17] = [
     Switch {
         row: Row::ThinkingBlocks,
         key: "hideThinkingBlock",
@@ -188,6 +189,13 @@ pub(in crate::agent_cli) const SWITCHES: [Switch; 16] = [
         words: ON_OFF,
         on: |settings| settings.claude_code.memory,
         field: |settings| &mut settings.claude_code.memory,
+    },
+    Switch {
+        row: Row::ClaudeHooks,
+        key: "claudeCode.hooks",
+        words: ON_OFF,
+        on: |settings| settings.claude_code.hooks,
+        field: |settings| &mut settings.claude_code.hooks,
     },
     Switch {
         row: Row::RetainTranscript,
@@ -336,13 +344,14 @@ fn switch(row: Row) -> Option<&'static Switch> {
 }
 
 /// The rows of Claude Code's files, each one of `claudeCode`'s keys.
-pub(in crate::agent_cli) const CLAUDE_ROWS: [Row; 6] = [
+pub(in crate::agent_cli) const CLAUDE_ROWS: [Row; 7] = [
     Row::ClaudeSkills,
     Row::ClaudeCommands,
     Row::ClaudeInstructions,
     Row::ClaudeAgents,
     Row::ClaudePlugins,
     Row::ClaudeMemory,
+    Row::ClaudeHooks,
 ];
 
 /// The groups `/settings` lists here: `GROUPS` without the rows for another system.
@@ -405,6 +414,7 @@ impl Row {
             Self::ClaudeAgents => "Agents",
             Self::ClaudePlugins => "Plugins",
             Self::ClaudeMemory => "Memory",
+            Self::ClaudeHooks => "Hooks",
         }
     }
 
@@ -612,6 +622,11 @@ impl Row {
                 "Claude Code's memory of this project, the MEMORY.md it keeps in \
                  ~/.claude/projects: given to the agent as instructions, as Claude Code loads \
                  it, and never written unless you ask."
+            }
+            Self::ClaudeHooks => {
+                "The hooks of Claude Code's settings: ~/.claude/settings.json's run as yours, a \
+                 project's .claude/settings.json and .claude/settings.local.json once you approve \
+                 them in /hooks. They run as you, outside the sandbox."
             }
         };
         text.to_owned()

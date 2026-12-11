@@ -130,6 +130,7 @@ Each is off by default, and `/settings` → Claude Code's files turns it on, say
 | `claudeCode.agents` | `true`, `false` | `false` | The agents in `~/.claude/agents` and a project's `.claude/agents`, as subagents. |
 | `claudeCode.plugins` | `true`, `false` | `false` | The plugins Claude Code's settings enable, with their commands, skills and agents. |
 | `claudeCode.memory` | `true`, `false` | `false` | Claude Code's memory of the project, the `MEMORY.md` in `~/.claude/projects/<project>/memory` (`<project>` named for the repository's main worktree, else the project's directory): its first 200 lines, within 25,000 bytes, given as instructions. Read only. |
+| `claudeCode.hooks` | `true`, `false` | `false` | The hooks of `~/.claude/settings.json`, run as yours after the settings' hooks, and of a project's `.claude/settings.json` and `.claude/settings.local.json`, run once you approve them as the project's own hooks ([hooks](configuration.md#hooks)). |
 
 ## MCP servers
 

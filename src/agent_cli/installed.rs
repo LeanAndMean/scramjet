@@ -320,7 +320,7 @@ pub(super) fn hooks_list(
                 let set = (hook.file.as_deref())
                     .and_then(|file| sets.iter().find(|set| file.starts_with(&set.directory)));
                 let (source, from) = match (set, hook.approval) {
-                    (_, Some(approval)) => project_source(set, approval),
+                    (_, Some(approval)) => project_source(set, hook.file.as_deref(), approval),
                     (Some(set), _) if set.origin == Origin::ClaudeCode => (
                         set.name.clone(),
                         format!("From the Claude Code plugin {}.", set.name),
@@ -328,6 +328,10 @@ pub(super) fn hooks_list(
                     (Some(set), _) => (
                         set.name.clone(),
                         format!("From the command set {}.", set.name),
+                    ),
+                    (None, _) if hook.file.is_some() => (
+                        "Claude Code".to_owned(),
+                        "From Claude Code's settings.".to_owned(),
                     ),
                     (None, _) => ("settings".to_owned(), "From your settings.".to_owned()),
                 };
@@ -375,10 +379,23 @@ pub(super) fn hooks_list(
 
 /// A project's own hook's source column and where its note says it comes from, with whether
 /// it runs.
-fn project_source(set: Option<&Set>, approval: ProjectApproval) -> (String, String) {
-    let file = match set {
-        Some(set) => format!("this project's command set {}", set.name),
-        None => "this project's .scramjet/hooks.json".to_owned(),
+fn project_source(
+    set: Option<&Set>,
+    file: Option<&Path>,
+    approval: ProjectApproval,
+) -> (String, String) {
+    let name = |path: Option<&Path>| {
+        (path.and_then(Path::file_name))
+            .map_or_else(String::new, |name| name.to_string_lossy().into())
+    };
+    let file = match (set, file) {
+        (Some(set), _) => format!("this project's command set {}", set.name),
+        (None, Some(file)) => format!(
+            "this project's {}/{}",
+            name(file.parent()),
+            name(Some(file))
+        ),
+        (None, None) => "this project's .scramjet/hooks.json".to_owned(),
     };
     let (state, says) = match approval {
         ProjectApproval::Approved => ("project", "You approved this project's hooks as they are."),

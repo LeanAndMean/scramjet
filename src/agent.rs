@@ -246,6 +246,9 @@ pub struct ClaudeCode {
     pub plugins: bool,
     /// Its memory of the project, `~/.claude/projects/<project>/memory/MEMORY.md`, read only.
     pub memory: bool,
+    /// The hooks of `~/.claude/settings.json`, run as the user's own, and of a project's
+    /// `.claude/settings.json` and `.claude/settings.local.json`, run once approved.
+    pub hooks: bool,
 }
 
 /// How many of each of Claude Code's own files a session would read with them on.
@@ -258,6 +261,7 @@ pub struct ClaudeCodeFound {
     pub agents: usize,
     pub plugins: usize,
     pub memory: usize,
+    pub hooks: usize,
 }
 
 impl ClaudeCode {
@@ -269,6 +273,7 @@ impl ClaudeCode {
         agents: true,
         plugins: true,
         memory: true,
+        hooks: true,
     };
 }
 
@@ -804,11 +809,11 @@ pub struct Agent {
     hide_credentials: bool,
     /// The settings' hooks (`set_hooks`).
     settings_hooks: Arc<Hooks>,
-    /// The `hooks/hooks.json` of the installed sets and Claude Code's plugins on, and what is
-    /// wrong in them.
+    /// Claude Code's `~/.claude/settings.json`'s hooks when read, then the `hooks/hooks.json` of
+    /// the installed sets and Claude Code's plugins on, and what is wrong in them.
     set_hooks: (Hooks, Vec<Problem>),
-    /// The project's own hooks, its `.scramjet/hooks.json` and its own sets', which run once the
-    /// user approves them, and what is wrong in them.
+    /// The project's own hooks, its `.scramjet/hooks.json`, Claude Code's project settings when
+    /// read, and its own sets', which run once the user approves them, and what is wrong in them.
     project_hooks: (Vec<hooks::ProjectFile>, Vec<Problem>),
     /// The settings' hooks then the sets' and the project's approved, run around the agent's tools and its subagents', as
     /// prompts are sent, as turns end and as sessions start and end.
@@ -1153,6 +1158,7 @@ impl Agent {
             agents: subagent::claude_code_agents(root).len(),
             plugins,
             memory: usize::from(instructions::claude_memory(root).is_some()),
+            hooks: hooks::claude_found(root),
         }
     }
 
@@ -1317,9 +1323,15 @@ impl Agent {
         );
         self.agents_directories = subagent::user_directories();
         self.agent_directory = login::config_directory().filter(|_| !bare());
-        self.set_hooks = hooks::of_sets(self.sets.list());
+        let user = login::claude_directory().filter(|_| claude.hooks && !bare());
+        let (mut installed, mut problems) = hooks::of_claude_user(user.as_deref());
+        let (sets, sets_problems) = hooks::of_sets(self.sets.list());
+        installed.extend(sets);
+        problems.extend(sets_problems);
+        self.set_hooks = (installed, problems);
         let approved = approvals::Approvals::read(self.hook_approvals().as_deref());
-        self.project_hooks = hooks::of_project(&self.config.root, self.sets.list(), &approved);
+        let root = &self.config.root;
+        self.project_hooks = hooks::of_project(root, self.sets.list(), claude.hooks, &approved);
         self.join_hooks();
         self.instruct();
     }

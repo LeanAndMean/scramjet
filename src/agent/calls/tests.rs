@@ -3260,7 +3260,14 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approv
             .unwrap();
     };
     turn(&mut agent);
-    let ran = || std::fs::read_to_string(root.join("ran")).unwrap();
+    // Matching hooks run together, so their lines come in any order.
+    let ran = || {
+        let mut lines: Vec<String> = (std::fs::read_to_string(root.join("ran")).unwrap().lines())
+            .map(str::to_owned)
+            .collect();
+        lines.sort();
+        lines.join("\n") + "\n"
+    };
     let lint = format!("{}\n", root.join("lint").display());
     assert_eq!(ran(), lint);
     assert_eq!(agent.approve_project_hooks().unwrap(), 2);
@@ -3268,7 +3275,7 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approv
     turn(&mut agent);
     server.join().unwrap();
     let own_root = root.join(".scramjet/own");
-    let after = format!("{lint}{lint}project\nown {}\n", own_root.display());
+    let after = format!("{lint}{lint}own {}\nproject\n", own_root.display());
     assert_eq!(ran(), after);
     // Approved in later sessions until a file changes; forgetting stops them.
     agent.load();
@@ -3288,4 +3295,81 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approv
     assert_eq!(agent.forget_project_hooks().unwrap(), 2);
     agent.load();
     assert_eq!(approvals(&agent), [None, not, not]);
+}
+
+#[test]
+fn claude_codes_settings_hooks_are_read_once_turned_on_the_projects_once_approved() {
+    if crate::agent::tests::missing("bash") {
+        return;
+    }
+    let call = || tool_call("call_1", "bash", json!({"command": "echo hi"}));
+    let done = || stream(&fixture::text_events("done", fixture::known_usage()));
+    let (endpoint, server) = serve(vec![call(), done()]);
+    let root = std::env::temp_dir().join(format!("scramjet-claude-hooks-{}", std::process::id()));
+    let _scratch = ScratchDir::new(root.clone());
+    let write = |path: &str, value: serde_json::Value| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, value.to_string()).unwrap();
+    };
+    let hooks = |command: &str| {
+        json!({"PostToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": command}]}]})
+    };
+    let ran = r#"echo claude >> "$CLAUDE_PROJECT_DIR/ran""#;
+    write(
+        ".claude/settings.json",
+        json!({"permissions": {"allow": []}, "hooks": hooks(ran)}),
+    );
+    write(
+        ".claude/settings.local.json",
+        json!({"disableAllHooks": true, "hooks": hooks("echo off")}),
+    );
+    write("home/settings.json", json!({"hooks": hooks("echo user")}));
+    let (user, problems) = hooks::of_claude_user(Some(&root.join("home")));
+    assert_eq!((user.listed().len(), problems.len()), (1, 0));
+    assert!(hooks::of_claude_user(Some(&root.join("none"))).0.is_empty());
+
+    let path = root.join("session.jsonl");
+    std::fs::write(&path, "{\"type\":\"session\",\"version\":1}\n").unwrap();
+    let mut config = config(endpoint, &root);
+    config.claude_code.hooks = false;
+    let mut agent = Agent::start(config, crate::agent::SessionChoice::Open(path)).unwrap();
+    agent.approvals = Some(root.join("state/approved-agents.json"));
+    agent.load();
+    let approvals = |agent: &Agent| -> Vec<_> {
+        (agent.listed_hooks(&hooks::Hooks::default()).into_iter())
+            .map(|hook| (hook.approval, hook.file))
+            .collect()
+    };
+    assert_eq!(approvals(&agent), []);
+    agent.config.claude_code.hooks = true;
+    agent.load();
+    let settings = Some(root.join(".claude/settings.json"));
+    let not = Some(crate::agent::ProjectApproval::NotApproved);
+    assert_eq!(approvals(&agent), [(not, settings.clone())]);
+    assert_eq!(agent.approve_project_hooks().unwrap(), 1);
+    agent
+        .turn("go", &mut Recorder::default(), &AtomicBool::new(false))
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("ran")).unwrap(),
+        "claude\n"
+    );
+    // What else Claude Code writes there keeps the approval; a changed hook does not.
+    write(
+        ".claude/settings.json",
+        json!({"permissions": {"allow": ["Bash(ls)"]}, "hooks": hooks(ran)}),
+    );
+    agent.load();
+    let yes = Some(crate::agent::ProjectApproval::Approved);
+    assert_eq!(approvals(&agent), [(yes, settings.clone())]);
+    write(
+        ".claude/settings.json",
+        json!({"hooks": hooks("echo changed")}),
+    );
+    agent.load();
+    let changed = Some(crate::agent::ProjectApproval::Changed);
+    assert_eq!(approvals(&agent), [(changed, settings)]);
 }

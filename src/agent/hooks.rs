@@ -559,14 +559,18 @@ impl Hooks {
     /// (`{"hooks": …}`), none without one.
     pub fn of_plugin(plugin: Plugin, warnings: &mut Vec<String>) -> Self {
         let path = plugin.root.join("hooks").join("hooks.json");
-        Self::of_file(&path, Some(plugin), warnings).map_or_else(Self::default, |(hooks, _)| hooks)
+        Self::of_file(&path, Some(plugin), false, warnings)
+            .map_or_else(Self::default, |(hooks, _)| hooks)
     }
 
-    /// The hooks of the file `path` (`{"hooks": …}`), with the digest of its text, as approvals
-    /// record it; none without the file. `plugin`'s directories are those its hooks see.
+    /// The hooks of the file `path` (`{"hooks": …}`), with the digest approvals record of it:
+    /// of its text, or with `settings`, a settings file of Claude Code's that it also rewrites for
+    /// other reasons, of its `hooks` alone. None without the file; none in a file that says
+    /// `disableAllHooks`. `plugin`'s directories are those its hooks see.
     fn of_file(
         path: &Path,
         plugin: Option<Plugin>,
+        settings: bool,
         warnings: &mut Vec<String>,
     ) -> Option<(Self, String)> {
         let text = match std::fs::read_to_string(path) {
@@ -577,9 +581,12 @@ impl Hooks {
                 return None;
             }
         };
-        let digest = super::approvals::digest(&text);
+        let mut digest = super::approvals::digest(&text);
         let shown = path.display().to_string();
         let value = match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(file)) if file.get("disableAllHooks") == Some(&Value::Bool(true)) => {
+                return Some((Self::default(), digest));
+            }
             Ok(Value::Object(file)) => file.get("hooks").cloned().unwrap_or_default(),
             Ok(_) => {
                 warnings.push(format!(
@@ -593,6 +600,9 @@ impl Hooks {
             }
         };
         let mut hooks = Self::read(&value, &shown, warnings);
+        if settings {
+            digest = super::approvals::digest(&value.to_string());
+        }
         let plugin = plugin.map(Arc::new);
         for group in &mut hooks.groups {
             group.file = Some(path.to_path_buf());
@@ -860,6 +870,44 @@ pub(super) fn of_sets(sets: &[super::Set]) -> (Hooks, Vec<super::Problem>) {
     (hooks, problems)
 }
 
+/// The hooks of Claude Code's user settings, `settings.json` in its directory `claude` (none
+/// without one), run as the user's own, and what is wrong in them.
+pub(super) fn of_claude_user(claude: Option<&Path>) -> (Hooks, Vec<super::Problem>) {
+    let Some(path) = claude.map(|claude| claude.join("settings.json")) else {
+        return Default::default();
+    };
+    let mut warnings = Vec::new();
+    let hooks = Hooks::of_file(&path, None, true, &mut warnings);
+    let problems = (warnings.into_iter()).map(|text| super::Problem::in_file(text, &path));
+    (
+        hooks.map(|(hooks, _)| hooks).unwrap_or_default(),
+        problems.collect(),
+    )
+}
+
+/// A project's settings files of Claude Code's, which give it hooks; not the user's own, when
+/// the project is the home directory.
+fn claude_project_files(root: &Path) -> Vec<PathBuf> {
+    let user = super::login::claude_directory().map(|claude| claude.join("settings.json"));
+    ["settings.json", "settings.local.json"]
+        .map(|name| root.join(".claude").join(name))
+        .into_iter()
+        .filter(|path| Some(path) != user.as_ref())
+        .collect()
+}
+
+/// How many hooks Claude Code's settings files give, the user's and the project `root`'s.
+pub(super) fn claude_found(root: &Path) -> usize {
+    if super::bare() {
+        return 0;
+    }
+    let user = super::login::claude_directory().map(|claude| claude.join("settings.json"));
+    (user.into_iter().chain(claude_project_files(root)))
+        .filter_map(|path| Hooks::of_file(&path, None, true, &mut Vec::new()))
+        .map(|(hooks, _)| hooks.listed().len())
+        .sum()
+}
+
 /// A file of a project's own hooks, which run only once the user approves them as they are.
 #[derive(Clone, Debug)]
 pub(super) struct ProjectFile {
@@ -871,12 +919,14 @@ pub(super) struct ProjectFile {
 }
 
 /// The hooks a project gives itself, each file's with whether `approvals` covers it as it is:
-/// the project's `.scramjet/hooks.json` (`{"hooks": …}`, as Codex's `.codex/hooks.json`), then
-/// the `hooks/hooks.json` of its own sets in `sets`; and what is wrong in them. A file with no
-/// hook is left out.
+/// the project's `.scramjet/hooks.json` (`{"hooks": …}`, as Codex's `.codex/hooks.json`), with
+/// `claude` Claude Code's `.claude/settings.json` and `.claude/settings.local.json`, then the
+/// `hooks/hooks.json` of its own sets in `sets`; and what is wrong in them. A file with no hook
+/// is left out.
 pub(super) fn of_project(
     root: &Path,
     sets: &[super::Set],
+    claude: bool,
     approvals: &super::approvals::Approvals,
 ) -> (Vec<ProjectFile>, Vec<super::Problem>) {
     let own = (sets.iter())
@@ -886,13 +936,23 @@ pub(super) fn of_project(
                 root: set.directory.clone(),
                 data: set.data.clone(),
             };
-            (set.directory.join("hooks").join("hooks.json"), Some(plugin))
+            (
+                set.directory.join("hooks").join("hooks.json"),
+                Some(plugin),
+                false,
+            )
         });
-    let files = std::iter::once((root.join(".scramjet").join("hooks.json"), None)).chain(own);
+    let claude = match claude {
+        true => claude_project_files(root),
+        false => Vec::new(),
+    };
+    let files = std::iter::once((root.join(".scramjet").join("hooks.json"), None, false))
+        .chain(claude.into_iter().map(|path| (path, None, true)))
+        .chain(own);
     let (mut found, mut problems) = (Vec::new(), Vec::new());
-    for (path, plugin) in files {
+    for (path, plugin, settings) in files {
         let mut warnings = Vec::new();
-        let read = Hooks::of_file(&path, plugin, &mut warnings);
+        let read = Hooks::of_file(&path, plugin, settings, &mut warnings);
         problems.extend((warnings.into_iter()).map(|text| super::Problem::in_file(text, &path)));
         let Some((hooks, digest)) = read.filter(|(hooks, _)| !hooks.is_empty()) else {
             continue;

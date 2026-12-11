@@ -1888,7 +1888,7 @@ fn settings_rows_cycle_through_their_values_and_save_each() {
             "copyOnSelect": !cfg!(target_os = "macos"),
             "copyMarkdown": false,
             "claudeCode": {"skills": true, "commands": true, "instructions": true,
-                "agents": true, "plugins": true, "memory": true},
+                "agents": true, "plugins": true, "memory": true, "hooks": true},
             "spellCheck": false,
             "scrollWheelStep": 6,
             "editorMaxHeightPercent": 45,

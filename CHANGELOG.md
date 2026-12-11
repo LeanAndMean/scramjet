@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.508.0 — Claude Code's hooks
+
+### Added
+
+- `/settings` → Claude Code's files → Hooks (`claudeCode.hooks`, off by default) reads the hooks of Claude Code's settings: `~/.claude/settings.json`'s run as yours, and a project's `.claude/settings.json` and `.claude/settings.local.json` once you approve them in `/hooks`, as the project's own hooks are; what else Claude Code writes in those files does not ask again ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.507.0 — A project's own hooks
 
 ### Added

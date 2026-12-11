@@ -1817,6 +1817,7 @@ const KEYS: &[(&str, &[&str])] = &[
             "agents",
             "plugins",
             "memory",
+            "hooks",
         ],
     ),
     (
