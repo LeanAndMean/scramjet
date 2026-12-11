@@ -4,6 +4,16 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.509.0 — A set's own directory
+
+### Added
+
+- A command set's commands and agents get the set's directory for `${CLAUDE_PLUGIN_ROOT}`, as a Claude Code plugin's commands do, so a set ships scripts its commands call (`Run ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh`). It is written with `/` on Windows too (`C:/…`).
+
+### Changed
+
+- On Windows, a Claude Code plugin's commands get `${CLAUDE_PLUGIN_ROOT}` with `/` rather than `\`.
+
 ## 2.508.1 — The lint's old tool names
 
 ### Fixed

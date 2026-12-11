@@ -541,7 +541,11 @@ pub(super) fn registered(sets: &Sets, diagnostics: &mut Vec<Problem>) -> Vec<Def
             };
             let agent = match parse(&path, &content, scope) {
                 Ok(agent) => match commands::qualified(&set.name, &agent.name) {
-                    Some(name) => Definition { name, ..agent },
+                    Some(name) => Definition {
+                        name,
+                        prompt: commands::with_set_root(&agent.prompt, &set.directory),
+                        ..agent
+                    },
                     None => {
                         diagnostics.push(skipping(format!(
                             "{file}: name must not name another set than \"{}\"",

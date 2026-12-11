@@ -1,0 +1,20 @@
+{
+  "size": "100x30",
+  "files": {
+    ".scramjet/check/commands/run.md": "---\ndescription: Run the set's own check\n---\nRun `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh $1` and report.\n",
+    ".scramjet/check/agents/checker.md": "---\nname: checker\ndescription: Runs the set's check\n---\nRun `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh`.\n",
+    ".scramjet/check/scripts/check.sh": "echo \"checked ${1:-all} from $(basename \"$(dirname \"$(dirname \"$0\")\")\")\"\n"
+  },
+  "replies": [
+    [{"call": "bash", "arguments": {"command": "sh .scramjet/check/scripts/check.sh src"}}],
+    [{"call": "handoff", "arguments": {"status": "completed", "summary": "The set's check ran."}}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "/check:run src\r"},
+    {"until": "check ran."},
+    {"sleep": 0.8},
+    {"shot": "set-root"}
+  ]
+}

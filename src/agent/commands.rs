@@ -417,6 +417,8 @@ pub struct Command {
     /// Whether `description` is the frontmatter's.
     described: bool,
     pub argument_hint: Option<String>,
+    /// Its set's directory, its `${CLAUDE_PLUGIN_ROOT}`.
+    set_root: PathBuf,
     /// Its instructions are for other commands to get (`user-invocable: false`, or the older
     /// `delegate-only: true`): neither listed for the model nor run as a next step, and left out
     /// of the `/` list, though typed in full it runs.
@@ -512,6 +514,7 @@ impl Commands {
                 let command = match parsed {
                     Ok(command) => Command {
                         path: path.clone(),
+                        set_root: set.directory.clone(),
                         ..command
                     },
                     Err(error) => {
@@ -731,13 +734,18 @@ impl Command {
         let command = parse(set, file, &content, &mut Vec::new()).ok()?;
         (command.name == self.name).then(|| Command {
             path: self.path.clone(),
+            set_root: self.set_root.clone(),
             ..command
         })
     }
 
-    /// Its body with `args` split as Scramjet splits them and substituted.
+    /// Its body with its set's directory put for `${CLAUDE_PLUGIN_ROOT}`, then `args` split as
+    /// Scramjet splits them and substituted.
     pub(super) fn body_with(&self, args: &str) -> String {
-        substitute(&self.body, &split_args(args))
+        substitute(
+            &with_set_root(&self.body, &self.set_root),
+            &split_args(args),
+        )
     }
 
     /// `text` in a `<scramjet-command>` block naming it, unless it starts with one.
@@ -750,6 +758,15 @@ impl Command {
             self.name
         )
     }
+}
+
+/// `text` with `directory` put for each `${CLAUDE_PLUGIN_ROOT}`, written with `/` on Windows too,
+/// as a set's commands and agents name the scripts it ships.
+pub(super) fn with_set_root(text: &str, directory: &Path) -> String {
+    text.replace(
+        "${CLAUDE_PLUGIN_ROOT}",
+        &crate::os::forward_slashes(directory),
+    )
 }
 
 /// The directories under `root`, by name. Links count as what they point to.
@@ -860,6 +877,7 @@ fn parse(
         helper: hidden || delegate_only,
         body,
         next,
+        set_root: PathBuf::new(),
     })
 }
 

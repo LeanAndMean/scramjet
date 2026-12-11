@@ -236,7 +236,7 @@ The user asked what next steps would be useful. Agreed, in this order:
 
 ### A set's own directory (third steer of 2026-12-10)
 
-Item 163, after 162: native sets' commands and agents get `${CLAUDE_PLUGIN_ROOT}` as their set's directory, as Claude Code plugins' commands do and 161's `hooks/hooks.json` will, so a set ships scripts its commands call. Written with forward slashes (`C:/…`; plugins' too), checked on the Windows build; a script's portability is the set's. Not built from the same talk: per-set consent for writing subagents, a command's own `sandbox:`, a declared fresh session, loop caps, `-p` chaining, a skills hook; each comes back only if a run shows the need.
+Built (2.509.0). Item 163, after 162: native sets' commands and agents get `${CLAUDE_PLUGIN_ROOT}` as their set's directory, as Claude Code plugins' commands do and 161's `hooks/hooks.json` will, so a set ships scripts its commands call. Written with forward slashes (`C:/…`; plugins' too), checked on the Windows build; a script's portability is the set's. Not built from the same talk: per-set consent for writing subagents, a command's own `sandbox:`, a declared fresh session, loop caps, `-p` chaining, a skills hook; each comes back only if a run shows the need.
 
 ### MCP sign-in, and Scramjet on a shared cluster (fourth steer of 2026-12-10)
 

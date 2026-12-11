@@ -184,6 +184,16 @@ pub fn join(base: &Path, relative: impl AsRef<Path>) -> PathBuf {
     joined
 }
 
+/// `path` written with `/` between its components, on Windows too (`C:/…`), as text that goes
+/// into a prompt or a shell command reads the same on every platform.
+pub fn forward_slashes(path: &Path) -> String {
+    let shown = path.display().to_string();
+    match cfg!(windows) {
+        true => shown.replace('\\', "/"),
+        false => shown,
+    }
+}
+
 /// The home directory with a separator after it, as it starts the paths in it.
 pub fn home_prefix() -> Option<String> {
     let home = std::env::home_dir()?.display().to_string();

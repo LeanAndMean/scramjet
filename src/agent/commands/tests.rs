@@ -861,3 +861,45 @@ fn a_prompt_runs_a_command_only_when_it_names_one() {
     assert_eq!(commands.expand("rs:echo x"), None);
     assert_eq!(commands.expand("/"), None);
 }
+
+#[test]
+fn a_sets_commands_and_agents_get_its_directory_for_claude_plugin_root() {
+    let scratch = Scratch::new("set-root");
+    let project = scratch.0.join("project");
+    scratch.file(
+        "project/rs/commands/check.md",
+        "Run ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh $1",
+    );
+    scratch.file(
+        "project/rs/agents/checker.md",
+        "---\nname: checker\ndescription: Checks\n---\nRun ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh\n",
+    );
+    let sets = project_sets(&project);
+    let root = crate::os::forward_slashes(&sets.list()[0].directory);
+    assert!(!root.contains('\\'), "{root}");
+    let commands = Commands::discover(&sets);
+    let framed = format!(
+        "<scramjet-command name=\"rs:check\">\nRun {root}/scripts/check.sh a\n</scramjet-command>"
+    );
+    assert_eq!(commands.expand("/rs:check a"), Some(framed));
+    let retrieved = super::super::get_command::run(
+        &serde_json::json!({"command": "rs:check", "args": "x"}),
+        &commands,
+        Some("rs:top"),
+        &mut Vec::new(),
+        &|_| false,
+    );
+    assert!(
+        retrieved
+            .text
+            .contains(&format!("Run {root}/scripts/check.sh x")),
+        "{}",
+        retrieved.text
+    );
+    let agents = super::super::subagent::registered(&sets, &mut Vec::new());
+    assert_eq!(agents.len(), 1);
+    assert_eq!(
+        agents[0].prompt.trim(),
+        format!("Run {root}/scripts/check.sh")
+    );
+}

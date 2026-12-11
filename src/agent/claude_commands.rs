@@ -173,9 +173,7 @@ impl ClaudeCommands {
                     .unwrap_or_default();
                 let text = session.substitute(&substitute(&body, args.trim(), &names));
                 Ok(match &command.plugin {
-                    Some(root) => {
-                        text.replace("${CLAUDE_PLUGIN_ROOT}", &root.display().to_string())
-                    }
+                    Some(root) => super::commands::with_set_root(&text, root),
                     None => text,
                 })
             }
