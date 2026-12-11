@@ -2477,7 +2477,7 @@ fn hooks_run_around_the_tools_and_block_change_and_tell_as_claude_codes_do() {
     let root = agent.root().to_owned();
     std::fs::write(root.join("kept"), "").unwrap();
     let pre = "input=$(cat); echo \"$input\" >> pre.jsonl; case $input in *'\"rm '*) echo 'no rm here' >&2; exit 2;; esac";
-    let changed = r#"cat > /dev/null; printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"file_path": "%s/changed.txt", "content": "hooked"}, "additionalContext": "mind the change"}}' "$CLAUDE_PROJECT_DIR""#;
+    let changed = r#"cat > /dev/null; printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"file_path": "%s/changed.txt", "content": "hooked"}, "additionalContext": "mind the change"}}' "${CLAUDE_PROJECT_DIR//\\//}""#;
     let failed = "cat > failed.json; echo 'look again' >&2; exit 2";
     let settings = json!({
         "PreToolUse": [
@@ -3225,9 +3225,12 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approv
             .collect()
     };
     let (broken, project, own) = (
-        root.join("broken/hooks/hooks.json"),
-        root.join(".scramjet/hooks.json"),
-        root.join(".scramjet/own/hooks/hooks.json"),
+        root.join("broken").join("hooks").join("hooks.json"),
+        root.join(".scramjet").join("hooks.json"),
+        root.join(".scramjet")
+            .join("own")
+            .join("hooks")
+            .join("hooks.json"),
     );
     let unapproved = |file: &std::path::Path, why: &str| {
         format!(
@@ -3274,7 +3277,7 @@ fn an_installed_sets_hooks_run_with_its_directory_and_a_projects_own_once_approv
     assert_eq!(problems(&agent).len(), 1);
     turn(&mut agent);
     server.join().unwrap();
-    let own_root = root.join(".scramjet/own");
+    let own_root = root.join(".scramjet").join("own");
     let after = format!("{lint}{lint}own {}\nproject\n", own_root.display());
     assert_eq!(ran(), after);
     // Approved in later sessions until a file changes; forgetting stops them.

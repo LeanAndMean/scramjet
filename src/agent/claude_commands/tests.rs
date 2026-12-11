@@ -253,7 +253,7 @@ fn a_plugins_commands_are_named_by_it_and_given_its_directory() {
     assert_eq!(names, ["dev:feature", "dev:sub:deep"]);
     assert_eq!(found.list()[0].description, "Develop");
     assert_eq!(found.list()[0].plugin.as_ref(), Some(&directory));
-    let run = format!("Run {}/go.sh now", directory.display());
+    let run = format!("Run {}/go.sh now", directory.display()).replace('\\', "/");
     assert_eq!(found.expand("/dev:feature now", &none()), Some(Ok(run)));
     assert_eq!(found.expand("/feature", &none()), None);
 }

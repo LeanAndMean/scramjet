@@ -191,7 +191,11 @@ fn hooks_are_given_claude_codes_file_fields_and_what_they_change_reaches_scramje
         json!({"path": "a.rs", "edits": [{"oldText": "x", "newText": "y"}]}),
     );
     let input = tool_input(&edit, root);
-    assert_eq!(input["file_path"], "/p/a.rs");
+    let native = |path: &str| Path::new(path).components().collect::<std::path::PathBuf>();
+    assert_eq!(
+        input["file_path"],
+        native("/p/a.rs").to_string_lossy().as_ref()
+    );
     assert_eq!(
         (
             &input["old_string"],
@@ -385,7 +389,8 @@ fn a_hook_in_exec_form_gets_its_arguments_unquoted_and_the_project_directory() {
         args: Some(vec![
             "-c".into(),
             "cat; printf ' %s %s' \"$1\" \"$CLAUDE_PROJECT_DIR\"".into(),
-            "it's".into(),
+            // Git for Windows' sh, as every Cygwin program, reads a ' in its command line as a quote.
+            if cfg!(windows) { "its" } else { "it's" }.into(),
             "${CLAUDE_PROJECT_DIR}/x y".into(),
         ]),
         timeout: None,
