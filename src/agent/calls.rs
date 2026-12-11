@@ -174,6 +174,12 @@ impl Agent {
             project: self.config.root.clone(),
             agent: None,
             stopped: self.hook_stop.clone(),
+            crons: (self.recurring.iter())
+                .map(|looping| {
+                    json!({"id": "loop", "schedule": looping.schedule(), "recurring": true,
+                        "prompt": hooks::capped(&looping.prompt)})
+                })
+                .collect(),
         })
     }
 

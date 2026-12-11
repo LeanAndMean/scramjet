@@ -750,6 +750,8 @@ pub(super) struct Bound {
     /// Set by a tool's hook saying `continue: false`, with its `stopReason`: the turn (or the
     /// subagent) ends after the calls.
     pub stopped: Stopped,
+    /// Claude Code's `session_crons` for `Stop` and `SubagentStop`: the session's `/loop`.
+    pub crons: Vec<Value>,
 }
 
 /// Where a tool's hook leaves `continue: false`'s reason for the loop running the calls.
@@ -1128,7 +1130,9 @@ impl Bound {
         if commands.is_empty() {
             return None;
         }
-        let mut input = json!({"stop_hook_active": active});
+        // Nothing Scramjet starts outlives the turn it ran in, so no task is in flight here.
+        let mut input = json!({"stop_hook_active": active, "background_tasks": [],
+            "session_crons": self.crons});
         if let Some(last) = last {
             input["last_assistant_message"] = json!(last);
         }
@@ -1757,6 +1761,19 @@ impl Drop for Agent {
 }
 
 /// What hooks `told` the model, as a system reminder their text cannot close.
+/// `text` capped as Claude Code caps a cron's prompt in hooks' input: 1000 characters, then
+/// `… [+N chars]`.
+pub(super) fn capped(text: &str) -> String {
+    const CAP: usize = 1000;
+    match text.char_indices().nth(CAP) {
+        None => text.to_owned(),
+        Some((at, _)) => {
+            let left = text[at..].chars().count();
+            format!("{}… [+{left} chars]", &text[..at])
+        }
+    }
+}
+
 pub(super) fn reminder(told: &[String]) -> String {
     let told = told
         .join("\n")

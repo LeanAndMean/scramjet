@@ -23,6 +23,21 @@ impl Loop {
     pub fn due_in(&self, now: Instant) -> Duration {
         self.next.saturating_duration_since(now)
     }
+
+    /// Its interval as the cron step Claude Code's `/loop` writes: seconds rounded up to a
+    /// minute, and past an hour or a day, up to the next whole one.
+    pub fn schedule(&self) -> String {
+        let minutes = self.every.as_secs().div_ceil(60).max(1);
+        let step = |every: u64| match every {
+            1 => "*".to_owned(),
+            every => format!("*/{every}"),
+        };
+        match minutes {
+            ..60 => format!("{} * * * *", step(minutes)),
+            60..1440 => format!("0 {} * * *", step(minutes.div_ceil(60))),
+            _ => format!("0 0 {} * *", step(minutes.div_ceil(1440))),
+        }
+    }
 }
 
 /// A due loop's prompt, and whether this run is its last.

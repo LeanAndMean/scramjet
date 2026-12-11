@@ -2724,6 +2724,12 @@ fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
     agent.set_hooks(Arc::new(hooks));
     let mut ui = Recorder::default();
     let cancel = AtomicBool::new(false);
+    let long = format!("check {}", "é".repeat(1100));
+    agent.start_loop(
+        &long,
+        std::time::Duration::from_secs(300),
+        std::time::Instant::now(),
+    );
     agent.turn("hello", &mut ui, &cancel).unwrap();
     agent.turn("my secret", &mut ui, &cancel).unwrap();
     assert!(agent.turn("again", &mut ui, &cancel).is_err());
@@ -2745,8 +2751,14 @@ fn prompt_stop_and_stop_failure_hooks_run_as_claude_codes_do() {
     assert_eq!(stops[0]["hook_event_name"], "Stop");
     assert_eq!(stops[0]["stop_hook_active"], false);
     assert_eq!(stops[0]["last_assistant_message"], "first");
+    assert_eq!(stops[0]["background_tasks"], json!([]));
     assert_eq!(stops[1]["stop_hook_active"], true);
     assert_eq!(stops[1]["last_assistant_message"], "second");
+    let capped = format!("check {}… [+106 chars]", "é".repeat(994));
+    assert_eq!(
+        stops[0]["session_crons"],
+        json!([{"id": "loop", "schedule": "*/5 * * * *", "recurring": true, "prompt": capped}])
+    );
     let shown = |text: &str| ui.shown.contains(&format!("notice {text}"));
     assert!(shown("Stop hook feedback: run the tests"), "{:?}", ui.shown);
     assert!(
@@ -3020,6 +3032,8 @@ fn subagent_start_and_stop_hooks_tell_the_subagent_and_keep_it_going() {
     assert!(warnings.is_empty(), "{warnings:?}");
     agent.set_hooks(Arc::new(hooks));
     let mut ui = Recorder::default();
+    let minutes = std::time::Duration::from_secs(90);
+    agent.start_loop("check the deploy", minutes, std::time::Instant::now());
     agent
         .turn("look", &mut ui, &AtomicBool::new(false))
         .unwrap();
@@ -3049,6 +3063,10 @@ fn subagent_start_and_stop_hooks_tell_the_subagent_and_keep_it_going() {
     assert_eq!(stops.len(), 2);
     assert_eq!(stops[0]["hook_event_name"], "SubagentStop");
     assert_eq!(stops[0]["agent_id"], started["agent_id"]);
+    assert_eq!(stops[0]["background_tasks"], json!([]));
+    let cron = json!({"id": "loop", "schedule": "*/2 * * * *", "recurring": true,
+        "prompt": "check the deploy"});
+    assert_eq!(stops[0]["session_crons"], json!([cron]));
     assert_eq!(stops[0]["stop_hook_active"], false);
     assert_eq!(stops[0]["last_assistant_message"], "first");
     assert_eq!(stops[1]["stop_hook_active"], true);

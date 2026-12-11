@@ -1,0 +1,22 @@
+{
+  "size": "100x30",
+  "settings": {
+    "hooks": {
+      "Stop": [
+        {"hooks": [{"type": "command", "command": "input=$(cat); case $input in *'\"stop_hook_active\":true'*) exit 0;; esac; printf '%s' \"$input\" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(\"tasks:\", json.dumps(d[\"background_tasks\"]), \"crons:\", json.dumps(d[\"session_crons\"], ensure_ascii=False))' >&2; exit 2"}]}
+      ]
+    }
+  },
+  "replies": [
+    [{"text": "The deploy is green."}],
+    [{"text": "Noted; the loop goes on."}]
+  ],
+  "steps": [
+    {"until": "[Skills]"},
+    {"sleep": 0.5},
+    {"type": "/loop 5m check the deploy\r"},
+    {"until": "the loop goes on"},
+    {"sleep": 0.5},
+    {"shot": "after"}
+  ]
+}

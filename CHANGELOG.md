@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.504.0 — Stop hooks see the loop
+
+### Added
+
+- `Stop` and `SubagentStop` hooks are given Claude Code's `background_tasks` and `session_crons`: the session's `/loop` with its interval as a cron schedule, so a hook can tell a finished session from one a loop will wake again ([hooks](docs/guide/configuration.md#hooks)).
+
 ## 2.503.0 — Hooks that reach the terminal
 
 ### Added
