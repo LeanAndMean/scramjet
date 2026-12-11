@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.508.1 — The lint's old tool names
+
+### Fixed
+
+- `scramjet lint`'s `tool-renamed` warning no longer says `delegate`, `report_scramjet_command_status` and `suggest_scramjet_next_steps` are still accepted: they have not been offered since 2.469.0.
+
 ## 2.508.0 — Claude Code's hooks
 
 ### Added

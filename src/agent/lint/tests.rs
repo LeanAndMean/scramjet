@@ -342,15 +342,15 @@ do not list, so it cannot be checked"
                 "commands/do.md",
                 "tool-renamed",
                 Some(9),
-                "\"delegate\" is the old name of \"get_command\", still accepted for now: \
+                "\"delegate\" is the old name of \"get_command\", no longer offered: \
 write \"get_command\""
             ),
             (
                 "commands/do.md",
                 "tool-renamed",
                 Some(10),
-                "\"report_scramjet_command_status\" is the old name of \"handoff\", still \
-accepted for now: write \"handoff\""
+                "\"report_scramjet_command_status\" is the old name of \"handoff\", no \
+longer offered: write \"handoff\""
             ),
             (
                 "agents/helper.md",

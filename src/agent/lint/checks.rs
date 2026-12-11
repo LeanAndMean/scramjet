@@ -267,7 +267,7 @@ pub(super) fn tool_names(
                 )
             } else if let Some(new) = renamed(base) {
                 let text = format!(
-                    "\"{base}\" is the old name of \"{new}\", still accepted for now: write \"{new}\""
+                    "\"{base}\" is the old name of \"{new}\", no longer offered: write \"{new}\""
                 );
                 found.push(warning("tool-renamed", path, line, text));
                 continue;
@@ -343,7 +343,7 @@ pub(super) fn old_tool_names(path: &Path, lines: &[(usize, &str)]) -> Vec<Diagno
                 _ => "get the instructions of /set:command",
             };
             let message = format!(
-                "`{old}` is the old name of `{new}`, still accepted for now: describe the action \
+                "`{old}` is the old name of `{new}`, no longer offered: describe the action \
                  (\"{action}\"), so the command reads right in any harness, or name `{new}` \
                  where agents miss it"
             );
