@@ -8,6 +8,9 @@ listed. Areas come from the commit's subject first, then the choice's own words.
   choices.py              the live choices since docs/TASKS.md's Last steer:, by area
   choices.py --counts     how many in each area
   choices.py --since REV  from another commit
+  choices.py --area WORD  only the areas whose name holds WORD (any case)
+  choices.py --trailers OUTCOME
+                          a Reviewed: trailer for each listed choice, ending in " — OUTCOME"
 """
 import collections, os, re, subprocess, sys
 
@@ -108,7 +111,16 @@ def main():
     for short, date, subject, text in live(since):
         groups[area(subject, text)].append((short, date, subject, text))
     order = [name for name, _ in AREAS] + [OTHER]
-    total = sum(map(len, groups.values()))
+    if '--area' in args:
+        word = args[args.index('--area') + 1].lower()
+        order = [name for name in order if word in name.lower()]
+    if '--trailers' in args:
+        outcome = args[args.index('--trailers') + 1]
+        for name in order:
+            for short, _, _, text in groups[name]:
+                print(f'Reviewed: {short} {" ".join(text.split()[:14]).rstrip(",;:.")} — {outcome}')
+        return
+    total = sum(len(groups[name]) for name in order)
     if '--counts' in args:
         for name in order:
             if groups[name]:
