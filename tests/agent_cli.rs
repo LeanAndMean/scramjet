@@ -10764,6 +10764,15 @@ fn the_moved_root_helper_starts_bubblewrap_as_the_user_in_the_same_directory() {
     let mut through_session = vec!["__setsid", binary.to_str().unwrap(), "__moved-root"];
     through_session.extend(&sandboxed);
     let direct = [&["__moved-root"][..], &sandboxed].concat();
+    let plain = Command::new(sandboxed[0])
+        .args(&sandboxed[1..])
+        .current_dir(&directory)
+        .stdin(Stdio::null())
+        .output();
+    if !plain.is_ok_and(|plain| plain.status.success()) {
+        eprintln!("passed over without a bubblewrap that runs here");
+        return;
+    }
     for arguments in [direct, through_session] {
         let output = Command::new(binary)
             .args(&arguments)
@@ -10772,10 +10781,6 @@ fn the_moved_root_helper_starts_bubblewrap_as_the_user_in_the_same_directory() {
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("cannot start bwrap:") || stderr.contains("bwrap: ") {
-            eprintln!("passed over without bubblewrap: {stderr}");
-            return;
-        }
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
             expected,
@@ -10792,7 +10797,7 @@ fn a_mount_made_later_reaches_bubblewrap_over_a_moved_root() {
     let base = std::env::temp_dir().join(format!("scramjet-propagation-{}", std::process::id()));
     std::fs::create_dir_all(base.join("later")).unwrap();
     let later = base.join("later");
-    let script = "mount --make-rshared / || exit 0
+    let script = "mount --make-rshared / && bwrap --dev-bind / / true || { echo skip; exit; }
          \"$0\" __moved-root bwrap --dev-bind / / --die-with-parent -- sh -c 'sleep 1; ls \"$1\"' sh \"$1\" &
          sleep 0.3
          mount -t tmpfs tmpfs \"$1\" && touch \"$1\"/made-later
@@ -10806,7 +10811,7 @@ fn a_mount_made_later_reaches_bubblewrap_over_a_moved_root() {
     std::fs::remove_dir_all(&base).unwrap();
     let Ok(output) = output else { return };
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() && output.stdout.is_empty() || stderr.contains("bwrap: ") {
+    if !output.status.success() && output.stdout.is_empty() || output.stdout == b"skip\n" {
         eprintln!("passed over without unshare or bubblewrap: {stderr}");
         return;
     }

@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.511.3 — A home that is a symlink
+
+### Fixed
+
+- With `blockReadsOutsideWorkingDirectories`, a home directory that is itself a symlink to another directory (`/home/you -> /data/you`) is found inside the sandbox again, with what the reach keeps in it and a project spelled through it.
+
 ## 2.511.2 — A home reached through a symlink
 
 ### Fixed

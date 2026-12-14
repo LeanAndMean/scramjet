@@ -2103,6 +2103,16 @@ fn hide(process: &mut Command, hidden: &Hidden, writable: &dyn Fn(&Path) -> bool
     };
     mounts.sort_by_key(|mount| path(mount).components().count());
     let empty = (mounts.iter().any(|mount| matches!(mount, Mount::File(_)))).then(empty_file);
+    // Each link on the way to a re-opened path made in the innermost hidden directory holding it.
+    let links: Vec<_> = (hidden.links.iter())
+        .filter(|(link, _)| hidden.covered(link, false))
+        .filter_map(|(link, target)| {
+            let innermost = (hidden.mounted().1)
+                .filter(|directory| link.starts_with(directory) && link != *directory)
+                .max_by_key(|directory| directory.components().count())?;
+            Some((innermost, link, target))
+        })
+        .collect();
     let mut reopened = Vec::new();
     for mount in &mounts {
         match *mount {
@@ -2111,7 +2121,9 @@ fn hide(process: &mut Command, hidden: &Hidden, writable: &dyn Fn(&Path) -> bool
             }
             Mount::Directory(directory) => {
                 process.arg("--tmpfs").arg(directory);
-                match (hidden.allowed.iter()).any(|allowed| allowed.starts_with(directory)) {
+                let holds = (hidden.allowed.iter()).any(|allowed| allowed.starts_with(directory))
+                    || links.iter().any(|(innermost, ..)| *innermost == directory);
+                match holds {
                     true => reopened.push(directory),
                     false => {
                         process.arg("--remount-ro").arg(directory);
@@ -2128,16 +2140,8 @@ fn hide(process: &mut Command, hidden: &Hidden, writable: &dyn Fn(&Path) -> bool
             }
         }
     }
-    for (link, target) in &hidden.links {
-        let holding = (reopened.iter())
-            .filter(|directory| link.starts_with(directory) && link != **directory)
-            .max_by_key(|directory| directory.components().count());
-        let innermost = (hidden.mounted().1)
-            .filter(|directory| link.starts_with(directory) && link != *directory)
-            .max_by_key(|directory| directory.components().count());
-        if holding.is_some() && innermost == holding.copied() && hidden.covered(link, false) {
-            process.arg("--symlink").arg(target).arg(link);
-        }
+    for (_, link, target) in links {
+        process.arg("--symlink").arg(target).arg(link);
     }
     for directory in reopened.into_iter().rev() {
         process.arg("--remount-ro").arg(directory);

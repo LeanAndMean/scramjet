@@ -1441,7 +1441,7 @@ fn the_project_only_reach_hides_the_home_directory_but_what_the_agent_needs() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_reach_keeps_what_a_home_through_symlinks_holds() {
-    let scratch = std::env::temp_dir().join(format!("scramjet-linked-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("scramjet-linked-home-{}", std::process::id()));
     let _scratch = crate::agent::tests::ScratchDir::new(scratch.clone());
     let scratch = std::fs::canonicalize(&scratch).unwrap();
     let real = scratch.join("real/home");
@@ -1482,6 +1482,46 @@ fn the_reach_keeps_what_a_home_through_symlinks_holds() {
         "{errors}"
     );
     assert!(errors.contains("notes/n.md: No such file"), "{errors}");
+}
+
+/// A home directory that is itself a link in a hidden directory to one in another (`/home/u ->
+/// /data/u`): the link is there, though nothing real under its directory is re-opened.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_reach_keeps_a_home_that_is_a_link_in_a_hidden_directory() {
+    let scratch = std::env::temp_dir().join(format!("scramjet-homelink-{}", std::process::id()));
+    let _scratch = crate::agent::tests::ScratchDir::new(scratch.clone());
+    let scratch = std::fs::canonicalize(&scratch).unwrap();
+    let real = scratch.join("data/u");
+    std::fs::create_dir_all(real.join("project")).unwrap();
+    std::fs::create_dir_all(scratch.join("homes/other")).unwrap();
+    std::fs::write(real.join(".gitconfig"), "[user]\n").unwrap();
+    std::fs::write(scratch.join("homes/other/secret"), "PRIVATE\n").unwrap();
+    std::os::unix::fs::symlink("../data/u", scratch.join("homes/u")).unwrap();
+    let given = scratch.join("homes/u");
+    let mut hidden = super::Hidden::under(&given, Vec::new());
+    hidden.deny_outside(&[scratch.join("homes"), scratch.join("data")]);
+    hidden.reach(&given, |_: &str| None);
+    let root = given.join("project");
+    hidden.allow(std::slice::from_ref(&root));
+    let script = format!(
+        "cat {home}/.gitconfig; pwd; ls {homes}; touch {homes}/new 2>/dev/null || echo refused",
+        home = given.display(),
+        homes = scratch.join("homes").display()
+    );
+    let sandbox = super::Sandbox {
+        mode: super::SandboxMode::WorkspaceWrite,
+        network: false,
+        writable: Vec::new(),
+    };
+    let mut process = super::sandboxed(&root, &script, &hidden, &sandbox).unwrap();
+    let output = process.output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("[user]\n{}\nu\nrefused\n", root.display()),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
