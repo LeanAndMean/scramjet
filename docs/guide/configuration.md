@@ -121,10 +121,46 @@ The agent is told what is writable, and asks for more with `request_permissions`
 
 ### What it leaves out
 
-- On Linux, `sandbox.launcher` names a program started with Bubblewrap's arguments in `bwrap`'s place, such as a wrapper for machines where `bwrap` alone cannot start (a name alone is found on `PATH`, a path is taken as `allowWrite`'s are). It serves the stores hidden by `hideCredentials` and subagents' commands too; macOS and Windows ignore it.
+- On Linux, `sandbox.launcher` names a program started with Bubblewrap's arguments in `bwrap`'s place, such as a wrapper for machines where `bwrap` alone cannot start ([one for diskless machines](#a-launcher-for-diskless-machines); a name alone is found on `PATH`, a path is taken as `allowWrite`'s are). It serves the stores hidden by `hideCredentials` and subagents' commands too; macOS and Windows ignore it.
 - MCP servers run outside the sandbox, with your environment and credential stores, as in Codex and Claude Code: they are programs you configured, not the agent's, and changing the sandbox does not restart them.
 - Hooks (the settings' `hooks`) run outside it too, as Claude Code's do: they are your commands, given the agent's calls; a `PreToolUse` hook can block a call or change its input before the sandbox runs it ([hooks](#hooks)).
 - `--ask` asks before every shell command and every write or edit outside the project, as a way to watch, not containment.
+
+### A launcher for diskless machines
+
+On diskless Linux machines, common on HPC clusters, `/` is the initial ramfs (`findmnt -no FSTYPE /` prints `rootfs`), which `pivot_root` cannot move, so Bubblewrap fails with `bwrap: pivot_root: Invalid argument` and subagents' commands are left out. This launcher makes a private user and mount namespace, moves a bind mount of `/` over `/` (a plain `chroot` would not do: a user namespace cannot be made inside one, and Bubblewrap makes one), drops the capabilities that namespace gave (Bubblewrap refuses them unless it is setuid), then runs `bwrap`; where `/` is not the ramfs it runs `bwrap` at once. It needs util-linux's `unshare` with `--map-current-user` and `--keep-caps`, `setpriv` and `findmnt`. Save it as `~/.local/bin/bwrap-launcher`, make it executable, and set `"sandbox": {"launcher": "~/.local/bin/bwrap-launcher"}`:
+
+```bash
+#!/usr/bin/env bash
+# Runs bwrap where / is the initial ramfs, which its pivot_root cannot move.
+set -euo pipefail
+self="$(readlink -f "${BASH_SOURCE[0]}")"
+bwrap=bwrap   # or the full path of the real bwrap
+
+case "${1:-}" in
+  --rootfs-mount)
+    shift
+    mount -n -t tmpfs launcher-root /mnt
+    mkdir /mnt/root
+    mount -n --rbind / /mnt/root
+    cd /mnt/root
+    mount -n --move . /
+    exec chroot . "$self" --rootfs-enter "$@"
+    ;;
+  --rootfs-enter)
+    workdir="$2"; shift 2
+    umount -n -l /mnt   # uncovers the original /mnt
+    cd "$workdir"
+    exec setpriv --inh-caps=-all --ambient-caps=-all "$bwrap" "$@"
+    ;;
+esac
+
+[[ "$(findmnt -no FSTYPE /)" != rootfs ]] && exec "$bwrap" "$@"
+exec unshare --user --map-current-user --mount --propagation private --keep-caps \
+  "$self" --rootfs-mount "$PWD" "$@"
+```
+
+Commands then run as you, with what the sandbox allows. `mount -n` keeps `mount` from writing the mount table in `/run/mount`, which the namespace cannot.
 
 ## Subagents
 

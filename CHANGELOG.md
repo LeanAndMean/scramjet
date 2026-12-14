@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.510.1 — What to do when Bubblewrap cannot start
+
+### Fixed
+
+- When Bubblewrap is missing, or fails with `pivot_root: Invalid argument` (as where `/` is the initial ramfs, on diskless machines), the sandbox's message says what to do: install it, or name a launcher in `sandbox.launcher`.
+- The configuration guide has a launcher for diskless machines ([a launcher for diskless machines](docs/guide/configuration.md#a-launcher-for-diskless-machines)).
+
 ## 2.510.0 — Sign-in pages over SSH
 
 ### Changed

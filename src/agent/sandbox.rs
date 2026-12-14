@@ -2085,13 +2085,38 @@ pub(super) fn available() -> Result<(), String> {
         true => PROGRAM.to_owned(),
         false => crate::os::tilde(&launcher()),
     };
-    let output = output.map_err(|error| format!("cannot start {program}: {error}"))?;
+    let output = output.map_err(|error| {
+        let not_found = error.kind() == std::io::ErrorKind::NotFound;
+        format!("cannot start {program}: {error}{}", advice(not_found, ""))
+    })?;
     match output.status.success() {
         true => Ok(()),
-        false => Err(format!(
-            "{program} failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )),
+        false => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stderr = stderr.trim();
+            Err(format!(
+                "{program} failed: {stderr}{}",
+                advice(false, stderr)
+            ))
+        }
+    }
+}
+
+/// What to do about bubblewrap not starting (missing, or its `pivot_root` failing, as where `/`
+/// is the initial ramfs), said on Linux with no `sandbox.launcher` set.
+#[cfg(unix)]
+fn advice(not_found: bool, stderr: &str) -> &'static str {
+    let unset = LAUNCHER.read().unwrap_or_else(|e| e.into_inner()).is_none();
+    match () {
+        _ if cfg!(target_os = "macos") || !unset => "",
+        _ if not_found => {
+            "; install Bubblewrap, or name a program in its place in sandbox.launcher"
+        }
+        _ if stderr.contains("pivot_root") => {
+            "; where / is the initial ramfs (findmnt -no FSTYPE / says rootfs), \
+             sandbox.launcher can name a wrapper that starts it (the configuration guide has one)"
+        }
+        _ => "",
     }
 }
 

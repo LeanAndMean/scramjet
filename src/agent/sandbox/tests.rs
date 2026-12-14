@@ -1960,3 +1960,15 @@ fn a_cancelled_sandboxed_command_stops_with_everything_it_started() {
         String::from_utf8_lossy(&left.stdout)
     );
 }
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn bubblewrap_missing_or_failing_its_pivot_root_points_at_the_launcher_setting() {
+    assert!(super::advice(true, "").contains("install Bubblewrap"));
+    let ramfs = super::advice(false, "bwrap: pivot_root: Invalid argument");
+    assert!(ramfs.contains("initial ramfs") && ramfs.contains("sandbox.launcher"));
+    assert_eq!(
+        super::advice(false, "bwrap: setting up uid map: Permission denied"),
+        ""
+    );
+}
