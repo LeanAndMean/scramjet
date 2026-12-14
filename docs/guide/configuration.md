@@ -85,7 +85,7 @@ The `sandbox` setting is an object of Claude Code's shape with Codex's modes (a 
 - each directory on `PATH` in the home directory, with its install prefix and where its programs' symlinks lead (`~/.cargo`, `~/.nvm/versions/node/…`, `~/.local/share/claude/versions`), `~/.rustup` and uv's `~/.local/share/uv`;
 - git's `~/.gitconfig` and `~/.config/git`.
 
-`allowRead` re-opens more, and system directories stay readable.
+`allowRead` re-opens more, and system directories stay readable. What is kept is reached as spelled too, through the symlinks on the way to it (a home directory under a link to the real homes) in a directory the reach hides.
 
 `"blockReadsOutsideWorkingDirectories": "minimal"` (after Codex's `:minimal`) hides more: everything at the top of `/` but the system's own directories (`/usr`, `/etc`, `/opt`, `/bin`, `/sbin`, the `/lib` directories, and `/dev`, `/proc`, `/sys`, `/tmp` and `/run`), so `/var`, `/srv` and a site's `/scratch` or `/nix` too; and in the home directory only the project, the writable directories and what Scramjet gives the agent, not `PATH`'s programs, the toolchains or git's configuration. `allowRead` re-opens what a task needs. On macOS it keeps `/System`, `/Library`, `/Applications` and `/private` too (untried); on Windows it is the same as `true`.
 

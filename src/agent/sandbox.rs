@@ -635,6 +635,52 @@ pub(super) fn real_path(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The symlinks met resolving the absolute `path` as the kernel does, each by its real place
+/// with what it holds, in the order met; none past a part that does not exist.
+fn links_on_way(path: &Path) -> Vec<(PathBuf, PathBuf)> {
+    use std::path::Component;
+    let mut links = Vec::new();
+    let mut resolved = PathBuf::from("/");
+    let mut parts: std::collections::VecDeque<std::ffi::OsString> = (path.components())
+        .filter(|part| !matches!(part, Component::RootDir | Component::CurDir))
+        .map(|part| part.as_os_str().to_owned())
+        .collect();
+    // As the kernel's limit on symlinks followed in one lookup.
+    let mut followed = 0;
+    while let Some(part) = parts.pop_front() {
+        if part == ".." {
+            resolved.pop();
+            continue;
+        }
+        let next = resolved.join(&part);
+        let Ok(metadata) = std::fs::symlink_metadata(&next) else {
+            break;
+        };
+        if !metadata.is_symlink() {
+            resolved = next;
+            continue;
+        }
+        let Ok(target) = std::fs::read_link(&next) else {
+            break;
+        };
+        followed += 1;
+        if followed > 40 {
+            break;
+        }
+        if target.is_absolute() {
+            resolved = PathBuf::from("/");
+        }
+        let inner = (target.components())
+            .filter(|part| !matches!(part, Component::RootDir | Component::CurDir))
+            .map(|part| part.as_os_str().to_owned());
+        for (index, inner) in inner.enumerate() {
+            parts.insert(index, inner);
+        }
+        links.push((next, target));
+    }
+    links
+}
+
 /// What stays read-only in the real directory `root`, each with the path whose grant by name
 /// makes it writable: what exists of `PROTECTED` at its top, of a `.git` directory only what Git
 /// runs (`git_runs`), and the Git directory a top-level `.git` file points to (a worktree's or a
@@ -844,10 +890,10 @@ fn outside_system(top: &Path) -> Vec<PathBuf> {
 /// and where their programs' symlinks lead, the toolchains' stores those programs read, and what
 /// git needs to commit as the user.
 fn kept_in_reach(
-    home: &Path,
+    given: &Path,
     variable: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Vec<PathBuf> {
-    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
+    let home = std::fs::canonicalize(given).unwrap_or_else(|_| given.to_owned());
     let local = home.join(".local");
     let mut kept = Vec::new();
     let keep = |directory: &Path, kept: &mut Vec<PathBuf>| {
@@ -871,6 +917,10 @@ fn kept_in_reach(
         if !real.starts_with(&home) {
             continue;
         }
+        // As given too, for the symlinks on the way to it that commands look it up through.
+        if real != directory {
+            kept.push(directory.clone());
+        }
         keep(&real, &mut kept);
         let entries = std::fs::read_dir(&real).into_iter().flatten().flatten();
         let linked = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()));
@@ -885,11 +935,11 @@ fn kept_in_reach(
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    kept.push(set("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup")));
-    let data = set("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+    kept.push(set("RUSTUP_HOME").unwrap_or_else(|| given.join(".rustup")));
+    let data = set("XDG_DATA_HOME").unwrap_or_else(|| given.join(".local/share"));
     kept.push(data.join("uv"));
-    kept.push(home.join(".gitconfig"));
-    let config = set("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    kept.push(given.join(".gitconfig"));
+    let config = set("XDG_CONFIG_HOME").unwrap_or_else(|| given.join(".config"));
     kept.push(config.join("git"));
     kept.extend(set("GIT_CONFIG_GLOBAL"));
     // Windows' temporary directory is in the home directory, where /tmp is not.
@@ -1118,6 +1168,9 @@ pub(super) struct Hidden {
     /// path inside one stays hidden.
     allowed: Vec<PathBuf>,
     allowed_identities: Vec<(u64, u64)>,
+    /// The symlinks on the way to `allowed` as given (a home directory reached through one),
+    /// with their targets, outer first: a hidden directory's empty one would not have them.
+    links: Vec<(PathBuf, PathBuf)>,
     /// Whether `/add-dir` re-opens a path outside the reach: only with the main
     /// agent's sandbox on, which grants it.
     grantable: bool,
@@ -1335,9 +1388,9 @@ impl Hidden {
     /// (or are one): `allowRead` cannot uncover what `hideCredentials` hides. A path denied
     /// itself stays hidden, but for a directory the reach alone hides, which is shown whole.
     pub(super) fn allow(&mut self, paths: &[PathBuf]) {
-        for real in paths
+        for (given, real) in paths
             .iter()
-            .filter_map(|path| std::fs::canonicalize(path).ok())
+            .filter_map(|path| Some((path, std::fs::canonicalize(path).ok()?)))
         {
             if self.outside.contains(&real) {
                 self.directories.retain(|directory| *directory != real);
@@ -1354,9 +1407,16 @@ impl Hidden {
             });
             let in_store = (self.files.iter().chain(&self.directories))
                 .any(|store| !self.denied.contains(store) && real.starts_with(store));
-            if in_denied && !in_store && !self.allowed.contains(&real) {
-                self.allowed_identities.extend(identity(&real));
-                self.allowed.push(real);
+            if in_denied && !in_store {
+                for link in links_on_way(given) {
+                    if !self.links.iter().any(|known| known.0 == link.0) {
+                        self.links.push(link);
+                    }
+                }
+                if !self.allowed.contains(&real) {
+                    self.allowed_identities.extend(identity(&real));
+                    self.allowed.push(real);
+                }
             }
         }
         self.allowed.sort();
@@ -1509,6 +1569,7 @@ impl Hidden {
             outside: Vec::new(),
             allowed: Vec::new(),
             allowed_identities: Vec::new(),
+            links: Vec::new(),
             grantable: false,
             stores_shown: false,
             offline: false,
@@ -2065,6 +2126,17 @@ fn hide(process: &mut Command, hidden: &Hidden, writable: &dyn Fn(&Path) -> bool
                 });
                 process.arg(allowed).arg(allowed);
             }
+        }
+    }
+    for (link, target) in &hidden.links {
+        let holding = (reopened.iter())
+            .filter(|directory| link.starts_with(directory) && link != **directory)
+            .max_by_key(|directory| directory.components().count());
+        let innermost = (hidden.mounted().1)
+            .filter(|directory| link.starts_with(directory) && link != *directory)
+            .max_by_key(|directory| directory.components().count());
+        if holding.is_some() && innermost == holding.copied() && hidden.covered(link, false) {
+            process.arg("--symlink").arg(target).arg(link);
         }
     }
     for directory in reopened.into_iter().rev() {

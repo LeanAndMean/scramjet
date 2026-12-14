@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.511.2 — A home reached through a symlink
+
+### Fixed
+
+- With `blockReadsOutsideWorkingDirectories`, a home directory or project reached through a symlink (as on machines whose homes are under a link to the real ones) no longer loses what the reach keeps: `~/.gitconfig`, programs on `PATH` in the home directory, paths `allowRead` re-opens, and the project itself are found as spelled.
+
 ## 2.511.1 — Automounts on diskless machines
 
 ### Fixed

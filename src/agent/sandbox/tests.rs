@@ -1436,6 +1436,54 @@ fn the_project_only_reach_hides_the_home_directory_but_what_the_agent_needs() {
     );
 }
 
+/// A home directory reached through symlinks (as one under a link to the real homes) in a
+/// directory the reach hides: what it keeps is found as the variables spell it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_reach_keeps_what_a_home_through_symlinks_holds() {
+    let scratch = std::env::temp_dir().join(format!("scramjet-linked-{}", std::process::id()));
+    let _scratch = crate::agent::tests::ScratchDir::new(scratch.clone());
+    let scratch = std::fs::canonicalize(&scratch).unwrap();
+    let real = scratch.join("real/home");
+    for directory in ["bin", "project", "notes"] {
+        std::fs::create_dir_all(real.join(directory)).unwrap();
+    }
+    std::fs::write(real.join(".gitconfig"), "[user]\n").unwrap();
+    std::fs::write(real.join("notes/n.md"), "PRIVATE-notes\n").unwrap();
+    std::fs::write(real.join("bin/tool"), "#!/bin/sh\necho tool\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let executable = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(real.join("bin/tool"), executable).unwrap();
+    std::os::unix::fs::symlink("real", scratch.join("link")).unwrap();
+    std::os::unix::fs::symlink(scratch.join("link"), scratch.join("outer")).unwrap();
+    let given = scratch.join("outer/home");
+    let path = std::env::join_paths([given.join("bin")]).unwrap();
+    let variable = |name: &str| (name == "PATH").then(|| path.clone());
+    let mut hidden = super::Hidden::under(&given, Vec::new());
+    hidden.deny_outside(std::slice::from_ref(&scratch));
+    hidden.reach(&given, variable);
+    let root = given.join("project");
+    hidden.allow(std::slice::from_ref(&root));
+    let script = format!(
+        "cat {home}/.gitconfig; PATH={home}/bin tool; cat {home}/notes/n.md; pwd",
+        home = given.display()
+    );
+    let sandbox = super::Sandbox {
+        mode: super::SandboxMode::WorkspaceWrite,
+        network: false,
+        writable: Vec::new(),
+    };
+    let mut process = super::sandboxed(&root, &script, &hidden, &sandbox).unwrap();
+    let output = process.output().unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("[user]\ntool\n{}\n", root.display()),
+        "{errors}"
+    );
+    assert!(errors.contains("notes/n.md: No such file"), "{errors}");
+}
+
 #[test]
 fn the_gpus_devices_are_those_of_their_names() {
     let dev = std::env::temp_dir().join(format!("scramjet-dev-{}", std::process::id()));
