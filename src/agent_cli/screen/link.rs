@@ -113,6 +113,10 @@ impl Link {
     pub(in crate::agent_cli) fn say(&self, text: &str) {
         self.event(Event::Text(text.to_owned()));
     }
+    /// As `say`, `text` then the address of `page`, a link to it where the terminal makes one.
+    pub(in crate::agent_cli) fn say_page(&self, text: &str, page: &str) {
+        self.event(Event::Page(text.to_owned(), page.to_owned()));
+    }
     pub(in crate::agent_cli) fn say_styled(&self, style: Style, text: &str) {
         self.event(Event::Styled(style, text.to_owned()));
     }

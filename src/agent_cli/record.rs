@@ -56,6 +56,8 @@ pub(super) enum Event {
     Text(String),
     /// One in a style, which takes the theme it is shown in.
     Styled(Style, String),
+    /// One then the address of a page, which the full screen makes a link to it.
+    Page(String, String),
     /// The banner a session starts with.
     Banner(Box<Opening>),
     /// A session before this one in its chain.
@@ -119,6 +121,7 @@ pub(super) fn replay(event: &Event, ui: &mut Terminal) {
         Event::Notice(text) => ui.notice(text),
         Event::NextStep(record) => ui.next_step(record),
         Event::Text(text) => ui.said(text),
+        Event::Page(text, page) => ui.said_page(text, page),
         Event::Styled(style, text) => {
             let text = ui.styled(*style, text);
             ui.said(&text)

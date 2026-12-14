@@ -303,6 +303,8 @@ pub(super) struct Terminal {
     /// In a marked capture, where each error shown other than it came is in the buffer, with
     /// the error as it came, which a copy of it holds.
     originals: Vec<(usize, usize, String)>,
+    /// In a marked capture, where each page's address shown is in the buffer, with the page.
+    pages: Vec<(usize, usize, String)>,
     /// How prompts, reasoning, calls and replies look; the classic look but on the full screen.
     pub(super) design: Design,
     /// The banner a session starts with (`banner`).
@@ -620,7 +622,15 @@ impl Terminal {
                 (lines(start, end), Arc::from(original))
             })
             .collect();
-        (text, selection::Sources { replies, originals })
+        let pages = (self.pages.drain(..))
+            .map(|(start, end, page)| (lines(start, end.min(text.len())), Arc::from(page)))
+            .collect();
+        let sources = selection::Sources {
+            replies,
+            originals,
+            pages,
+        };
+        (text, sources)
     }
     /// In a marked capture, where the buffer ends now.
     fn reply_mark(&self) -> Option<usize> {
@@ -830,6 +840,7 @@ impl Terminal {
             marked: false,
             replies: Vec::new(),
             originals: Vec::new(),
+            pages: Vec::new(),
             design: Design::Classic,
             banner: Banner::Plain,
             outcomes: VecDeque::new(),
@@ -1581,9 +1592,15 @@ impl Terminal {
     /// with a blank line.
     pub(super) fn said(&mut self, text: &str) {
         let gutter = self.design.message(self.marked).filter(|_| self.color);
-        self.said_with(text, gutter);
+        self.said_with(text, None, gutter);
     }
-    fn said_with(&mut self, text: &str, gutter: Option<Gutter>) {
+    /// As `said`, `text` then the address of `page` on rows of its own, which the full screen
+    /// makes a link to it.
+    pub(super) fn said_page(&mut self, text: &str, page: &str) {
+        let gutter = self.design.message(self.marked).filter(|_| self.color);
+        self.said_with(text, Some(page), gutter);
+    }
+    fn said_with(&mut self, text: &str, page: Option<&str>, gutter: Option<Gutter>) {
         self.clear();
         let width = match (self.color, &gutter) {
             (false, _) => 0,
@@ -1591,18 +1608,32 @@ impl Terminal {
             (true, None) => self.width(),
         };
         let mut wrap = self.wrapper(width);
-        let text = wrap.push(&self.themed(text)) + &wrap.finish();
+        let (text, rows) = match page {
+            Some(page) => {
+                let head = wrap.push(&self.themed(&format!("{text}\n")));
+                let rows = head.matches('\n').count();
+                (head + &wrap.push(&visible(page)) + &wrap.finish(), rows)
+            }
+            None => (wrap.push(&self.themed(text)) + &wrap.finish(), 0),
+        };
         let text = match gutter {
             Some(gutter) => Lead::new(gutter).apply(&text),
             None => text,
         };
+        let start = self.reply_mark();
+        if let (Some(page), Some(start)) = (page, start) {
+            let from = text.match_indices('\n').nth(rows.saturating_sub(1));
+            let from = from.map_or(0, |(at, _)| at + 1);
+            self.pages
+                .push((start + from, start + text.len(), page.to_owned()));
+        }
         self.err(&format!("{text}\n\n"));
     }
     /// The banner a session starts with, every key and what was loaded when results are shown
     /// whole (Ctrl+O).
     pub(super) fn banner(&mut self, opening: &Opening) {
         if self.banner == Banner::Plain || !self.color {
-            return self.said_with(&banner::plain(opening), None);
+            return self.said_with(&banner::plain(opening), None, None);
         }
         self.clear();
         let rows = banner::rows(self.banner, opening, self.width(), self.full, self.marked);
@@ -1643,7 +1674,7 @@ impl Terminal {
         self.clear();
         let gutter = (self.design.notice(kind, style, self.marked)).filter(|_| self.color);
         let text = self.styled(self.design.tone(style), text);
-        self.said_with(&text, gutter);
+        self.said_with(&text, None, gutter);
     }
     /// A call's block while the dialog under the conversation asks to approve it.
     pub(super) fn approving(&mut self) {

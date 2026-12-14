@@ -56,7 +56,8 @@ A scenario (scripts/screens/*.json) holds:
                 sequence copied (waiting for one; an "env" with SSH_CONNECTION makes every copy one),
                 {"osc": NAME} writes NAME.txt, the titles, notifications and bells written so far,
                 escaped as Python's repr, a line each (waiting for an OSC 9, 99 or 777 that is no
-                9;4 progress), tmux's and screen's passthrough taken off.
+                9;4 progress), tmux's and screen's passthrough taken off; {"links": NAME} writes
+                NAME.txt, the pages OSC 8 links went to so far, each once (waiting for one).
 
 Each request's body is written to requests.jsonl in OUTDIR, a line each.
 
@@ -485,6 +486,7 @@ def main():
         lock = threading.Lock()
         copies = []
         written = []
+        links = []
 
         def read():
             while True:
@@ -502,6 +504,7 @@ def main():
                     copies.extend(re.findall(rb'\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)', data))
                     bare = re.sub(rb'\x1bP(?:tmux;)?((?:[^\x1b]|\x1b\x1b)*)\x1b\\',
                                   lambda found: found.group(1).replace(b'\x1b\x1b', b'\x1b'), data)
+                    links.extend(re.findall(rb'\x1b\]8;[^;\x07\x1b]*;([^\x07\x1b]+)(?:\x07|\x1b\\)', bare))
                     written.extend(seen for seen in re.findall(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x07', bare)
                                    if seen == b'\x07' or re.match(rb'\x1b\](0|1|2|9|99|777);', seen))
                     # The full screen starts on the alternate screen, which pyte does not keep apart.
@@ -554,6 +557,18 @@ def main():
                 path = os.path.join(options.outdir, options.name + step['copied'] + '.txt')
                 with open(path, 'w') as file:
                     file.write(text)
+                print(path)
+            elif 'links' in step:
+                deadline = time.monotonic() + options.timeout
+                while not links:
+                    if time.monotonic() > deadline or process.poll() is not None:
+                        sys.exit('screens: no link was written for %r' % step['links'])
+                    time.sleep(.05)
+                with lock:
+                    pages = list(dict.fromkeys(page.decode() for page in links))
+                path = os.path.join(options.outdir, options.name + step['links'] + '.txt')
+                with open(path, 'w') as file:
+                    file.write('\n'.join(pages) + '\n')
                 print(path)
             elif 'osc' in step:
                 def notified():

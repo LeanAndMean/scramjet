@@ -754,7 +754,10 @@ impl App {
         let base = style::base();
         let rows = self.transcript.window(0, self.transcript.len());
         (rows.iter().chain(&dock))
-            .map(|line| painted(&line.shown, line.band.map_or(base, Band::get)) + "\r\n")
+            .map(|line| {
+                let shown = selection::linked(line.shown.clone(), line);
+                painted(&shown, line.band.map_or(base, Band::get)) + "\r\n"
+            })
             .collect()
     }
 
@@ -812,6 +815,7 @@ impl App {
                 }
                 None => line.shown.clone(),
             };
+            let shown = selection::linked(shown, line);
             (shown, line.band.map_or(base, Band::get))
         };
         let window = self.transcript.window(top, rows);

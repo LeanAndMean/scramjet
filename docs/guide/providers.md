@@ -90,6 +90,8 @@ Behind a proxy, set `HTTPS_PROXY` (and `HTTP_PROXY` for `http://` servers) to it
 - ChatGPT's login opens your browser and comes back by itself. The page's address is shown and copied, so you can open it in another browser or a private window instead, or paste the address the browser ends on.
 - For Copilot you enter the code it shows on GitHub's page.
 
+Over SSH (or mosh), where your browser is on your own machine, a login's page (ChatGPT's, a package's, or an MCP server's with `/mcp login`) opens no browser on the remote machine: it is copied through the terminal (OSC 52), as Copilot's code is, and shown as a link your terminal opens on a click if it knows OSC 8 links, however the address wraps. `scramjet mcp login` opens none there either.
+
 Each provider's models for your account are offered after those of the files, as the provider lists them, with their limits and effort levels (and Copilot's prices). While the full screen is open, the lists are read again in the background once 15 minutes old, at start too, so a model the provider adds is offered without a restart; what changed is said, and a list that cannot be read again stays as it was.
 
 ### API keys: Anthropic, Google Gemini, OpenAI and OpenRouter

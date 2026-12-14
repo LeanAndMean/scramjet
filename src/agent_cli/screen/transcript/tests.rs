@@ -1218,3 +1218,72 @@ fn a_long_turn_renders_again_only_from_its_latest_response_as_it_would_whole() {
         }
     }
 }
+
+#[test]
+fn a_pages_rows_link_to_it_however_it_wraps_and_a_copy_holds_its_address() {
+    let hide = Arc::new(AtomicBool::new(false));
+    let page = "https://auth.example.com/authorize?client_id=scramjet&state=abc123&redirect=x";
+    let said = "Open this page in your browser to sign in to docs (copied):";
+    for design in [Design::Classic, Design::Timeline] {
+        let mut transcript = Transcript::default();
+        transcript.push(Event::Page(said.into(), page.into()));
+        transcript.push(Event::Text("after".into()));
+        transcript.render(
+            Look {
+                design,
+                ..look(30, false)
+            },
+            &hide,
+        );
+        let lines = transcript.window(0, 100);
+        let linked: Vec<&Line> = (lines.iter()).filter(|line| line.page.is_some()).collect();
+        let shown: String = linked.iter().map(|line| plain(&line.shown)).collect();
+        assert!(linked.len() > 2, "{lines:?}");
+        assert!(
+            shown.contains("https://auth") && shown.ends_with("redirect=x"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("Open") && !shown.contains("after"),
+            "{shown}"
+        );
+        let text = selection::text(&lines, 0, usize::MAX);
+        assert!(text.contains(&format!("(copied):\n{page}\n")), "{text}");
+        for line in linked {
+            let drawn = selection::linked(line.shown.clone(), line);
+            let opened = format!("\x1b]8;;{page}\x1b\\");
+            let start = drawn.find(&opened).expect(&drawn);
+            assert!(drawn.ends_with("\x1b]8;;\x1b\\"), "{drawn:?}");
+            // The gutter stays outside the link.
+            assert_eq!(
+                selection::width(&drawn[..start]),
+                line_from(line),
+                "{drawn:?}"
+            );
+        }
+    }
+}
+
+/// Where `line`'s copy starts, its gutter's columns, as far as its first cell shown there.
+fn line_from(line: &Line) -> usize {
+    let at = line.copied(0, usize::MAX).map_or(0, |(from, _)| from);
+    let rest = plain(&line.shown)
+        .chars()
+        .skip(at)
+        .take_while(|c| *c == ' ')
+        .count();
+    at + rest
+}
+
+#[test]
+fn a_page_with_a_control_character_in_it_is_shown_but_not_linked() {
+    let hide = Arc::new(AtomicBool::new(false));
+    let mut transcript = Transcript::default();
+    let page = "https://example.com/\x07\x1b]8;;https://evil.example/\x1b\\";
+    transcript.push(Event::Page("Open this page:".into(), page.into()));
+    transcript.render(look(80, false), &hide);
+    for line in transcript.window(0, 100) {
+        let drawn = selection::linked(line.shown.clone(), &line);
+        assert!(!drawn.contains("\x1b]"), "{drawn:?}");
+    }
+}

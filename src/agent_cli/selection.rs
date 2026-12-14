@@ -30,6 +30,8 @@ pub(super) struct Line {
     /// The error it shows other than it came, as it came, which its other lines share and a
     /// copy of any of them holds.
     pub(super) original: Option<Arc<str>>,
+    /// The page whose address it shows, which its cells after the gutter link to.
+    pub(super) page: Option<Arc<str>>,
 }
 
 impl Line {
@@ -68,6 +70,7 @@ impl Line {
 pub(super) struct Sources {
     pub(super) replies: Vec<(Range<usize>, Arc<str>)>,
     pub(super) originals: Vec<(Range<usize>, Arc<str>)>,
+    pub(super) pages: Vec<(Range<usize>, Arc<str>)>,
 }
 
 /// Gives the lines of `lines` in each of the ranges of `sources` what a copy of them takes.
@@ -89,6 +92,43 @@ pub(super) fn sourced(lines: &mut [Line], sources: &Sources) {
     };
     give(&sources.replies, false);
     give(&sources.originals, true);
+    for (range, page) in &sources.pages {
+        let end = range.end.min(lines.len());
+        for line in &mut lines[range.start.min(end)..end] {
+            line.page = Some(page.clone());
+        }
+    }
+}
+
+/// `shown`, a row of `line`, its cells from `line`'s gutter on an OSC 8 link to its page, which
+/// a terminal that knows them opens on a click, the address wrapped or not. An address with
+/// anything but printable ASCII in it, which could end the sequence, is left unlinked.
+pub(super) fn linked(shown: String, line: &Line) -> String {
+    let Some(page) = line
+        .page
+        .as_deref()
+        .filter(|page| !page.is_empty() && page.bytes().all(|byte| byte.is_ascii_graphic()))
+    else {
+        return shown;
+    };
+    let (mut linked, mut at, mut opened) = (String::new(), 0, false);
+    for piece in pieces(&shown) {
+        match piece {
+            Piece::Style(sequence) => linked += sequence,
+            Piece::Cell(cell, width) => {
+                if !opened && at >= line.from && !cell.trim().is_empty() {
+                    linked += &format!("\x1b]8;;{page}\x1b\\");
+                    opened = true;
+                }
+                linked += cell;
+                at += width;
+            }
+        }
+    }
+    if opened {
+        linked += "\x1b]8;;\x1b\\";
+    }
+    linked
 }
 
 /// The lines of rendered text, each ending its styles and starting with those still on from the
@@ -199,6 +239,7 @@ fn split_open<'a>(rows: impl Iterator<Item = &'a str>) -> (Vec<Line>, String) {
             band,
             source: None,
             original: None,
+            page: None,
         });
     }
     (lines, active)

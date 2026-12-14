@@ -9,7 +9,7 @@
 //! current alike.
 
 use super::interactive::{self, Interactive};
-use super::screen::{Answer, Dialog, Optional, Relisting};
+use super::screen::{Answer, Dialog, Handle, Optional, Relisting};
 use super::select::{self, Picker};
 use super::text::{clip, visible};
 use super::{clipboard, editor, style};
@@ -187,17 +187,7 @@ impl Interactive {
         let title = format!("Log in to {shown}");
         let mut note = "Starting the login…".to_owned();
         let tell = |said: Said, note: &mut String| match said {
-            Said::Open(url) => {
-                let copied = match clipboard::copy(&url, false) {
-                    Ok(_) => " (copied)",
-                    Err(_) => "",
-                };
-                open_in_browser(&url);
-                screen.say(&format!(
-                    "Log in to {shown} in the browser that opened, or open this page in the one \
-                     you choose{copied}:\n{url}"
-                ));
-            }
+            Said::Open(url) => offer_page(screen, &format!("Log in to {shown}"), "", &url),
             Said::Say(text) => *note = text,
         };
         // Shown again with each news, until the login ends.
@@ -278,16 +268,8 @@ impl Interactive {
             Ok(browser) => browser,
             Err(error) => return self.say(&format!("Error: login to {shown} failed: {error}")),
         };
-        let copied = match clipboard::copy(&browser.url, false) {
-            Ok(_) => " (copied)",
-            Err(_) => "",
-        };
-        open_in_browser(&browser.url);
-        screen.say(&format!(
-            "Log in to {shown} in the browser that opened, or open this page in the one you \
-             choose, such as a private window{copied}:\n{}",
-            browser.url
-        ));
+        let action = format!("Log in to {shown}");
+        offer_page(screen, &action, ", such as a private window", &browser.url);
         let title = match browser.listening() {
             true => "Paste the browser's last address, or log in there",
             false => "Port 1455 is in use: paste the browser's last address",
@@ -380,16 +362,7 @@ impl Interactive {
             }
             Err(error) => return self.say(&format!("Error: sign-in to {shown} failed: {error}")),
         };
-        let copied = match clipboard::copy(&signing.url, false) {
-            Ok(_) => " (copied)",
-            Err(_) => "",
-        };
-        open_in_browser(&signing.url);
-        screen.say(&format!(
-            "Sign in to {shown} in the browser that opened, or open this page in the one you \
-             choose{copied}:\n{}",
-            signing.url
-        ));
+        offer_page(screen, &format!("Sign in to {shown}"), "", &signing.url);
         let ask = match signing.listening() {
             true => "Paste the browser's last address, or sign in there",
             false => "Its callback port is in use: paste the browser's last address",
@@ -497,10 +470,7 @@ impl Interactive {
             Ok(device) => device,
             Err(error) => return self.say(&format!("Error: login to {shown} failed: {error}")),
         };
-        let copied = match clipboard::copy(&device.code, false) {
-            Ok(_) => " (copied)",
-            Err(_) => "",
-        };
+        let copied = copied(screen, &device.code);
         let note = format!(
             "Open {} and enter the code {}{copied}. Waiting for GitHub…",
             device.url, device.code
@@ -960,6 +930,49 @@ fn saved_as(shown: &str, typed: &str) -> (String, Option<String>) {
 
 fn shown_key(name: &str) -> String {
     scramjet::agent::builtin(name).map_or_else(|| visible(name), |builtin| builtin.shown.to_owned())
+}
+
+/// Copies `text`, through the terminal (OSC 52) where the desktop's clipboard cannot be used, as
+/// a mouse selection is: " (copied)" once it is, else nothing.
+fn copied(screen: &Handle, text: &str) -> &'static str {
+    match clipboard::copy(text, true) {
+        Ok(sequence) => {
+            if let Some(sequence) = sequence {
+                screen.to_terminal(sequence);
+            }
+            " (copied)"
+        }
+        Err(_) => "",
+    }
+}
+
+/// Offers `page` to `action` there ("Log in to …"): copied, and opened in this machine's
+/// browser, `choose` saying what else to open it in; in a remote session, whose browser is the
+/// user's own machine's, it is only copied, through the terminal. Shown as a link either way.
+fn offer_page(screen: &Handle, action: &str, choose: &str, page: &str) {
+    let copied = copied(screen, page);
+    let said = match clipboard::remote() {
+        true => format!(
+            "Open this page in your browser to {}{copied}:",
+            lowered(action)
+        ),
+        false => {
+            open_in_browser(page);
+            format!(
+                "{action} in the browser that opened, or open this page in the one you \
+                 choose{choose}{copied}:"
+            )
+        }
+    };
+    screen.say_page(&said, page);
+}
+
+/// `action` as said after "to": its first letter lowered.
+fn lowered(action: &str) -> String {
+    let mut chars = action.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
 }
 
 /// Opens `url` in the user's browser, as Scramjet's login dialog does (`open` on macOS,

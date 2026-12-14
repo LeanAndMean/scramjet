@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.510.0 — Sign-in pages over SSH
+
+### Changed
+
+- Over SSH, `/login`'s and `/mcp login`'s pages are copied through the terminal (OSC 52), as a mouse selection is, and no browser is started on the remote machine; the dialog says "Open this page in your browser" rather than that a browser opened. `scramjet mcp login` there opens none either.
+- A sign-in page's address is a link (OSC 8) that terminals which know them open on a click, wrapped or not. Where the desktop's clipboard cannot be used, a login's page or code is copied through the terminal too.
+
 ## 2.509.0 — A set's own directory
 
 ### Added

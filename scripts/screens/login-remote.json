@@ -1,0 +1,22 @@
+{
+  "size": "44x30",
+  "settings": {"theme": "scramjet-dark"},
+  "models": {
+    "logins": {"acme": {"name": "Acme Cloud", "command": ["{root}/tests/support/login_program.sh"]}}
+  },
+  "env": {"SSH_CONNECTION": "192.0.2.1 50000 192.0.2.2 22"},
+  "steps": [
+    {"sleep": 1},
+    {"type": "/login\r"},
+    {"until": "Log in to"},
+    {"type": "\u001b[B\u001b[B\r"},
+    {"until": "Open this page in your browser"},
+    {"copied": "copied"},
+    {"links": "links"},
+    {"until": "Waiting for the browser sign-in"},
+    {"type": "\u001b"},
+    {"until": "Login cancelled"},
+    {"sleep": 0.3},
+    {"shot": "remote"}
+  ]
+}

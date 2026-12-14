@@ -2,7 +2,7 @@
 //! shell, as `claude mcp` and `codex mcp login` name them. The page opens in the browser unless
 //! `--no-browser`; the browser comes back by itself, or the address it ended on is pasted at the
 //! `URL >` prompt, as when it runs on another machine than Scramjet.
-use super::{console, login::open_in_browser, settings::Settings};
+use super::{clipboard, console, login::open_in_browser, settings::Settings};
 use scramjet::agent::{McpServer, McpSignIn, login, mcp_logout};
 use std::io::{BufRead, Write};
 use std::sync::{atomic::AtomicBool, mpsc};
@@ -74,6 +74,8 @@ fn sign_in(name: &str, flags: &[String]) -> Result<(), String> {
     };
     let cancel = AtomicBool::new(false);
     let signing = McpSignIn::start(&server, secret, &cancel)?;
+    // A remote session's browser is on the user's own machine.
+    browser &= !clipboard::remote();
     if browser {
         open_in_browser(&signing.url);
     }
