@@ -242,6 +242,10 @@ Built (2.509.0). Item 163, after 162: native sets' commands and agents get `${CL
 
 Item 164, after 160 and before 161 (the user: MCP OAuth into the objectives): HTTP servers sign in by the MCP authorization spec, as Claude Code's and Codex's do, written on Scramjet's own HTTP code rather than rmcp's `auth` (a second HTTP stack, no paste). With it, from a cluster whose modulefile installs Scramjet: servers from an environment variable, a server with an unset `${VAR}` skipped rather than stopping the start, a managed install's update hint, and options before a subcommand never sent as a prompt. Not built: `headersHelper`, a provider's base URL from the environment (until a run shows the need). The detail is in [TASKS.md](TASKS.md#current-focus).
 
+### Sign-in pages over SSH, and the sandbox on diskless machines (steer of 2026-12-14)
+
+Item 165 (`LeanAndMean/scramjet#25`): in a remote session (`clipboard::remote()`), the login dialogs (the package's, ChatGPT's browser login, the full screen's `/mcp login`, and the device code's) copy through the terminal with OSC 52, run no `xdg-open` and do not say a browser opened, and show the page as an OSC 8 hyperlink. Item 166 (`LeanAndMean/scramjet#26`): where `/` is the initial ramfs (`rootfs`), bwrap's `pivot_root` fails; the warning names `sandbox.launcher`, the configuration guide gives a launcher recipe, and Scramjet does the launcher's work itself (a private user and mount namespace, `/` bind-mounted and moved over itself, capabilities dropped, then bwrap), so diskless machines need none. 166's built-in path is process isolation: reviewed with `/darkstar:review`, and tried on the remote server.
+
 ## Essential responsibilities and invariants
 
 ### Execution and authority
