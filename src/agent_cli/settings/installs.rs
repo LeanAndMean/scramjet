@@ -70,7 +70,8 @@ impl Settings {
         let (moved, kept): (Vec<String>, Vec<String>) =
             (entries.into_iter()).partition(|entry| brought(&self.resolve(entry)));
         let moved: Vec<PathBuf> = moved.iter().map(|entry| self.resolve(entry)).collect();
-        let others = (self.command_sets.iter()).filter(|known| !moved.contains(known));
+        let others = (self.command_sets.iter())
+            .filter(|known| !moved.contains(known) && self.site_package(known).is_none());
         for set in &sets {
             let name = Some(&set.name);
             if let Some(known) = others
@@ -95,6 +96,7 @@ impl Settings {
         self.skills.extend(skills.clone());
         self.themes.extend(themes.clone());
         self.local_packages.push(directory.clone());
+        self.add_site_packages_again();
         let moved = (sets.iter())
             .filter(|set| {
                 moved
@@ -127,7 +129,7 @@ impl Settings {
         })?;
         let known = (entries.iter())
             .map(|entry| self.resolve(entry))
-            .chain(self.command_sets.iter().cloned())
+            .chain(self.user_sets().cloned())
             .find(|known| {
                 same_directory(known, &set.directory)
                     || Set::name_of(known).is_some_and(|name| name == set.name)
@@ -146,6 +148,7 @@ impl Settings {
         object.insert("commandSets".into(), json!(entries));
         write_object(&path, object)?;
         self.command_sets.push(set.directory.clone());
+        self.add_site_packages_again();
         Ok(set)
     }
 
@@ -230,6 +233,105 @@ impl Settings {
             self.skills.extend(skills);
             self.themes.extend(themes);
         }
+        self.add_site_packages();
+    }
+
+    /// Adds the package directories `SCRAMJET_PACKAGES` names, as `add_packages` adds those of
+    /// `packages`, their programs in place. Left out: those `disabledPackages` names (by the
+    /// directory's name or a set's it brings), and those the user's own shadow, a package of the
+    /// directory's name or a set of a name of one it brings, or an earlier site package's set.
+    fn add_site_packages(&mut self) {
+        let Some(given) = std::env::var_os(SITE_PACKAGES) else {
+            return;
+        };
+        for directory in std::env::split_paths(&given) {
+            if directory.as_os_str().is_empty() {
+                continue;
+            }
+            let directory = std::path::absolute(&directory).unwrap_or(directory);
+            if let Err(error) = std::fs::read_dir(&directory) {
+                (self.warnings).push(format!(
+                    "{SITE_PACKAGES}: {}: {error}; not loaded",
+                    shown(&directory)
+                ));
+                continue;
+            }
+            let sets = sets_in(&directory);
+            let name = package_name(&directory);
+            let set_names: Vec<String> = sets.iter().filter_map(|set| Set::name_of(set)).collect();
+            let disabled = |name: &String| self.disabled_packages.contains(name);
+            if disabled(&name) || set_names.iter().any(disabled) {
+                continue;
+            }
+            let user_packages = (self.packages.iter())
+                .filter_map(|source| {
+                    Some(package_name(
+                        &source.clone_directory(self.clones.as_deref()?),
+                    ))
+                })
+                .chain(self.local_packages.iter().map(|known| package_name(known)));
+            let shadowing_set = (self.command_sets.iter())
+                .any(|known| Set::name_of(known).is_some_and(|known| set_names.contains(&known)));
+            if user_packages.into_iter().any(|known| known == name) || shadowing_set {
+                continue;
+            }
+            let (skills, themes) = extras(&directory);
+            if sets.is_empty() && skills.is_none() && themes.is_none() {
+                (self.warnings).push(format!(
+                    "{SITE_PACKAGES}: {} holds no command set, skills or themes",
+                    shown(&directory)
+                ));
+                continue;
+            }
+            self.command_sets.extend(sets);
+            self.skills.extend(skills);
+            self.themes.extend(themes);
+            self.site_packages.push(directory);
+        }
+    }
+
+    /// The site's packages read again, once the user installed what may shadow one.
+    fn add_site_packages_again(&mut self) {
+        for directory in std::mem::take(&mut self.site_packages) {
+            self.command_sets.retain(|set| !set.starts_with(&directory));
+            let (skills, themes) = (directory.join("skills"), directory.join("themes"));
+            self.skills.retain(|known| *known != skills);
+            self.themes.retain(|known| *known != themes);
+        }
+        let prefix = format!("{SITE_PACKAGES}: ");
+        self.warnings
+            .retain(|warning| !warning.starts_with(&prefix));
+        self.add_site_packages();
+    }
+
+    /// The site's package that brings `set`.
+    pub(in crate::agent_cli) fn site_package(&self, set: &Path) -> Option<&Path> {
+        (self.site_packages.iter())
+            .map(PathBuf::as_path)
+            .find(|directory| set.starts_with(directory))
+    }
+
+    /// The site's package `reference` names: its directory, its directory's name, or a set's it
+    /// brings.
+    pub(in crate::agent_cli) fn site_package_named(&self, reference: &str) -> Option<&Path> {
+        let given = std::path::absolute(reference).ok();
+        let by_directory = (self.site_packages.iter()).find(|directory| {
+            package_name(directory) == reference
+                || given
+                    .as_deref()
+                    .is_some_and(|given| same_directory(directory, given))
+        });
+        let by_set = || {
+            (self.command_sets.iter())
+                .filter(|set| Set::name_of(set).is_some_and(|name| name == reference))
+                .find_map(|set| self.site_package(set))
+        };
+        by_directory.map(PathBuf::as_path).or_else(by_set)
+    }
+
+    /// The sets the user installed, those of the site's packages left out.
+    fn user_sets(&self) -> impl Iterator<Item = &PathBuf> {
+        (self.command_sets.iter()).filter(|set| self.site_package(set).is_none())
     }
 
     /// The package directory `reference` names, taken out of `packages` with what it brought.
@@ -269,6 +371,7 @@ impl Settings {
         let (skills, themes) = (directory.join("skills"), directory.join("themes"));
         self.skills.retain(|known| *known != skills);
         self.themes.retain(|known| *known != themes);
+        self.add_site_packages_again();
         Ok(Some(directory))
     }
 
@@ -297,8 +400,8 @@ impl Settings {
                 .find(|known| known.identity() == identity);
         }
         let root = self.clones.as_deref()?;
-        let set = (self.command_sets.iter())
-            .find(|set| Set::name_of(set).is_some_and(|name| name == source))?;
+        let set =
+            (self.user_sets()).find(|set| Set::name_of(set).is_some_and(|name| name == source))?;
         (self.packages.iter()).find(|known| set.starts_with(known.clone_directory(root)))
     }
 
@@ -327,6 +430,7 @@ impl Settings {
         self.command_sets.extend(sets);
         self.skills.extend(skills);
         self.themes.extend(themes);
+        self.add_site_packages_again();
         Ok(())
     }
 
@@ -358,6 +462,7 @@ impl Settings {
         self.command_sets.retain(|set| !set.starts_with(&directory));
         self.skills.retain(|known| !known.starts_with(&directory));
         self.themes.retain(|known| !known.starts_with(&directory));
+        self.add_site_packages_again();
         Ok(directory)
     }
 
@@ -418,8 +523,17 @@ impl Settings {
         object.insert("commandSets".into(), json!(entries));
         write_object(&path, object)?;
         (self.command_sets).retain(|directory| !removed.contains(directory));
+        self.add_site_packages_again();
         Ok(removed)
     }
+}
+
+/// The variable naming the directories of the packages a site offers, separated as in `PATH`.
+pub(in crate::agent_cli) const SITE_PACKAGES: &str = "SCRAMJET_PACKAGES";
+
+/// A package's name: its directory's, as an archive's is unpacked under and a clone's ends in.
+fn package_name(directory: &Path) -> String {
+    (directory.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 /// What `install_directory` installed.

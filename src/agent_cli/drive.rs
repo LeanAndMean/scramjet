@@ -101,7 +101,11 @@ impl Session {
         own: impl IntoIterator<Item = Problem>,
     ) -> Vec<Problem> {
         (self.settings.warnings.iter())
-            .map(|warning| Problem::in_settings(format!("settings: {warning}")))
+            .map(|warning| match warning.starts_with("SCRAMJET_") {
+                // From a variable a site sets (`SCRAMJET_PACKAGES`), not from the file.
+                true => Problem::new(format!("settings: {warning}")),
+                false => Problem::in_settings(format!("settings: {warning}")),
+            })
             .chain(own)
             .chain(found.problems.iter().cloned())
             .collect()

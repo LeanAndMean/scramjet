@@ -115,6 +115,7 @@ What each of these confines, and what it does not, is in [the sandbox](configura
 |---|---|---|---|
 | `packages` | a list of git repositories (`git:github.com/USER/REPO`, a tag, branch or commit after `@`) and directories | none | Packages: their command sets, skills, themes and providers. `scramjet install` and `remove` edit it ([command sets](command-sets.md#installing-them)). |
 | `commandSets` | a list of directories | none | Command sets installed from a directory of their own. |
+| `disabledPackages` | a list of names | none | Packages the site offers (`SCRAMJET_PACKAGES`) not loaded, each by its directory's name or that of a set it brings ([command sets](command-sets.md#installing-them)). |
 | `skills` | a list of files and directories | none | Skills besides those found in the skill directories and the packages ([context files and skills](configuration.md#context-files-and-skills)). |
 | `themes` | a list of files and directories | none | Themes besides those in `~/.config/scramjet/themes` and the packages. |
 

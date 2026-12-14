@@ -20,7 +20,9 @@ mod installs;
 mod mcp;
 mod project;
 mod rows;
-pub(super) use installs::{Installed, extras, package_sets, same_directory, scramjet_1_extension};
+pub(super) use installs::{
+    Installed, SITE_PACKAGES, extras, package_sets, same_directory, scramjet_1_extension,
+};
 pub(super) use mcp::mcp_config;
 pub(super) use project::Rows;
 pub(super) use rows::{APPEARANCE_ROWS, CHOICES, CLAUDE_ROWS, Row, SWITCHES, groups, marked};
@@ -290,6 +292,11 @@ pub(super) struct Settings {
     /// `packages`' directories, as Pi takes a local path: each brings its sets and its `skills`
     /// and `themes` directories, as a clone does.
     pub(super) local_packages: Vec<PathBuf>,
+    /// `SCRAMJET_PACKAGES`' directories loaded, read as `local_packages` are but not in the
+    /// file: those the user's packages and sets of their names, or `disabled_packages`, leave out.
+    pub(super) site_packages: Vec<PathBuf>,
+    /// `disabledPackages`: the names of the site's packages, or of sets they bring, not loaded.
+    pub(super) disabled_packages: Vec<String>,
     /// Where packages are cloned (`packages::clones`); `None`: nowhere.
     clones: Option<PathBuf>,
     /// Whether reading the file clones the packages missing, as a session's start does.
@@ -500,6 +507,8 @@ impl Settings {
             command_sets: Vec::new(),
             packages: Vec::new(),
             local_packages: Vec::new(),
+            site_packages: Vec::new(),
+            disabled_packages: Vec::new(),
             clones: None,
             cloning: false,
             skills: Vec::new(),
@@ -771,6 +780,12 @@ impl Settings {
             }
             Err(()) => self.warnings.push(format!(
                 "{path}: themes must be a list of files and directories; ignored"
+            )),
+        }
+        match paths(object, "disabledPackages") {
+            Ok(names) => self.disabled_packages = names,
+            Err(()) => self.warnings.push(format!(
+                "{path}: disabledPackages must be a list of package names; ignored"
             )),
         }
         self.add_packages();
@@ -1779,6 +1794,7 @@ const KEYS: &[(&str, &[&str])] = &[
             "enabledModels",
             "mcpServers",
             "disabledMcpServers",
+            "disabledPackages",
             "modelCatalogs",
             "hooks",
             BLOCK_READS,

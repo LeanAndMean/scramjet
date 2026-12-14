@@ -21,6 +21,8 @@ pub(super) struct Loaded<'a> {
     pub hooks: Vec<scramjet::agent::ListedHook>,
     /// The settings' warnings about their hooks.
     pub hook_warnings: &'a [String],
+    /// The directories of the packages the site offers (`SCRAMJET_PACKAGES`) that are loaded.
+    pub site: &'a [PathBuf],
 }
 
 /// Rows under headings, with a note for each row and the file it shows, if any, which Enter
@@ -140,7 +142,13 @@ pub(super) fn listing(loaded: &Loaded) -> Listing {
                 count(agents, "agent")
             );
             let directory = shown(&set.directory);
+            let site = (loaded.site.iter()).find(|site| set.directory.starts_with(site));
             let found = match set.origin {
+                Origin::Installed if let Some(site) = site => format!(
+                    "From {}, a package the site offers (SCRAMJET_PACKAGES); disabledPackages in \
+                     the settings turns it off.",
+                    shown(site)
+                ),
                 Origin::Installed => match &settings {
                     Some(settings) => format!(
                         "Installed by reference, listed in {settings} (commandSets); `scramjet \
@@ -159,11 +167,11 @@ pub(super) fn listing(loaded: &Loaded) -> Listing {
                     set.name
                 ),
             };
-            let columns = vec![
-                set.name.clone(),
-                set.origin.name().to_owned(),
-                directory.clone(),
-            ];
+            let origin = match site {
+                Some(_) => "site",
+                None => set.origin.name(),
+            };
+            let columns = vec![set.name.clone(), origin.to_owned(), directory.clone()];
             (columns, format!("{directory}\n{contents} {found}"), None)
         })
         .collect();

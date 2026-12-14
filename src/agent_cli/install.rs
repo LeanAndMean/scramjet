@@ -200,7 +200,9 @@ fn replaced(settings: &Settings, names: &[String], target: &Path) -> Vec<Replace
     }
     let clones = settings.clones().ok();
     let named = (settings.command_sets.iter()).filter(|set| {
-        !set.starts_with(target) && Set::name_of(set).is_some_and(|name| names.contains(&name))
+        !set.starts_with(target)
+            && settings.site_package(set).is_none()
+            && Set::name_of(set).is_some_and(|name| names.contains(&name))
     });
     for set in named {
         let clone = (settings.packages.iter()).find(|package| {
@@ -370,8 +372,9 @@ fn install_package(source: Source) -> Result<(), String> {
     unmet_engines(&directory, &source.written).map_err(undo)?;
     for set in &sets {
         let name = Set::name_of(set);
-        if let Some(known) =
-            (settings.command_sets.iter()).find(|known| Set::name_of(known) == name)
+        if let Some(known) = (settings.command_sets.iter())
+            .filter(|known| settings.site_package(known).is_none())
+            .find(|known| Set::name_of(known) == name)
         {
             return Err(undo(format!(
                 "{} brings a command set named {}, which is installed from {}; remove it first",
@@ -524,6 +527,9 @@ fn remove(reference: &str) -> Result<(), String> {
             Ok(())
         }
         Err(error) => {
+            if let Some(directory) = settings.site_package_named(reference) {
+                return Err(site_left_alone(directory, "remove"));
+            }
             let local = (settings.command_sets.iter())
                 .find(|set| Set::name_of(set).is_some_and(|name| name == reference))
                 .and_then(|set| settings.local_package(set));
@@ -575,6 +581,9 @@ fn update(reference: Option<&str>) -> Result<(), String> {
             (_, Some(Err(why))) => return Err(why),
             (Some(package), _) => vec![package.clone()],
             (None, _) => {
+                if let Some(directory) = settings.site_package_named(reference) {
+                    return Err(site_left_alone(directory, "update"));
+                }
                 return Err(format!(
                     "no package is installed from {reference} or brings a command set of that name"
                 ));
@@ -718,6 +727,13 @@ fn list() -> Result<(), String> {
     if let Some(path) = settings.shown_path() {
         outln!("Installed sets are listed in {path} (commandSets, packages).");
     }
+    if !settings.site_packages.is_empty() {
+        outln!(
+            "Those marked (site) are packages the site offers ({}); disabledPackages in the \
+             settings turns one off.",
+            settings::SITE_PACKAGES
+        );
+    }
     let skills = found.skills.list();
     if !skills.is_empty() {
         outln!("\nSkills:");
@@ -748,8 +764,27 @@ fn origin(settings: &Settings, set: &Set) -> String {
     match (package, settings.local_package(&set.directory)) {
         (Some(package), _) => package.written.clone(),
         (None, Some(directory)) => shown(directory),
-        (None, None) => set.origin.name().to_owned(),
+        (None, None) => match settings.site_package(&set.directory) {
+            Some(directory) => format!("{} (site)", shown(directory)),
+            None => set.origin.name().to_owned(),
+        },
     }
+}
+
+/// Why `remove` or `update` (`what`) leaves the site's package in `directory` alone.
+fn site_left_alone(directory: &Path, what: &str) -> String {
+    let does = match what {
+        "update" => "the site updates it".to_owned(),
+        _ => {
+            let name = directory.file_name().unwrap_or_default().to_string_lossy();
+            format!("to turn it off, add \"{name}\" to disabledPackages in the settings")
+        }
+    };
+    format!(
+        "{} is a package the site offers ({}), which `scramjet {what}` leaves alone; {does}",
+        shown(directory),
+        settings::SITE_PACKAGES
+    )
 }
 
 /// What a session in the current directory would load.

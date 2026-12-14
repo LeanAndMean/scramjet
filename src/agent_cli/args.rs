@@ -473,6 +473,10 @@ and `remove REPO` deletes the clone. `install ARCHIVE` unpacks a package's .tar.
 directory's or the file's name without the version after it, recorded in packages, and
 replaces what is installed under its sets' names (an earlier archive, a clone, a directory);
 `update` downloads again those from a URL, and `remove NAME` deletes the files.
+SCRAMJET_PACKAGES, set where a site offers packages, names their directories, separated as
+in PATH: each is read as an installed directory, marked (site) by `list`, left alone by
+`update` and `remove`; one of yours of its name, or of one of its sets' names, comes
+instead, and the settings' disabledPackages (names) turns one off.
 `update self` replaces the program with the newest
 release of LeanAndMean/scramjet (--force: even when it is not newer); the full screen's start
 says when one newer than this is out, looking at most once a day (not with --offline).

@@ -1597,6 +1597,7 @@ impl Interactive {
             problems,
             hooks: (self.session.agent).listed_hooks(&self.session.settings.hooks),
             hook_warnings: &self.session.settings.hook_warnings,
+            site: &self.session.settings.site_packages,
         }
     }
 }

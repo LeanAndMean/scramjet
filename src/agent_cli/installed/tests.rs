@@ -117,6 +117,7 @@ fn lists_what_is_loaded_with_its_source_under_headings_problems_first() {
         problems: &problems,
         hooks: Vec::new(),
         hook_warnings: &[],
+        site: &[],
     };
     let shown = |path: &Path| scramjet::os::tilde(path);
     let list = listing(&loaded);
@@ -275,6 +276,7 @@ fn lists_what_is_loaded_with_its_source_under_headings_problems_first() {
         problems: &[],
         hooks: Vec::new(),
         hook_warnings: &[],
+        site: &[],
     };
     assert_eq!(summary(&empty), "no command sets, agents or skills");
     assert_eq!(listing(&empty).rows.len(), 2);
@@ -314,6 +316,7 @@ fn project_agents_say_whether_the_approval_covers_them_and_offer_to_forget_it() 
         problems: &[],
         hooks: Vec::new(),
         hook_warnings: &[],
+        site: &[],
     };
     let list = listing(&loaded);
     assert_eq!(
@@ -387,6 +390,7 @@ fn a_problem_opens_its_file_or_offers_to_remove_a_link_that_leads_nowhere() {
         problems: &problems,
         hooks: Vec::new(),
         hook_warnings: &[],
+        site: &[],
     };
     let list = listing(&loaded);
     let shown = |path: &Path| path.display().to_string();
@@ -606,4 +610,49 @@ fn claude_codes_settings_hooks_are_listed_as_claude_codes() {
         note(2)
     );
     assert_eq!(listing.files[1].as_deref(), Some(&*user));
+}
+
+#[test]
+fn a_set_the_site_offers_says_so_and_how_to_turn_it_off() {
+    let site = PathBuf::from("/site/kit");
+    let found = Installed {
+        sets: vec![Set {
+            name: "tools".into(),
+            directory: site.join("tools"),
+            origin: Origin::Installed,
+            skills: None,
+            data: None,
+        }],
+        agents: Vec::new(),
+        context_files: Vec::new(),
+        prompt_files: Vec::new(),
+        autonomy: (PathBuf::from("/repo/.scramjet/autonomy.yaml"), None),
+        problems: Vec::new(),
+    };
+    let loaded = Loaded {
+        installed: &found,
+        commands: &[],
+        skills: &[],
+        settings: None,
+        problems: &[],
+        hooks: Vec::new(),
+        hook_warnings: &[],
+        site: std::slice::from_ref(&site),
+    };
+    let list = listing(&loaded);
+    let row = (list.rows.iter()).position(|row| row.contains("tools"));
+    let row = row.unwrap();
+    assert_eq!(
+        list.rows[row],
+        format!("  tools  site  {}", site.join("tools").display())
+    );
+    assert!(
+        list.notes[row].ends_with(&format!(
+            "From {}, a package the site offers (SCRAMJET_PACKAGES); disabledPackages in the \
+             settings turns it off.",
+            site.display()
+        )),
+        "{}",
+        list.notes[row]
+    );
 }

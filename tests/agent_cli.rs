@@ -2263,6 +2263,130 @@ fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 #[test]
+fn site_packages_load_from_the_environment_and_the_users_own_or_disabled_packages_win() {
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("scramjet-cli-site-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&scratch.0);
+    let file = |path: &str, text: &str| {
+        let path = scratch.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    file("site/kit/tools/commands/x.md", "X\n");
+    file(
+        "site/kit/skills/greeting/SKILL.md",
+        "---\nname: greeting\ndescription: Greets.\n---\nHi.\n",
+    );
+    file("site/empty/README.md", "nothing\n");
+    file("mine/tools/commands/y.md", "Y\n");
+    std::fs::create_dir_all(scratch.0.join("project")).unwrap();
+    let site = std::env::join_paths(
+        ["kit", "missing", "", "empty"].map(|name| scratch.0.join("site").join(name)),
+    );
+    let site = site.unwrap();
+    let settings = scratch.0.join("config/scramjet/settings.json");
+    let run = |arguments: &[&str]| {
+        let output = program(&binary())
+            .args(arguments)
+            .current_dir(scratch.0.join("project"))
+            .env("SCRAMJET_PACKAGES", &site)
+            .env("SCRAMJET_OFFLINE", "1")
+            .env("HOME", &scratch.0)
+            .env("USERPROFILE", &scratch.0)
+            .env("XDG_CONFIG_HOME", scratch.0.join("config"))
+            .env("XDG_DATA_HOME", scratch.0.join("data"))
+            .env("XDG_STATE_HOME", scratch.0.join("state"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (
+            output.status.success(),
+            text(output.stdout),
+            text(output.stderr),
+        )
+    };
+    let native = |path: &str| match cfg!(windows) {
+        true => path.replace('/', "\\"),
+        false => path.to_owned(),
+    };
+
+    // Read as installed packages, marked as the site's; what cannot be read is a warning.
+    let (ok, out, err) = run(&["list"]);
+    assert!(ok, "{err}");
+    assert!(
+        out.contains(&native("tools     ~/site/kit (site)  ~/site/kit/tools")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&native(" ~/site/kit/skills/greeting/SKILL.md")),
+        "{out}"
+    );
+    assert!(
+        out.contains("Those marked (site) are packages the site offers (SCRAMJET_PACKAGES)"),
+        "{out}"
+    );
+    assert!(
+        err.contains(&native("settings: SCRAMJET_PACKAGES: ~/site/missing: ")),
+        "{err}"
+    );
+    assert!(
+        err.contains(&native(
+            "settings: SCRAMJET_PACKAGES: ~/site/empty holds no command set, skills or themes\n"
+        )),
+        "{err}"
+    );
+
+    // `remove` and `update` leave them alone, saying so.
+    for reference in ["tools", "kit"] {
+        let (ok, _, err) = run(&["remove", reference]);
+        assert!(!ok);
+        assert!(
+            err.ends_with(&native(
+                "~/site/kit is a package the site offers (SCRAMJET_PACKAGES), which `scramjet \
+remove` leaves alone; to turn it off, add \"kit\" to disabledPackages in the settings\n"
+            )),
+            "{err}"
+        );
+    }
+    let (ok, _, err) = run(&["update", "tools"]);
+    assert!(!ok);
+    assert!(
+        err.ends_with("which `scramjet update` leaves alone; the site updates it\n"),
+        "{err}"
+    );
+    assert!(scratch.0.join("site/kit/tools/commands/x.md").is_file());
+
+    // A set the user installs under the name of one the site's brings is not refused, and wins;
+    // removed, the site's is back.
+    let mine = scratch.0.join("mine/tools");
+    let (ok, out, err) = run(&["install", mine.to_str().unwrap()]);
+    assert!(ok, "{out}{err}");
+    let (ok, out, err) = run(&["list"]);
+    assert!(ok, "{err}");
+    assert!(
+        out.contains(&native("tools     installed  ~/mine/tools ")),
+        "{out}"
+    );
+    assert!(
+        !out.contains("(site)") && !out.contains("greeting"),
+        "{out}"
+    );
+    let (ok, _, err) = run(&["remove", "tools"]);
+    assert!(ok, "{err}");
+    assert!(run(&["list"]).1.contains("(site)"));
+
+    // `disabledPackages` turns one off by its name or a set's it brings.
+    for name in ["kit", "tools"] {
+        std::fs::write(&settings, format!(r#"{{"disabledPackages": ["{name}"]}}"#)).unwrap();
+        let (ok, out, err) = run(&["list"]);
+        assert!(ok, "{err}");
+        assert!(!out.contains("tools") && !out.contains("greeting"), "{out}");
+        assert!(!err.contains("disabledPackages"), "{err}");
+    }
+}
+
+#[test]
 fn package_archives_are_unpacked_replace_a_package_of_the_same_name_and_are_removed() {
     if Command::new("git").arg("--version").output().is_err() {
         eprintln!("passed over: git is not here");

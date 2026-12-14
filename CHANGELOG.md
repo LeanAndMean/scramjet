@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.512.0 — Packages a site offers
+
+### Added
+
+- `SCRAMJET_PACKAGES` names package directories a site offers its users, separated as in `PATH`, so that a cluster's module can bring packages without writing anyone's settings. They load as installed packages with their programs in place; a package or set of yours of the same name comes instead; `scramjet list` and `/settings` mark them `(site)`; `scramjet update` and `remove` leave them to the site; and the new `disabledPackages` setting turns one off by name ([command sets](docs/guide/command-sets.md#installing-them)).
+
 ## 2.511.3 — A home that is a symlink
 
 ### Fixed
