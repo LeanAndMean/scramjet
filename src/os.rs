@@ -673,7 +673,9 @@ pub fn enter_moved_root(uid_map: &[u8], gid_map: &[u8]) -> std::io::Result<()> {
         write(c"/proc/self/setgroups", b"deny")?;
         write(c"/proc/self/uid_map", uid_map)?;
         write(c"/proc/self/gid_map", gid_map)?;
-        let flags = libc::MS_REC | libc::MS_PRIVATE;
+        // Slave, as bubblewrap makes it, so that mounts made outside later (automounts) still
+        // reach the sandbox; private would freeze them as they were when it started.
+        let flags = libc::MS_REC | libc::MS_SLAVE;
         check(libc::mount(null(), c"/".as_ptr(), null(), flags, null()))?;
         let tmpfs = c"tmpfs".as_ptr();
         check(libc::mount(tmpfs, c"/mnt".as_ptr(), tmpfs, 0, null()))?;

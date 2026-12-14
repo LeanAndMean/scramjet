@@ -10783,3 +10783,36 @@ fn the_moved_root_helper_starts_bubblewrap_as_the_user_in_the_same_directory() {
         );
     }
 }
+
+/// A mount made outside after a command over a moved root starts (an automount) still reaches it,
+/// as with bubblewrap alone: shown in a namespace of the test's own, made shared as a host's is.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_mount_made_later_reaches_bubblewrap_over_a_moved_root() {
+    let base = std::env::temp_dir().join(format!("scramjet-propagation-{}", std::process::id()));
+    std::fs::create_dir_all(base.join("later")).unwrap();
+    let later = base.join("later");
+    let script = "mount --make-rshared / || exit 0
+         \"$0\" __moved-root bwrap --dev-bind / / --die-with-parent -- sh -c 'sleep 1; ls \"$1\"' sh \"$1\" &
+         sleep 0.3
+         mount -t tmpfs tmpfs \"$1\" && touch \"$1\"/made-later
+         wait $!";
+    let output = Command::new("unshare")
+        .args(["-rm", "sh", "-c", script])
+        .arg(binary())
+        .arg(&later)
+        .stdin(Stdio::null())
+        .output();
+    std::fs::remove_dir_all(&base).unwrap();
+    let Ok(output) = output else { return };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() && output.stdout.is_empty() || stderr.contains("bwrap: ") {
+        eprintln!("passed over without unshare or bubblewrap: {stderr}");
+        return;
+    }
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "made-later\n",
+        "{stderr}"
+    );
+}

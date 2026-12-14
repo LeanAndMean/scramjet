@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.511.1 — Automounts on diskless machines
+
+### Fixed
+
+- On diskless machines, mounts made after a sandboxed command starts, such as automounted project or home directories, now reach it, as they do with Bubblewrap elsewhere.
+
 ## 2.511.0 — The sandbox on diskless machines
 
 ### Changed
