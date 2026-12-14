@@ -4,12 +4,17 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.511.0 — The sandbox on diskless machines
+
+### Changed
+
+- Where `/` is the initial ramfs, as on diskless machines, the sandbox starts Bubblewrap over a bind mount of `/` in a namespace of its own, so subagents' commands and `--sandbox` work there without a launcher ([diskless machines](docs/guide/configuration.md#diskless-machines)).
+
 ## 2.510.1 — What to do when Bubblewrap cannot start
 
 ### Fixed
 
 - When Bubblewrap is missing, or fails with `pivot_root: Invalid argument` (as where `/` is the initial ramfs, on diskless machines), the sandbox's message says what to do: install it, or name a launcher in `sandbox.launcher`.
-- The configuration guide has a launcher for diskless machines ([a launcher for diskless machines](docs/guide/configuration.md#a-launcher-for-diskless-machines)).
 
 ## 2.510.0 — Sign-in pages over SSH
 

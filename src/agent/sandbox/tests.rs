@@ -1963,12 +1963,49 @@ fn a_cancelled_sandboxed_command_stops_with_everything_it_started() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn bubblewrap_missing_or_failing_its_pivot_root_points_at_the_launcher_setting() {
-    assert!(super::advice(true, "").contains("install Bubblewrap"));
-    let ramfs = super::advice(false, "bwrap: pivot_root: Invalid argument");
+fn bubblewrap_missing_or_its_namespace_over_the_ramfs_not_made_points_at_the_launcher_setting() {
+    assert!(super::advice(true, false).contains("install Bubblewrap"));
+    let ramfs = super::advice(false, true);
     assert!(ramfs.contains("initial ramfs") && ramfs.contains("sandbox.launcher"));
+    assert_eq!(super::advice(false, false), "");
+}
+
+#[test]
+fn the_initial_ramfs_is_found_as_the_topmost_mount_on_root() {
+    let ramfs = "1 1 0:1 / / rw - rootfs rootfs rw,size=1000k\n\
+22 1 0:20 / /proc rw,nosuid - proc proc rw\n";
+    assert!(super::root_is_ramfs(ramfs));
+    let covered = format!("{ramfs}30 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n");
+    assert!(!super::root_is_ramfs(&covered));
+    let disk = "29 1 8:32 / / rw,relatime shared:1 - ext4 /dev/sdc rw\n";
+    assert!(!super::root_is_ramfs(disk));
+    assert!(!super::root_is_ramfs(""));
+}
+
+/// The step that starts bubblewrap over a moved root where `/` is the initial ramfs, forced on a
+/// disk's `/`: the command runs as the user, in the project, confined, with `/mnt` as outside.
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_started_over_a_moved_root_confines_as_it_does_otherwise() {
+    if super::available().is_err() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("scramjet-moved-{}", std::process::id()));
+    let _scratch = crate::agent::tests::ScratchDir::new(base.clone());
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(base.join("a.txt"), "plain\n").unwrap();
+    let script = "id -u; pwd; cat a.txt; ls -A /mnt | wc -l; touch b 2>/dev/null || echo refused";
+    let hidden = super::Hidden::current(&[], &Default::default());
+    let process = super::command(&base, script, &hidden, false).unwrap();
+    let output = super::move_root(process).output().unwrap();
+    let mnt = std::fs::read_dir("/mnt").map_or(0, |entries| entries.count());
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let real = std::fs::canonicalize(&base).unwrap();
     assert_eq!(
-        super::advice(false, "bwrap: setting up uid map: Permission denied"),
-        ""
+        String::from_utf8_lossy(&output.stdout),
+        format!("{uid}\n{}\nplain\n{mnt}\nrefused\n", real.display()),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }

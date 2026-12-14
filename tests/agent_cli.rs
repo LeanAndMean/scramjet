@@ -10740,3 +10740,46 @@ fn an_update_hint_says_how_the_program_is_updated_and_replaces_nothing() {
         assert!(run(arguments).ends_with(&said), "{arguments:?}");
     }
 }
+
+/// The helper that starts bubblewrap over a moved root where `/` is the initial ramfs, also run
+/// through the session helper as the agent's commands are; on a disk's `/` it works the same.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_moved_root_helper_starts_bubblewrap_as_the_user_in_the_same_directory() {
+    let binary = &binary();
+    let directory = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let script = "id -u; pwd; touch /usr/scramjet-moved 2>/dev/null || echo refused";
+    let bwrap = [
+        "bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+    ];
+    let mut sandboxed = bwrap.to_vec();
+    sandboxed.extend(["--dev", "/dev", "--proc", "/proc", "--", "sh", "-c", script]);
+    let uid = String::from_utf8(Command::new("id").arg("-u").output().unwrap().stdout).unwrap();
+    let expected = format!("{uid}{}\nrefused\n", directory.display());
+    let mut through_session = vec!["__setsid", binary.to_str().unwrap(), "__moved-root"];
+    through_session.extend(&sandboxed);
+    let direct = [&["__moved-root"][..], &sandboxed].concat();
+    for arguments in [direct, through_session] {
+        let output = Command::new(binary)
+            .args(&arguments)
+            .current_dir(&directory)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("cannot start bwrap:") || stderr.contains("bwrap: ") {
+            eprintln!("passed over without bubblewrap: {stderr}");
+            return;
+        }
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{stderr}"
+        );
+    }
+}

@@ -37,6 +37,62 @@ fn launcher() -> PathBuf {
     launcher.clone().unwrap_or_else(|| PathBuf::from(PROGRAM))
 }
 
+/// Whether bubblewrap is started over a moved root here: with no `sandbox.launcher`, where `/` is
+/// the initial ramfs, which bubblewrap's `pivot_root` cannot move (diskless machines).
+#[cfg(unix)]
+fn over_ramfs() -> bool {
+    static RAMFS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let unset = LAUNCHER.read().unwrap_or_else(|e| e.into_inner()).is_none();
+    unset
+        && *RAMFS.get_or_init(|| {
+            std::fs::read_to_string("/proc/self/mountinfo").is_ok_and(|table| root_is_ramfs(&table))
+        })
+}
+
+/// Whether the topmost mount on `/` in a `mountinfo` table is the initial ramfs, as `findmnt -no
+/// FSTYPE /` saying `rootfs`.
+#[cfg(unix)]
+fn root_is_ramfs(mountinfo: &str) -> bool {
+    let root = mountinfo.lines().rev().find_map(|line| {
+        let (mount, filesystem) = line.split_once(" - ")?;
+        (mount.split(' ').nth(4) == Some("/")).then(|| filesystem.split(' ').next())?
+    });
+    root == Some("rootfs")
+}
+
+/// Bubblewrap (or `sandbox.launcher`), to be given its arguments; where `/` is the initial ramfs,
+/// started over a moved root (`os::enter_moved_root`): through this program as `os::MOVED_ROOT`'s
+/// helper, which `os::own_session`'s rebuilding of a command keeps, else (no helper, as in unit
+/// tests) by a step before bubblewrap starts. A launcher not found is left to fail as it is.
+#[cfg(unix)]
+fn bubblewrap() -> Command {
+    let process = Command::new(launcher());
+    #[cfg(target_os = "linux")]
+    if over_ramfs() && crate::os::found(&process) {
+        return match crate::os::helper() {
+            Some(helper) => {
+                let mut moved = Command::new(helper);
+                moved.arg(crate::os::MOVED_ROOT).arg(launcher());
+                moved
+            }
+            None => move_root(process),
+        };
+    }
+    process
+}
+
+#[cfg(target_os = "linux")]
+fn move_root(mut process: Command) -> Command {
+    use std::os::unix::process::CommandExt;
+    let (uid_map, gid_map) = crate::os::id_maps();
+    // SAFETY: the step makes only system calls, into buffers made before the fork.
+    unsafe {
+        process
+            .pre_exec(move || crate::os::enter_moved_root(uid_map.as_bytes(), gid_map.as_bytes()))
+    };
+    process
+}
+
 /// What a sandboxed command cannot run on this system, for the agent's instructions: Seatbelt
 /// refuses setuid programs, `ps` among them, and lists no other process to `pgrep` or `pkill`.
 pub(super) const UNRUNNABLE: &str = match cfg!(target_os = "macos") {
@@ -1691,7 +1747,7 @@ pub(super) fn hiding(root: &Path, command: &str, hidden: &Hidden) -> Result<Comm
         super::tools::bash_runs(&mut process, command);
         return Ok(process);
     }
-    let mut process = Command::new(launcher());
+    let mut process = bubblewrap();
     process.args(["--dev-bind", "/", "/", "--die-with-parent"]);
     if hidden.offline {
         process.args(["--unshare-net", "--tmpfs", "/run"]);
@@ -1774,7 +1830,7 @@ fn confined(root: &Path, hidden: &Hidden, sandbox: Option<&Sandbox>) -> Result<C
     if cfg!(target_os = "macos") {
         return Ok(closed(root, hidden, writable, network, &granted, &kept));
     }
-    let mut process = Command::new(launcher());
+    let mut process = bubblewrap();
     process.args([
         "--unshare-all",
         "--die-with-parent",
@@ -2087,34 +2143,33 @@ pub(super) fn available() -> Result<(), String> {
     };
     let output = output.map_err(|error| {
         let not_found = error.kind() == std::io::ErrorKind::NotFound;
-        format!("cannot start {program}: {error}{}", advice(not_found, ""))
+        format!(
+            "cannot start {program}: {error}{}",
+            advice(not_found, over_ramfs())
+        )
     })?;
     match output.status.success() {
         true => Ok(()),
-        false => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stderr = stderr.trim();
-            Err(format!(
-                "{program} failed: {stderr}{}",
-                advice(false, stderr)
-            ))
-        }
+        false => Err(format!(
+            "{program} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
     }
 }
 
-/// What to do about bubblewrap not starting (missing, or its `pivot_root` failing, as where `/`
-/// is the initial ramfs), said on Linux with no `sandbox.launcher` set.
+/// What to do about bubblewrap not starting: missing, or, where `/` is the initial ramfs, the
+/// namespace it is started in there not made; said on Linux with no `sandbox.launcher` set.
 #[cfg(unix)]
-fn advice(not_found: bool, stderr: &str) -> &'static str {
+fn advice(not_found: bool, ramfs: bool) -> &'static str {
     let unset = LAUNCHER.read().unwrap_or_else(|e| e.into_inner()).is_none();
     match () {
         _ if cfg!(target_os = "macos") || !unset => "",
         _ if not_found => {
             "; install Bubblewrap, or name a program in its place in sandbox.launcher"
         }
-        _ if stderr.contains("pivot_root") => {
-            "; where / is the initial ramfs (findmnt -no FSTYPE / says rootfs), \
-             sandbox.launcher can name a wrapper that starts it (the configuration guide has one)"
+        _ if ramfs => {
+            "; / is the initial ramfs, and the user and mount namespace bwrap is started in \
+             there could not be made (sandbox.launcher can name a program that starts it)"
         }
         _ => "",
     }

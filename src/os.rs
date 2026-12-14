@@ -515,6 +515,10 @@ pub fn own_group(command: &mut Command) -> &mut Command {
 /// The first argument that starts scramjet-rs as `own_session`'s helper.
 pub const SESSION: &str = "__setsid";
 
+/// The first argument that starts scramjet-rs as the helper that runs the program the rest of the
+/// command line gives over a moved root (`enter_moved_root`).
+pub const MOVED_ROOT: &str = "__moved-root";
+
 /// This program, to start as `SESSION`'s helper, once `session_helper` has said it serves it.
 #[cfg(unix)]
 static HELPER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -528,13 +532,29 @@ pub fn session_helper() {
     {
         use std::os::unix::process::CommandExt;
         let mut arguments = std::env::args_os().skip(1);
-        if arguments.next().is_some_and(|first| first == SESSION) {
+        let first = arguments.next();
+        if first.as_ref().is_some_and(|first| first == SESSION) {
             let program = arguments.next().unwrap_or_default();
             let error = match rustix::process::setsid() {
                 Ok(_) => Command::new(&program).args(arguments).exec(),
                 Err(error) => error.into(),
             };
             eprintln!("scramjet: cannot start {}: {error}", program.display());
+            std::process::exit(127);
+        }
+        #[cfg(target_os = "linux")]
+        if first.is_some_and(|first| first == MOVED_ROOT) {
+            let program = arguments.next().unwrap_or_default();
+            let (uid_map, gid_map) = id_maps();
+            let error = match enter_moved_root(uid_map.as_bytes(), gid_map.as_bytes()) {
+                Ok(()) => Command::new(&program).args(arguments).exec(),
+                Err(error) => error,
+            };
+            eprintln!(
+                "scramjet: cannot start {} over a moved root, as / is the initial ramfs: {error} \
+                 (sandbox.launcher can name a program that starts it)",
+                program.display()
+            );
             std::process::exit(127);
         }
         // The running file, even once an update has replaced or removed it; absolute, as
@@ -598,9 +618,98 @@ pub fn own_session(command: Command) -> std::io::Result<Command> {
     }
 }
 
+/// This program as `session_helper` found it, to start as one of its helpers.
+#[cfg(unix)]
+pub fn helper() -> Option<&'static Path> {
+    HELPER.get().map(PathBuf::as_path)
+}
+
+/// `uid_map`'s and `gid_map`'s lines for `enter_moved_root`, mapping the user and group to
+/// themselves.
+#[cfg(target_os = "linux")]
+pub fn id_maps() -> (String, String) {
+    // SAFETY: getuid and getgid cannot fail.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    (format!("{uid} {uid} 1"), format!("{gid} {gid} 1"))
+}
+
+/// Makes this process a user and mount namespace of its own whose `/` is a bind mount of the
+/// real one moved over it, which bubblewrap's `pivot_root` can move where `/` is the initial
+/// ramfs and cannot be: as `unshare --user --map-current-user --mount` would, a tmpfs on `/mnt`
+/// to hold the bind mount, then `mount --move` and `chroot` (a `chroot` alone would not do, as
+/// no user namespace can be made in one, and bubblewrap makes one). The tmpfs's copy is then
+/// unmounted, uncovering `/mnt`, the directory is the one it was, and no capability of the
+/// namespace's is passed on to the program run next: bubblewrap refuses them unless it is
+/// setuid. Only system calls, into the buffers given, so that it can run between `fork` and
+/// `exec`.
+#[cfg(target_os = "linux")]
+pub fn enter_moved_root(uid_map: &[u8], gid_map: &[u8]) -> std::io::Result<()> {
+    use std::{ffi::CStr, io::Error, ptr::null};
+    fn check(result: libc::c_int) -> std::io::Result<()> {
+        match result {
+            -1 => Err(Error::last_os_error()),
+            _ => Ok(()),
+        }
+    }
+    fn write(path: &CStr, data: &[u8]) -> std::io::Result<()> {
+        // SAFETY: a NUL-terminated path and a buffer of the length given.
+        unsafe {
+            let file = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+            check(file)?;
+            let written = libc::write(file, data.as_ptr().cast(), data.len());
+            let error = Error::last_os_error();
+            libc::close(file);
+            match usize::try_from(written) == Ok(data.len()) {
+                true => Ok(()),
+                false => Err(error),
+            }
+        }
+    }
+    let mut cwd = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: each call is given NUL-terminated paths, and getcwd a buffer of the length given.
+    unsafe {
+        let known = !libc::getcwd(cwd.as_mut_ptr().cast(), cwd.len()).is_null();
+        check(libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS))?;
+        write(c"/proc/self/setgroups", b"deny")?;
+        write(c"/proc/self/uid_map", uid_map)?;
+        write(c"/proc/self/gid_map", gid_map)?;
+        let flags = libc::MS_REC | libc::MS_PRIVATE;
+        check(libc::mount(null(), c"/".as_ptr(), null(), flags, null()))?;
+        let tmpfs = c"tmpfs".as_ptr();
+        check(libc::mount(tmpfs, c"/mnt".as_ptr(), tmpfs, 0, null()))?;
+        check(libc::mkdir(c"/mnt/root".as_ptr(), 0o700))?;
+        let flags = libc::MS_BIND | libc::MS_REC;
+        check(libc::mount(
+            c"/".as_ptr(),
+            c"/mnt/root".as_ptr(),
+            null(),
+            flags,
+            null(),
+        ))?;
+        check(libc::chdir(c"/mnt/root".as_ptr()))?;
+        check(libc::mount(
+            c".".as_ptr(),
+            c"/".as_ptr(),
+            null(),
+            libc::MS_MOVE,
+            null(),
+        ))?;
+        check(libc::chroot(c".".as_ptr()))?;
+        check(libc::umount2(c"/mnt".as_ptr(), libc::MNT_DETACH))?;
+        let cwd = match known {
+            true => cwd.as_ptr().cast(),
+            false => c"/".as_ptr(),
+        };
+        check(libc::chdir(cwd))?;
+        let clear = libc::PR_CAP_AMBIENT_CLEAR_ALL as libc::c_ulong;
+        check(libc::prctl(libc::PR_CAP_AMBIENT, clear, 0, 0, 0))?;
+    }
+    Ok(())
+}
+
 /// Whether `command`'s program, if a bare name, is on the `PATH` it will run with.
 #[cfg(unix)]
-fn found(command: &Command) -> bool {
+pub(crate) fn found(command: &Command) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let program = command.get_program();
     if program.as_encoded_bytes().contains(&b'/') {
