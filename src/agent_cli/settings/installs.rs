@@ -1,7 +1,7 @@
 //! Command sets and packages installed in the settings, and what they bring.
 use super::{Settings, command_sets, paths, read_object, shown, write_object};
 use crate::agent_cli::packages::{self, Source};
-use scramjet::agent::{Origin, Set, sets_in};
+use scramjet::agent::{Origin, Set, directory_name, sets_in};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -531,9 +531,10 @@ impl Settings {
 /// The variable naming the directories of the packages a site offers, separated as in `PATH`.
 pub(in crate::agent_cli) const SITE_PACKAGES: &str = "SCRAMJET_PACKAGES";
 
-/// A package's name: its directory's, as an archive's is unpacked under and a clone's ends in.
+/// A package's name: its directory's, as an archive's is unpacked under and a clone's ends in, or
+/// its parent's when the directory is named as a version (`directory_name`).
 fn package_name(directory: &Path) -> String {
-    (directory.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    directory_name(directory).unwrap_or_default()
 }
 
 /// What `install_directory` installed.

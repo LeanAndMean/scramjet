@@ -2387,6 +2387,42 @@ remove` leaves alone; to turn it off, add \"kit\" to disabledPackages in the set
 }
 
 #[test]
+fn a_site_package_in_a_directory_named_as_a_version_takes_its_parents_name() {
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("scramjet-cli-site-version-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&scratch.0);
+    let package = scratch.0.join("site/prov/0.7.0");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(package.join("models.json"), "{}\n").unwrap();
+    std::fs::create_dir_all(scratch.0.join("project")).unwrap();
+    let settings = scratch.0.join("config/scramjet/settings.json");
+    let list = || {
+        let output = program(&binary())
+            .arg("list")
+            .current_dir(scratch.0.join("project"))
+            .env("SCRAMJET_PACKAGES", &package)
+            .env("SCRAMJET_OFFLINE", "1")
+            .env("HOME", &scratch.0)
+            .env("USERPROFILE", &scratch.0)
+            .env("XDG_CONFIG_HOME", scratch.0.join("config"))
+            .env("XDG_DATA_HOME", scratch.0.join("data"))
+            .env("XDG_STATE_HOME", scratch.0.join("state"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let out = list();
+    assert!(out.starts_with("prov "), "{out}");
+    assert!(!out.contains("\n0.7.0 "), "{out}");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(&settings, r#"{"disabledPackages": ["prov"]}"#).unwrap();
+    assert!(!list().contains("(site)"));
+}
+
+#[test]
 fn package_archives_are_unpacked_replace_a_package_of_the_same_name_and_are_removed() {
     if Command::new("git").arg("--version").output().is_err() {
         eprintln!("passed over: git is not here");

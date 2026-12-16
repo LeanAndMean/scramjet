@@ -17,11 +17,11 @@ Last steer: 3a40dce9
 
 ## Current focus
 
-Agreed at the steer of 2026-12-14, in this order ([design](DESIGN.md#sign-in-pages-over-ssh-the-sandbox-on-diskless-machines-and-site-packages-steer-of-2026-12-14)); items 160–164 are built and released (`v2.509.0`; their commits hold them), item 165 (`LeanAndMean/scramjet#25`) is built in 2.510.0, 166 in 2.510.1, 2.511.0 and 2.511.1 (a home reached through a symlink, found trying it, fixed in 2.511.2; a home that is itself a link, found by the review, in 2.511.3), and 167 in 2.512.0, none released yet:
+Agreed at the steer of 2026-12-14, in this order ([design](DESIGN.md#sign-in-pages-over-ssh-the-sandbox-on-diskless-machines-and-site-packages-steer-of-2026-12-14)); items 160–164 are built and released (`v2.509.0`; their commits hold them), item 165 (`LeanAndMean/scramjet#25`) is built in 2.510.0, 166 in 2.510.1, 2.511.0 and 2.511.1 (a home reached through a symlink, found trying it, fixed in 2.511.2; a home that is itself a link, found by the review, in 2.511.3), and 167 in 2.512.0 and 2.512.1 (a site package in a versioned directory was named as the version, found trying it on the remote server), none released yet:
 
 1. **Item 166, the sandbox where `/` is the initial ramfs** (`LeanAndMean/scramjet#26`): built in 2.511.0 (Scramjet starts bwrap over a moved root itself, through its `__moved-root` helper) and tried on the remote server's login node and in a job (`srun`, on the Slurm account the user chose; bubblewrap is not installed there, so this machine's 0.4.0 was copied with the build). Reviewed (`14da5bc3` to `6c4cdd78`): fixed in 2.511.3. Left: the release.
-2. **Item 167, packages a site offers** (`LeanAndMean/scramjet#28`): built in 2.512.0 (`SCRAMJET_PACKAGES`, `disabledPackages`) and tried in the full screen here. Left: trying it where it is for, a module on the remote server bringing the private package (approved at the steer of 2026-12-15, `CLAUDE.md`; the sign-in is the user's), fixing what that finds.
-3. **The release of 2.510.0–2.512.0** (the user's ask, steer of 2026-12-15), once 167's remote trial passes, with any fix it needed: push `main` and the tag to `public`, create the GitHub release, then comment on and close `LeanAndMean/scramjet#25`, `#26` and `#28` with the version.
+2. **Item 167, packages a site offers** (`LeanAndMean/scramjet#28`): built in 2.512.0 and tried on the remote server in 2.512.1 (a scratch Lmod modulefile, the private package's 0.7.0 release; the user's sign-in over SSH, requests with a tool call). Left: the release.
+3. **The release of 2.510.0–2.512.1** (the user's ask, steer of 2026-12-15, once 167's remote trial passed, which it has): push `main` and the tag to `public`, create the GitHub release, then comment on and close `LeanAndMean/scramjet#25`, `#26` and `#28` with the version.
 
 Left from 161: SubagentStop's `agent_transcript_path` should children get transcripts (a need, not scheduled).
 

@@ -86,9 +86,9 @@ impl Set {
         }
         let name = match declared_name(directory)? {
             Some(name) => name,
-            None => (directory.file_name().and_then(|name| name.to_str()))
-                .ok_or_else(|| format!("{shown} has no usable name"))?
-                .to_owned(),
+            None => {
+                directory_name(directory).ok_or_else(|| format!("{shown} has no usable name"))?
+            }
         };
         let data = crate::os::base_directory("XDG_DATA_HOME", ".local/share")
             .map(|data| data.join("scramjet").join("set-data").join(&name));
@@ -104,13 +104,33 @@ impl Set {
 
 impl Set {
     /// The name the set in `directory` is listed by: its `set.yaml`'s `name`, else the
-    /// directory's.
+    /// directory's (`directory_name`).
     pub fn name_of(directory: &Path) -> Option<String> {
         match declared_name(directory) {
             Ok(Some(name)) => Some(name),
-            _ => Some(directory.file_name()?.to_str()?.to_owned()),
+            _ => directory_name(directory),
         }
     }
+}
+
+/// The name a set or package in `directory` takes from it: the directory's, or its parent's when
+/// the directory is named as a version (`tools/0.7.0`, as a site's modules lay packages out).
+pub fn directory_name(directory: &Path) -> Option<String> {
+    let name = directory.file_name()?.to_str()?;
+    match is_version(name) {
+        true => Some(directory.parent()?.file_name()?.to_str()?.to_owned()),
+        false => Some(name.to_owned()),
+    }
+}
+
+/// Whether `name` reads as a version: two or more dot-separated numbers, after an optional `v`
+/// and before an optional `-` or `+` suffix (`0.7.0`, `v2.1`, `1.2.0-rc1`).
+fn is_version(name: &str) -> bool {
+    let name = name.strip_prefix(['v', 'V']).unwrap_or(name);
+    let core = name.split(['-', '+']).next().unwrap_or_default();
+    let numbers: Vec<&str> = core.split('.').collect();
+    numbers.len() >= 2
+        && (numbers.iter()).all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The `name` of the `set.yaml` in `directory`, `None` without one or without a `name`.

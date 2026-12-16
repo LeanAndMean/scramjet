@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.512.1 — Site packages in versioned directories
+
+### Fixed
+
+- A package `SCRAMJET_PACKAGES` names by a directory named as a version, as a module lays them out (`…/tools/0.7.0`), and a set in such a directory, are named by the directory above (`tools`), no longer by the version: its commands, set data and `disabledPackages` keep their name across versions.
+
 ## 2.512.0 — Packages a site offers
 
 ### Added

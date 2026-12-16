@@ -903,3 +903,19 @@ fn a_sets_commands_and_agents_get_its_directory_for_claude_plugin_root() {
         format!("Run {root}/scripts/check.sh")
     );
 }
+
+#[test]
+fn a_directory_named_as_a_version_names_its_set_by_its_parent() {
+    for version in ["0.7.0", "v2.1", "V10.0.3", "1.2.0-rc1", "3.4+build.5"] {
+        assert!(is_version(version), "{version}");
+    }
+    for name in [
+        "mach12", "1", "v1", "2024", "1.x", "3d.tools", "1..2", ".1", "v",
+    ] {
+        assert!(!is_version(name), "{name}");
+    }
+    let named = |path: &str| directory_name(Path::new(path));
+    assert_eq!(named("/site/prov/0.7.0").as_deref(), Some("prov"));
+    assert_eq!(named("/site/prov").as_deref(), Some("prov"));
+    assert_eq!(named("/0.7.0"), None);
+}

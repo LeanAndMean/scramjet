@@ -70,7 +70,9 @@ pub use autonomy::{
 pub use catalog::{Catalog, Offered, check_url as check_catalog_url};
 pub use claude_commands::{ClaudeCommand, ClaudeCommands};
 pub use client::{StreamProgress, download};
-pub use commands::{Command, Commands, Origin, Set, Sets, scramjet_1_directory, sets_in};
+pub use commands::{
+    Command, Commands, Origin, Set, Sets, directory_name, scramjet_1_directory, sets_in,
+};
 pub use compaction::{AutoCompaction, Compaction, SavedCompaction};
 pub use get_command::{FRAME as INSTRUCTIONS_FRAME, NAME as GET_COMMAND};
 pub use goal::{GoalCheck, Verdict};
