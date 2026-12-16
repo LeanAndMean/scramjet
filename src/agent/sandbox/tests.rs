@@ -2075,7 +2075,12 @@ fn the_initial_ramfs_is_found_as_the_topmost_mount_on_root() {
 #[cfg(target_os = "linux")]
 #[test]
 fn bubblewrap_started_over_a_moved_root_confines_as_it_does_otherwise() {
-    if super::available().is_err() {
+    // Ubuntu's AppArmor gives this test's own user namespace no capabilities: its profiles allow
+    // bubblewrap's only, as the troubleshooting guide's does.
+    let restricted =
+        std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+            .is_ok_and(|value| value.trim() == "1");
+    if restricted || super::available().is_err() {
         return;
     }
     let base = std::env::temp_dir().join(format!("scramjet-moved-{}", std::process::id()));
