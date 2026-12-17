@@ -1,6 +1,6 @@
 # The core interface
 
-**Status: proposal, not signed off.** Item 172's stage 1 (`LeanAndMean/scramjet#29`; [design](DESIGN.md#a-desktop-interface-on-one-core-interface-steer-of-2026-12-17)). Nothing is refactored until the user signs it off at a steer, as [RPC.md](RPC.md) was. Written against scramjet-rs 2.515.0 (2026-12-17). Sources: `drive.rs`'s `Front`, ACP's `Front` (`acp/session.rs`), the full screen's session-to-screen channel (`screen.rs`, `screen/link.rs`, `record.rs`), Flightdeck's "Needs Scramjet" list (`~/repos/flightdeck/docs/TASKS.md`, read 2026-12-17), and Codex's app-server (`codex-rs/app-server-client/src/lib.rs` and `app-server-protocol/src/protocol/common.rs` on `main`, fetched 2026-12-17). The questions for the user are at the end.
+**Status: signed off** by the user at the second steer of 2026-12-17, its six questions as proposed (their resolutions at the end). Item 172's stage 1 (`LeanAndMean/scramjet#29`; [design](DESIGN.md#a-desktop-interface-on-one-core-interface-steer-of-2026-12-17)). Written against scramjet-rs 2.515.0 (2026-12-17). Sources: `drive.rs`'s `Front`, ACP's `Front` (`acp/session.rs`), the full screen's session-to-screen channel (`screen.rs`, `screen/link.rs`, `record.rs`), Flightdeck's "Needs Scramjet" list (`~/repos/flightdeck/docs/TASKS.md`, read 2026-12-17), and Codex's app-server (`codex-rs/app-server-client/src/lib.rs` and `app-server-protocol/src/protocol/common.rs` on `main`, fetched 2026-12-17). The questions for the user are at the end.
 
 The core is Scramjet without a screen: sessions, turns, next steps, the built-ins' effects, settings, sign-in. The core interface is the one way a front end reaches it: **commands** in (each answered), **events** out, and **requests** out (each answered by the front end, its answer counting as the user's). The full screen, line mode, the desktop and ACP are its clients. RPC mode's decisions ([RPC.md](RPC.md#the-user-decisions-it-rests-on)) stand: approvals and questions asked of the front end, the autopilot countdown in the core, built-ins typed as prompt text refused over a protocol, no credentials out.
 
@@ -146,6 +146,8 @@ Looks are not compared: the issue asks for the same behavior, not the same pixel
 - A shared, terminal-free crate of what both front ends compute from the interface's data (`/resume`'s rows, `/tree`'s lines, the settings' rows' wording): made at stage 4 by moving code that both then need, not before.
 
 ## Questions for the sign-off
+
+Resolved at the second steer of 2026-12-17: yes to all six. On 4, what must match is the interface version, which changes only when the interface does, not the release; a desktop refused by an older core offers to run `scramjet update self` there (in WSL). On 5, the same-trace journeys (section 10's third check) are the target, how the desktop's side records its commands decided at stage 4. On 6, the full screen moves first; ACP after it, but where stage 2's step 2 shares the work.
 
 1. **The interface as this document lists it**, Scramjet's own typed commands, events and requests, with ACP an adapter on it.
 2. **The desktop always over stdio** (section 6), never linking the core, also on Linux, against linking the core in process where it can: one code path and a desktop that never has the core's dependencies, for a process boundary nobody sees.
