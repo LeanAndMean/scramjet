@@ -21,9 +21,9 @@ Items 168, 169 and 171 of the steer of 2026-12-16 are built (2.513.0, 2.514.0, 2
 
 Agreed at the steer of 2026-12-17 ([design](DESIGN.md#a-desktop-interface-on-one-core-interface-steer-of-2026-12-17)):
 
-1. **Item 172, stage 1, `LeanAndMean/scramjet#29`'s core interface, as a proposal:** a document in `docs/` (as `RPC.md` was) saying the interface's commands, events and requests, how the built-ins split into actions and the full screen's pickers (RPC stage 1's part left), the in-process and stdio transports, how ACP sits on it, how the full screen moves onto it in pieces with no change of behavior, and how parity between the full screen and the desktop is checked. Read `drive.rs`'s `Front`, ACP's `Front` and Flightdeck's "Needs Scramjet" list (`~/repos/flightdeck/docs/TASKS.md`) for what the interface must carry. Nothing is refactored until the user signs it off.
+1. **Item 172, stage 1, `LeanAndMean/scramjet#29`'s core interface:** the proposal is [CORE.md](CORE.md), waiting for the user's sign-off at a steer (its six questions at its end). Nothing is refactored before it. Once signed off, stage 2 follows its section 8, one step per commit, each checked by the PTY journeys and the 90 scripted screens before and after.
 
-Then recommend `/darkstar:steer`: the proposal's sign-off, the approvals stage 4 needs (fetching `gpui` and what it pulls from crates.io once; running the desktop program on this machine's Windows and WSLg desktop and taking screenshots), the 17 choices from `e1bfc1d3` to `e8ae1af8` and those after, and a release of 2.513.0–2.515.0.
+Then recommend `/darkstar:steer`: [CORE.md](CORE.md)'s sign-off, the approvals stage 4 needs (fetching `gpui` and what it pulls from crates.io once; running the desktop program on this machine's Windows and WSLg desktop and taking screenshots), the 17 choices from `e1bfc1d3` to `e8ae1af8` and those after, and a release of 2.513.0–2.515.0.
 
 Left from 161: SubagentStop's `agent_transcript_path` should children get transcripts (a need, not scheduled).
 

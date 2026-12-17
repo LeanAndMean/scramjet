@@ -49,6 +49,7 @@ Keep the genuinely important safety properties: never execute tool calls from fa
 - `CHANGELOG.md`: what changed in each version, for users, newest first (Workflow).
 - `docs/TERMINALS.md`: what each terminal does with copying, pasting and keys, with the version and source each entry was checked against.
 - `docs/RPC.md`: RPC mode's protocol (ACP) and core-loop design, signed off 2026-11-12.
+- `docs/CORE.md`: the core interface every front end drives (item 172), a proposal until the user signs it off.
 - `docs/TASKS.md`: pending work only: the current state, the current focus, next candidates with their obstacles, what waits on the user or on others, open questions and the `Last steer:` commit. Remove what is finished, and what is built (the commits hold it). Keep it under about 45 KB, so a fresh session reads it whole.
 - `docs/ISSUES.md`: known issues, not scheduled, and the gaps built items left for a need.
 - `docs/MAINTAINING.md`: what keeps the guides, tests and fixtures true, the release steps, and how this machine reaches Windows, macOS checks, local models and Flightdeck. Read the section a change touches.
