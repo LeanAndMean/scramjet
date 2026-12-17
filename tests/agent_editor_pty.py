@@ -4124,7 +4124,13 @@ def next_steps(read, until, send, output):
     text = '\n'.join(on_screen('[session] /flow:step one \u00b7 '))
     block = text.index('[session] /flow:step one \u00b7 ')
     assert block < text.index('Done.') < text.index('Next step runs with gpt-6-sol'), text
-    assert '(Ctrl+O to show its' in text, text
+    assert '(click or Alt+O to' in text and 'show its conversation)' in text, text
+    # Ctrl+O leaves it closed; Alt+O opens it.
+    send(b'\x0f')
+    read(.6)
+    assert 'show its conversation)' in '\n'.join(shown()), shown()
+    send(b'\x1bo')
+    on_screen('hide its conversation)')
     send(b'\x04')
 
 

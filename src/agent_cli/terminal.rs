@@ -23,6 +23,7 @@ use std::{
     borrow::Cow,
     collections::VecDeque,
     io::{BufRead, IsTerminal, Write},
+    ops::Range,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -305,6 +306,9 @@ pub(super) struct Terminal {
     originals: Vec<(usize, usize, String)>,
     /// In a marked capture, where each page's address shown is in the buffer, with the page.
     pages: Vec<(usize, usize, String)>,
+    /// In a marked capture, where the heading of each earlier session that opens is in the
+    /// buffer, with its id (`record::Earlier`).
+    headings: Vec<(Range<usize>, usize)>,
     /// How prompts, reasoning, calls and replies look; the classic look but on the full screen.
     pub(super) design: Design,
     /// The banner a session starts with (`banner`).
@@ -625,10 +629,14 @@ impl Terminal {
         let pages = (self.pages.drain(..))
             .map(|(start, end, page)| (lines(start, end.min(text.len())), Arc::from(page)))
             .collect();
+        let headings = (self.headings.drain(..))
+            .map(|(range, id)| (lines(range.start, range.end.min(text.len())), id))
+            .collect();
         let sources = selection::Sources {
             replies,
             originals,
             pages,
+            headings,
         };
         (text, sources)
     }
@@ -841,6 +849,7 @@ impl Terminal {
             replies: Vec::new(),
             originals: Vec::new(),
             pages: Vec::new(),
+            headings: Vec::new(),
             design: Design::Classic,
             banner: Banner::Plain,
             outcomes: VecDeque::new(),
@@ -1416,7 +1425,7 @@ impl AgentUi for Terminal {
             } else {
                 0
             };
-            Some(self.summary_block(body, width))
+            Some(self.summary_block(body, width, false))
         } else if self.expandable {
             let lines = lines(body);
             Some(self.dim(&format!("… (sent as {lines}{})", self.expand_hint())))
@@ -1857,6 +1866,17 @@ impl Terminal {
     /// before `heading` where the frame does not show it, then after a blank row `body` as a
     /// summary, wrapped to the frame. Ends with its last row's newline.
     fn message_box(&self, label: &str, heading: &str, body: Option<&str>) -> String {
+        self.framed_message(label, heading, body, false).0
+    }
+    /// As `message_box`, `body` cut unless `whole` or results are shown whole, with the rows
+    /// its heading takes.
+    fn framed_message(
+        &self,
+        label: &str,
+        heading: &str,
+        body: Option<&str>,
+        whole: bool,
+    ) -> (String, Range<usize>) {
         let frame = self.frame(label);
         let width = self.frame_width(&frame);
         let first = match frame.as_ref().is_some_and(|frame| frame.titled) {
@@ -1871,29 +1891,47 @@ impl Terminal {
         };
         let mut wrap = self.wrapper(width);
         let mut text = wrap.push(&first) + &wrap.finish();
+        let above = usize::from(frame.as_ref().is_some_and(|frame| frame.above.is_some()));
+        let rows = above..above + text.matches('\n').count() + 1;
         if let Some(body) = body {
             text += "\n\n";
-            text += &self.summary_block(body, width);
+            text += &self.summary_block(body, width, whole);
         }
-        match frame {
+        let block = match frame {
             Some(_) => self.framed(frame, &text),
             None => text + "\n",
-        }
+        };
+        (block, rows)
     }
-    /// An earlier session of the chain: a block with what ran and its summary, then, once tool
-    /// results are shown whole, its conversation.
+    /// An earlier session of the chain: a block with what ran and its whole summary, then,
+    /// while it is open, its conversation. A click on its heading opens or closes it.
     pub(super) fn earlier(&mut self, earlier: &record::Earlier) {
         self.clear();
         let mut heading = self.styled(style::SUMMARY, &earlier.heading);
-        match keymap::key(Binding::ToolsExpand) {
-            Some(key) if self.expandable && !earlier.events.is_empty() => {
-                heading += &self.dim(&format!(" ({key} to show its conversation)"));
-            }
-            _ => {}
+        let openable = self.marked && !earlier.events.is_empty();
+        if openable {
+            let action = if earlier.open { "hide" } else { "show" };
+            let hint = match keymap::key(Binding::SessionsExpand) {
+                Some(key) => format!(" (click or {key} to {action} its conversation)"),
+                None => format!(" (click to {action} its conversation)"),
+            };
+            heading += &self.dim(&hint);
         }
-        let block = self.message_box("session", &heading, earlier.summary.as_deref());
+        let summary = earlier.summary.as_deref();
+        let (block, rows) = self.framed_message("session", &heading, summary, true);
+        if openable && let Some(start) = self.reply_mark() {
+            let offset = |row: usize| match row {
+                0 => 0,
+                row => block
+                    .match_indices('\n')
+                    .nth(row - 1)
+                    .map_or(block.len(), |(at, _)| at + 1),
+            };
+            let range = start + offset(rows.start)..start + offset(rows.end);
+            self.headings.push((range, earlier.id));
+        }
         self.err(&format!("{block}\n"));
-        if self.full {
+        if earlier.open {
             let outcomes = record::outcomes(&earlier.events, Instant::now()).into();
             let outcomes = std::mem::replace(&mut self.outcomes, outcomes);
             let delegated = record::delegated(&earlier.events).into();
@@ -1940,14 +1978,14 @@ impl Terminal {
     /// A message's text as Scramjet shows a compaction's summary: markdown in the message's
     /// color, wrapped to `width`. Its first lines while tool results are cut, as Scramjet
     /// previews a compaction's.
-    fn summary_block(&self, summary: &str, width: usize) -> String {
+    fn summary_block(&self, summary: &str, width: usize, whole: bool) -> String {
         let mut markdown = self.markdown(self.color, style::SUMMARY.get(), width);
         let text = markdown.reopen() + &markdown.push(summary.trim_end()) + &markdown.finish();
         let reset = if self.color { style::RESET } else { "" };
         let mut wrap = self.markdown_wrapper(width);
         let text = wrap.push(&text) + &wrap.finish();
         let rows: Vec<&str> = text.split('\n').collect();
-        if self.full || !self.expandable || rows.len() <= SUMMARY_LINES {
+        if whole || self.full || !self.expandable || rows.len() <= SUMMARY_LINES {
             return format!("{text}{reset}");
         }
         let more = rows.len() - SUMMARY_LINES;

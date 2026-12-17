@@ -295,6 +295,43 @@ impl Transcript {
         }
     }
 
+    /// Opens or closes the earlier session `id`, or with `None` opens them all unless all are
+    /// open, then closes them; returns whether any changed.
+    pub(super) fn open_earlier(&mut self, id: Option<usize>) -> bool {
+        let openable = |event: &Event| match event {
+            Event::Earlier(earlier) if !earlier.events.is_empty() => Some(earlier.open),
+            _ => None,
+        };
+        let events = self.parts.iter().flat_map(|part| &part.events);
+        let open = !events.filter_map(openable).all(|open| open);
+        let mut changed = false;
+        for part in &mut self.parts {
+            let mut first = None;
+            for (at, event) in part.events.iter_mut().enumerate() {
+                if let Event::Earlier(earlier) = event
+                    && !earlier.events.is_empty()
+                    && id.is_none_or(|id| id == earlier.id)
+                {
+                    let open = id.map_or(open, |_| !earlier.open);
+                    if earlier.open != open {
+                        earlier.open = open;
+                        first.get_or_insert(at);
+                    }
+                }
+            }
+            if let Some(at) = first {
+                part.touch(at);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The earlier session whose heading line `line` shows, if any.
+    pub(super) fn heading(&self, line: usize) -> Option<usize> {
+        self.all().flat_map(|part| &part.lines).nth(line)?.heading
+    }
+
     /// The serial numbers of the `!` commands `tail` shows, and the running one's output.
     pub(super) fn tailed(&self) -> (&[usize], Option<&str>) {
         (&self.tail.0, self.tail.1.as_deref())

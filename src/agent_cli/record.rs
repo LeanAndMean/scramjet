@@ -65,8 +65,11 @@ pub(super) enum Event {
 }
 
 /// A session before the current one in its chain, shown in a block above its conversation:
-/// what ran in it and how it ended, and its conversation once tool results are shown whole.
+/// what ran in it and how it ended, and its conversation while it is open.
 pub(super) struct Earlier {
+    /// Tells it from the chain's other sessions shown, as a click on its heading names it.
+    pub(super) id: usize,
+    pub(super) open: bool,
     pub(super) heading: String,
     pub(super) summary: Option<String>,
     pub(super) events: Vec<Event>,

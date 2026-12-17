@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.514.0 — A chain's earlier sessions open on their own
+
+### Changed
+
+- A chain's earlier sessions no longer open with Ctrl+O, which now shows the current session's hidden lines only. A click on an earlier session's heading shows or hides its conversation, and Alt+O shows or hides them all (remappable as `app.sessions.expand`); each one's summary always shows whole.
+
 ## 2.513.0 — Ctrl+X cuts in the prompt
 
 ### Added

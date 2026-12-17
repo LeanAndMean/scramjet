@@ -26,6 +26,19 @@
     {"shot": "chain"},
     {"type": "\u000f"},
     {"sleep": 0.3},
-    {"shot": "chain-expanded"}
+    {"shot": "chain-tools"},
+    {"type": "\u000f\u001bo"},
+    {"sleep": 0.3},
+    {"shot": "chain-opened"},
+    {"type": "\u001bo"},
+    {"sleep": 0.3},
+    {"shot": "chain-closed"},
+    {"type": "\u001b[<0;10;12M\u001b[<0;10;12m"},
+    {"sleep": 0.3},
+    {"shot": "chain-clicked"},
+    {"sleep": 0.5},
+    {"type": "\u001b[<0;10;12M\u001b[<0;10;12m"},
+    {"sleep": 0.3},
+    {"shot": "chain-unclicked"}
   ]
 }

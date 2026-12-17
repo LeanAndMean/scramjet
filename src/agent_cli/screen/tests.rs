@@ -502,3 +502,57 @@ fn notification_hooks_are_told_once_a_reply_or_a_question_has_waited_untouched()
     let later = ended + Duration::from_secs(300);
     assert_eq!(app.waited(later), None, "/loop sends it again");
 }
+
+#[test]
+fn a_click_on_an_earlier_sessions_heading_or_alt_o_shows_its_conversation() {
+    let (mut app, _from) = app();
+    let size = (60, 30);
+    app.size = size;
+    app.rows = 20;
+    app.transcript
+        .push(Event::Earlier(Box::new(record::Earlier {
+            id: 3,
+            open: false,
+            heading: "/flow:step one".into(),
+            summary: Some("It ran.".into()),
+            events: vec![Event::Assistant("Earlier reply.".into())],
+        })));
+    let rendered = |app: &mut App| {
+        let look = app.look(size.0);
+        let hide = app.hide_thinking.clone();
+        app.transcript.render(look, &hide);
+        app.last = app.transcript.len().saturating_sub(app.rows);
+        let lines = app.transcript.window(0, usize::MAX);
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|line| crate::agent_cli::text::plain(&line.shown))
+            .collect();
+        lines.iter().any(|line| line.contains("Earlier reply"))
+    };
+    assert!(!rendered(&mut app));
+    let row = (0..app.transcript.len())
+        .find(|&line| app.transcript.heading(line).is_some())
+        .unwrap();
+    let click = |app: &mut App, column, row| {
+        for release in [false, true] {
+            app.mouse(Mouse {
+                button: LEFT,
+                column,
+                row,
+                release,
+            });
+        }
+    };
+    click(&mut app, 5, row);
+    assert!(rendered(&mut app) && app.selection.is_none());
+    // A click elsewhere changes nothing; one on the heading again closes it.
+    click(&mut app, 5, row + 2);
+    assert!(rendered(&mut app));
+    std::thread::sleep(CLICKS);
+    click(&mut app, 5, row);
+    assert!(!rendered(&mut app));
+    typed(&mut app, b"\x1bo");
+    assert!(rendered(&mut app));
+    typed(&mut app, b"\x1bo");
+    assert!(!rendered(&mut app));
+}

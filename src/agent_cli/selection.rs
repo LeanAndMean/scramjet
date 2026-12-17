@@ -32,6 +32,8 @@ pub(super) struct Line {
     pub(super) original: Option<Arc<str>>,
     /// The page whose address it shows, which its cells after the gutter link to.
     pub(super) page: Option<Arc<str>>,
+    /// The earlier session whose heading it shows, which a click on it opens or closes.
+    pub(super) heading: Option<usize>,
 }
 
 impl Line {
@@ -71,6 +73,7 @@ pub(super) struct Sources {
     pub(super) replies: Vec<(Range<usize>, Arc<str>)>,
     pub(super) originals: Vec<(Range<usize>, Arc<str>)>,
     pub(super) pages: Vec<(Range<usize>, Arc<str>)>,
+    pub(super) headings: Vec<(Range<usize>, usize)>,
 }
 
 /// Gives the lines of `lines` in each of the ranges of `sources` what a copy of them takes.
@@ -96,6 +99,12 @@ pub(super) fn sourced(lines: &mut [Line], sources: &Sources) {
         let end = range.end.min(lines.len());
         for line in &mut lines[range.start.min(end)..end] {
             line.page = Some(page.clone());
+        }
+    }
+    for (range, id) in &sources.headings {
+        let end = range.end.min(lines.len());
+        for line in &mut lines[range.start.min(end)..end] {
+            line.heading = Some(*id);
         }
     }
 }
@@ -240,6 +249,7 @@ fn split_open<'a>(rows: impl Iterator<Item = &'a str>) -> (Vec<Line>, String) {
             source: None,
             original: None,
             page: None,
+            heading: None,
         });
     }
     (lines, active)

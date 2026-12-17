@@ -397,6 +397,21 @@ impl App {
             {
                 click.released = true;
             }
+            // A click, not a double or triple one, on an earlier session's heading opens or
+            // closes it, the heading staying where it is.
+            let heading = (self.click.as_ref())
+                .filter(|click| click.released && click.count == 1 && click.cell == (column, row))
+                .and_then(|click| match click.mark.at {
+                    At::Line(place) => self.transcript.heading(self.transcript.line(place)),
+                    At::Dock(_) => None,
+                });
+            if let Some(id) = heading {
+                let top = self.shown_top();
+                self.selection = None;
+                self.transcript.open_earlier(Some(id));
+                self.top = Some(self.transcript.locate(top));
+                return;
+            }
             self.edge = None;
             if let Some(pressing) = self.pressing.as_mut().filter(|pressing| pressing.held) {
                 pressing.held = false;

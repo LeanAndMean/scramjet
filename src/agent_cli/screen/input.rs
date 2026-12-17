@@ -195,6 +195,9 @@ impl App {
                 self.whole = !self.whole;
                 return Flow::Go;
             }
+            _ if key.is(Binding::SessionsExpand) && self.transcript.open_earlier(None) => {
+                return Flow::Go;
+            }
             _ if let Some(up) = paging
                 && !listing =>
             {

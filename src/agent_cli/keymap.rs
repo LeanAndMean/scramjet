@@ -67,6 +67,7 @@ pub(super) enum Binding {
     ModelCycleBackward,
     ModelSelect,
     ToolsExpand,
+    SessionsExpand,
     ThinkingToggle,
     External,
     FollowUp,
@@ -190,7 +191,7 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-", "ctrl+-", "ctrl+/"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 102] = [
+const DEFINITIONS: [Definition; 103] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
@@ -238,6 +239,7 @@ const DEFINITIONS: [Definition; 102] = [
     define(B::ModelCycleBackward, "app.model.cycleBackward", &["shift+ctrl+p"], S::Other, "Cycle to the previous model"),
     define(B::ModelSelect, "app.model.select", &["ctrl+l"], S::Other, "Open model selector"),
     define(B::ToolsExpand, "app.tools.expand", &["ctrl+o"], S::Other, "Toggle tool output expansion"),
+    define(B::SessionsExpand, "app.sessions.expand", &["alt+o"], S::Other, "Show or hide the chain's earlier sessions"),
     define(B::ThinkingToggle, "app.thinking.toggle", &["ctrl+t"], S::Other, "Toggle thinking block visibility"),
     define(B::External, "app.editor.external", &["ctrl+g"], S::Other, "Edit message in external editor"),
     define(B::FollowUp, "app.message.followUp", &["ctrl+s", "alt+enter"], S::Other, "Queue follow-up message (or send)"),

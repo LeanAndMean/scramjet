@@ -1287,3 +1287,84 @@ fn a_page_with_a_control_character_in_it_is_shown_but_not_linked() {
         assert!(!drawn.contains("\x1b]"), "{drawn:?}");
     }
 }
+
+/// An earlier session of a chain whose summary runs `lines` lines.
+fn earlier(id: usize, lines: usize) -> Event {
+    let summary = (1..=lines)
+        .map(|line| format!("Summary line {line}.\n"))
+        .collect();
+    Event::Earlier(Box::new(record::Earlier {
+        id,
+        open: false,
+        heading: format!("/flow:step {id}"),
+        summary: Some(summary),
+        events: vec![
+            Event::UserPrompt("Earlier prompt".into()),
+            Event::Assistant("Earlier reply.".into()),
+        ],
+    }))
+}
+
+#[test]
+fn an_earlier_sessions_summary_shows_whole_and_its_conversation_only_once_opened() {
+    let hide = Arc::new(AtomicBool::new(false));
+    let mut transcript = Transcript::default();
+    transcript.push(earlier(7, 20));
+    transcript.push(earlier(8, 1));
+    let shown = |transcript: &mut Transcript, whole| {
+        transcript.render(look(100, whole), &hide);
+        let lines = transcript.window(0, usize::MAX);
+        lines
+            .iter()
+            .map(|line| plain(&line.shown))
+            .collect::<Vec<_>>()
+    };
+    let replies = |lines: &[String]| {
+        (lines.iter())
+            .filter(|line| line.contains("Earlier reply"))
+            .count()
+    };
+    // Ctrl+O shows tool results whole, but no earlier session's conversation.
+    for whole in [false, true] {
+        let lines = shown(&mut transcript, whole);
+        assert!(lines.iter().any(|line| line.contains("Summary line 20.")));
+        assert!(!lines.iter().any(|line| line.contains("more lines")));
+        assert_eq!(replies(&lines), 0, "{lines:#?}");
+    }
+    let lines = shown(&mut transcript, false);
+    let heading = |id: usize| {
+        let row = (lines.iter())
+            .position(|line| line.contains(&format!("/flow:step {id}")))
+            .unwrap();
+        assert!(
+            lines[row].ends_with("(click or Alt+O to show its conversation)"),
+            "{}",
+            lines[row]
+        );
+        assert_eq!(transcript.heading(row), Some(id));
+        assert_eq!(transcript.heading(row + 2), None);
+        row
+    };
+    heading(7);
+    heading(8);
+    // Wrapped, its heading's rows all open it.
+    transcript.render(look(40, false), &hide);
+    let rows: Vec<_> = (0..transcript.len())
+        .filter(|&row| transcript.heading(row) == Some(7))
+        .collect();
+    assert_eq!(rows, [0, 1], "{:#?}", transcript.window(0, 4));
+    // One opens alone; then all open, and all close.
+    assert!(transcript.open_earlier(Some(8)));
+    assert_eq!(replies(&shown(&mut transcript, false)), 1);
+    assert!(transcript.open_earlier(None));
+    let lines = shown(&mut transcript, false);
+    assert_eq!(replies(&lines), 2);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("to hide its conversation"))
+    );
+    assert!(transcript.open_earlier(None));
+    assert_eq!(replies(&shown(&mut transcript, false)), 0);
+    assert!(!transcript.open_earlier(Some(99)));
+}

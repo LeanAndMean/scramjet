@@ -25,7 +25,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, UNIX_EPOCH},
 };
@@ -732,6 +732,8 @@ impl Interactive {
                     }
                 };
                 screen.event(Event::Earlier(Box::new(record::Earlier {
+                    id: EARLIER.fetch_add(1, Ordering::Relaxed),
+                    open: false,
                     heading: earlier_heading(session),
                     summary: session.summary.clone(),
                     events,
@@ -750,6 +752,8 @@ impl Interactive {
             }
             for session in &earlier {
                 self.ui.earlier(&record::Earlier {
+                    id: 0,
+                    open: false,
                     heading: earlier_heading(session),
                     summary: session.summary.clone(),
                     events: Vec::new(),
@@ -911,6 +915,9 @@ impl Front for Interactive {
         }
     }
 }
+
+/// The next earlier session's id (`record::Earlier`).
+static EARLIER: AtomicUsize = AtomicUsize::new(0);
 
 /// What ran in an earlier session of the chain, and when: `/rs:loop · 11/6 14:02, 33m`.
 fn earlier_heading(session: &EarlierSession) -> String {
