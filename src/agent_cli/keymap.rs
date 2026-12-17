@@ -59,6 +59,7 @@ pub(super) enum Binding {
     Interrupt,
     Clear,
     Copy,
+    CopyOther,
     Cut,
     Exit,
     Suspend,
@@ -191,7 +192,7 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-", "ctrl+-", "ctrl+/"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 103] = [
+const DEFINITIONS: [Definition; 104] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
@@ -231,6 +232,7 @@ const DEFINITIONS: [Definition; 103] = [
     define(B::Interrupt, "app.interrupt", &["escape"], S::Other, "Cancel autocomplete / interrupt the turn"),
     define(B::Clear, "app.clear", &["ctrl+c"], S::Other, "Clear editor (first) / exit (second)"),
     define(B::Copy, "tui.input.copy", &["ctrl+c"], S::Other, "Copy the text selected"),
+    define(B::CopyOther, "tui.input.copyOther", &["alt+c"], S::Other, "Copy the text selected as shown, or as markdown"),
     define(B::Cut, "tui.input.cut", &["ctrl+x"], S::Other, "Cut the text selected in the prompt"),
     define(B::Exit, "app.exit", &["ctrl+d"], S::Other, "Exit (when editor is empty)"),
     define(B::Suspend, "app.suspend", &[], S::Other, "Suspend to background"),
@@ -355,6 +357,54 @@ static KEEPERS: LazyLock<Vec<Keeper>> = LazyLock::new(|| {
         .any(|name| !var(name).is_empty());
     keepers_in(var, cfg!(target_os = "macos") && !remote)
 });
+
+/// A Mac terminal that types a character for Option with a letter unless a setting of its own
+/// says otherwise (TERMINALS.md), and that setting.
+fn option_typist_in(var: impl Fn(&str) -> String) -> Option<(&'static str, &'static str)> {
+    match var("TERM_PROGRAM").as_str() {
+        "Apple_Terminal" => Some((
+            "Apple's Terminal",
+            "\"Use Option as Meta key\" is on (Settings → Profiles → Keyboard)",
+        )),
+        "iTerm.app" => Some((
+            "iTerm2",
+            "the profile's Left Option key is Esc+ (Settings → Profiles → Keys)",
+        )),
+        _ => None,
+    }
+}
+
+/// The terminal here that `option_typist_in` names; none in unit tests.
+static OPTION_TYPIST: LazyLock<Option<(&'static str, &'static str)>> = LazyLock::new(|| {
+    if cfg!(test) {
+        return None;
+    }
+    option_typist_in(|name| std::env::var(name).unwrap_or_default())
+});
+
+/// The note on those of `presses` that are Alt with a letter, which `typist` types as a
+/// character unless its setting is on; they are hinted still, since the setting may be on.
+fn option_note(
+    typist: Option<(&str, &str)>,
+    presses: impl Iterator<Item = Press>,
+) -> Option<String> {
+    let (who, setting) = typist?;
+    let mut keys: Vec<String> = Vec::new();
+    for press in presses {
+        let letter = matches!(press.code, Code::Char(c) if c.is_ascii_alphabetic());
+        let key = shown(press);
+        if letter && press.modifiers == ALT && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    (!keys.is_empty()).then(|| {
+        format!(
+            "{who} types a character for Option with a letter unless {setting}: {} arrive{} only then.",
+            keys.join(", "),
+            if keys.len() == 1 { "s" } else { "" }
+        )
+    })
+}
 
 /// Who keeps `press` among `keepers`.
 fn keeper(keepers: &[Keeper], press: Press) -> Option<&'static str> {
@@ -559,14 +609,24 @@ pub(super) fn keys(bindings: &[Binding]) -> Option<String> {
 pub(super) fn kept(binding: Binding) -> Option<String> {
     let keymap = current();
     let kept = kept_by(keymap.of(binding).iter().copied(), &KEEPERS, reporting());
-    let notes: Vec<_> = kept.iter().map(|(who, keys)| note(who, keys)).collect();
+    let mut notes: Vec<_> = kept.iter().map(|(who, keys)| note(who, keys)).collect();
+    notes.extend(option_note(
+        *OPTION_TYPIST,
+        keymap.of(binding).iter().copied(),
+    ));
     (!notes.is_empty()).then(|| notes.join(" "))
 }
 
 /// The notes on the keys of every action that do not reach scramjet-rs here.
 pub(super) fn all_kept() -> Vec<String> {
-    let kept = kept_by(current().0.iter().flatten().copied(), &KEEPERS, reporting());
-    kept.iter().map(|(who, keys)| note(who, keys)).collect()
+    let keymap = current();
+    let kept = kept_by(keymap.0.iter().flatten().copied(), &KEEPERS, reporting());
+    let mut notes: Vec<_> = kept.iter().map(|(who, keys)| note(who, keys)).collect();
+    notes.extend(option_note(
+        *OPTION_TYPIST,
+        keymap.0.iter().flatten().copied(),
+    ));
+    notes
 }
 
 /// Why `keys` do not reach scramjet-rs: `who` keeps them, or they need reporting.

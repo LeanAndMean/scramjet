@@ -17,15 +17,13 @@ Last steer: 3a40dce9
 
 ## Current focus
 
-Agreed at the steer of 2026-12-16 ([design](DESIGN.md#cut-a-chains-earlier-sessions-apart-ctrlq-on-windows-and-copying-the-other-form-steer-of-2026-12-16)); none is released until the user asks (168 and 169 are built, 2.513.0 and 2.514.0):
+Items 168, 169 and 171 of the steer of 2026-12-16 are built (2.513.0, 2.514.0, 2.515.0), not released until the user asks.
 
-1. **Item 171, Alt+C copies the other form:** with a selection, the form `copyMarkdown` does not choose; a copy from a reply notes "Copied as markdown" or "Copied as shown". `/hotkeys` notes where Alt does not arrive.
+Agreed at the steer of 2026-12-17 ([design](DESIGN.md#a-desktop-interface-on-one-core-interface-steer-of-2026-12-17)):
 
-Then, agreed at the steer of 2026-12-17 ([design](DESIGN.md#a-desktop-interface-on-one-core-interface-steer-of-2026-12-17)):
+1. **Item 172, stage 1, `LeanAndMean/scramjet#29`'s core interface, as a proposal:** a document in `docs/` (as `RPC.md` was) saying the interface's commands, events and requests, how the built-ins split into actions and the full screen's pickers (RPC stage 1's part left), the in-process and stdio transports, how ACP sits on it, how the full screen moves onto it in pieces with no change of behavior, and how parity between the full screen and the desktop is checked. Read `drive.rs`'s `Front`, ACP's `Front` and Flightdeck's "Needs Scramjet" list (`~/repos/flightdeck/docs/TASKS.md`) for what the interface must carry. Nothing is refactored until the user signs it off.
 
-2. **Item 172, stage 1, `LeanAndMean/scramjet#29`'s core interface, as a proposal:** a document in `docs/` (as `RPC.md` was) saying the interface's commands, events and requests, how the built-ins split into actions and the full screen's pickers (RPC stage 1's part left), the in-process and stdio transports, how ACP sits on it, how the full screen moves onto it in pieces with no change of behavior, and how parity between the full screen and the desktop is checked. Read `drive.rs`'s `Front`, ACP's `Front` and Flightdeck's "Needs Scramjet" list (`~/repos/flightdeck/docs/TASKS.md`) for what the interface must carry. Nothing is refactored until the user signs it off.
-
-Then recommend `/darkstar:steer`: the proposal's sign-off, the approvals stage 4 needs (fetching `gpui` and what it pulls from crates.io once; running the desktop program on this machine's Windows and WSLg desktop and taking screenshots), and the 17 choices from `e1bfc1d3` to `e8ae1af8` and those after.
+Then recommend `/darkstar:steer`: the proposal's sign-off, the approvals stage 4 needs (fetching `gpui` and what it pulls from crates.io once; running the desktop program on this machine's Windows and WSLg desktop and taking screenshots), the 17 choices from `e1bfc1d3` to `e8ae1af8` and those after, and a release of 2.513.0–2.515.0.
 
 Left from 161: SubagentStop's `agent_transcript_path` should children get transcripts (a need, not scheduled).
 

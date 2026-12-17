@@ -143,6 +143,10 @@ impl App {
                 self.copy();
                 return Flow::Go;
             }
+            if key.is(Binding::CopyOther) {
+                self.copy_other();
+                return Flow::Go;
+            }
             if key.is(Binding::Quote) {
                 self.quote();
                 return Flow::Go;

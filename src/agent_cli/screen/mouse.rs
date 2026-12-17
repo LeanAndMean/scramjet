@@ -92,6 +92,8 @@ pub(super) struct Copying {
     /// The terminal's sequence that copies, if any, or the failure.
     outcome: mpsc::Receiver<Result<Option<String>, String>>,
     selection: Option<u64>,
+    /// Whether a selection whose two forms differ went as markdown, noted once copied.
+    markdown: Option<bool>,
 }
 
 /// The clipboard read for a right click, or an image's path for Ctrl+V, pasted only into the
@@ -774,23 +776,39 @@ impl App {
         }
     }
 
-    /// Copies the text selected, as shown, on a thread of its own: a clipboard tool may take a
-    /// while.
+    /// Copies the text selected, in the form `copyMarkdown` chooses, on a thread of its own: a
+    /// clipboard tool may take a while.
     pub(super) fn copy(&mut self) {
+        self.copy_as(self.copy_markdown);
+    }
+
+    /// Copies the text selected in the form `copyMarkdown` does not choose.
+    pub(super) fn copy_other(&mut self) {
+        self.copy_as(!self.copy_markdown);
+    }
+
+    /// Copies the text selected, a reply's part as its `markdown` or as shown.
+    fn copy_as(&mut self, markdown: bool) {
         if self.copying.is_some() {
             return;
         }
-        let Some((id, text)) = self.selected_text() else {
+        let Some((id, text)) = self.selected_text(markdown) else {
             return;
         };
+        let differs = self
+            .selected_text(!markdown)
+            .is_some_and(|(_, other)| other != text);
         self.edge = None;
         self.copy_text(text, Some(id));
+        if let Some(copying) = &mut self.copying {
+            copying.markdown = differs.then_some(markdown);
+        }
     }
 
     /// Copies the selection, as `copy` does, and puts it in the editor shown at the cursor as a
     /// markdown quote, then a blank line to reply on; the selection goes.
     pub(super) fn quote(&mut self) {
-        let Some((id, text)) = self.selected_text() else {
+        let Some((id, text)) = self.selected_text(self.copy_markdown) else {
             return;
         };
         let Some((editor, draft)) = self.editing() else {
@@ -803,8 +821,9 @@ impl App {
         self.clear_selection();
     }
 
-    /// The selection's id and its text as copied, if it holds any.
-    fn selected_text(&self) -> Option<(u64, String)> {
+    /// The selection's id and its text as copied, a reply's part as its `markdown` or as shown,
+    /// if it holds any.
+    fn selected_text(&self, markdown: bool) -> Option<(u64, String)> {
         let id = self.selection.as_ref()?.id;
         let selected = self.selected()?;
         let Selected {
@@ -823,14 +842,21 @@ impl App {
             true => start.1,
             false => 0,
         };
-        let text = self.copied_text(&lines, shown.start, left, end.1);
+        let text = self.copied_text(&lines, shown.start, left, end.1, markdown);
         (!text.is_empty()).then_some((id, text))
     }
 
     /// The text selected in `lines`, the conversation's from line `top` on: an error shown
     /// other than it came as it came, whole, the rest as `markdown_text` or `selection::text`
-    /// holds it.
-    fn copied_text(&self, lines: &[Line], top: usize, left: usize, right: usize) -> String {
+    /// holds it, as `markdown` says.
+    fn copied_text(
+        &self,
+        lines: &[Line],
+        top: usize,
+        left: usize,
+        right: usize,
+        markdown: bool,
+    ) -> String {
         let mut pieces = Vec::new();
         let mut at = 0;
         while at < lines.len() {
@@ -847,7 +873,7 @@ impl App {
                 usize::MAX
             };
             let part = &lines[at..at + run];
-            pieces.push(match (original, self.copy_markdown) {
+            pieces.push(match (original, markdown) {
                 (Some(original), _) => original.to_string(),
                 (None, true) => self.markdown_text(part, top + at, from, to),
                 (None, false) => selection::text(part, from, to),
@@ -903,7 +929,13 @@ impl App {
                 let _ = done.send(clipboard::copy(&text, true));
             });
         match started {
-            Ok(_) => self.copying = Some(Copying { outcome, selection }),
+            Ok(_) => {
+                self.copying = Some(Copying {
+                    outcome,
+                    selection,
+                    markdown: None,
+                })
+            }
             Err(error) => self.note(Note::Error(format!("Copy failed: {error}"))),
         }
     }
@@ -920,11 +952,16 @@ impl App {
             Err(TryRecvError::Disconnected) => Err("the clipboard failed".to_owned()),
         };
         let copied = copying.selection;
+        let markdown = copying.markdown;
         self.copying = None;
         match outcome {
             Ok(sequence) => {
                 if let Some(sequence) = sequence {
                     to_terminal(&sequence)?;
+                }
+                if let Some(markdown) = markdown {
+                    let form = if markdown { "markdown" } else { "shown" };
+                    self.note(Note::Info(format!("Copied as {form}")));
                 }
                 if self
                     .selection

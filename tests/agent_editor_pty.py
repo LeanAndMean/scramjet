@@ -5471,6 +5471,33 @@ def copy_command(read, until, send, output):
     send(b'\x04')
 
 
+def fullscreen_copy_other_form(read, until, send, output):
+    shown, on_screen = full_screen()(read, output)
+    on_screen('\u2500' * 20)
+    send(b'go\r')
+    on_screen('Done')
+    rows = ended(read, output)
+    top, bottom = rows.index(' Done: it works.') + 1, rows.index(' - two') + 1
+    drag = b'\x1b[<0;1;%dM\x1b[<32;60;%dM\x1b[<0;60;%dm' % (top, bottom, bottom)
+    # With copyMarkdown on, Ctrl+C copies a reply's markdown, and Alt+C the text shown; each notes
+    # which form went.
+    send(drag + b'\x03')
+    copied(markdown_reply)
+    on_screen('Copied as markdown')
+    send(drag + b'\x1bc')
+    copied('Done: it works.\n\n- one\n- two')
+    on_screen('Copied as shown')
+    send(b'x\x7f')
+    on_screen('Copied as shown', gone=True)
+    # Where the forms are the same, as in the prompt's row, neither is noted.
+    prompt = rows.index(' \u203a go') + 1
+    send(b'\x1b[<0;1;%dM\x1b[<32;60;%dM\x1b[<0;60;%dm\x1bc' % (prompt, prompt, prompt))
+    copied('go')
+    read(.5)
+    assert 'Copied as' not in '\n'.join(shown()), shown()
+    send(b'\x04')
+
+
 def copy_command_by_the_terminal(read, until, send, output):
     shown, on_screen = full_screen()(read, output)
     on_screen('\u2500' * 20)
@@ -5783,6 +5810,9 @@ run([], copy_command, serve_items([
 ]), rows=40, variables={'PATH': clipboard_bin + os.pathsep + env['PATH'], 'WAYLAND_DISPLAY': 'wayland-test',
                         'DISPLAY': '', 'CLIPBOARD': clipboard})
 run([], copy_command_by_the_terminal, serve_items([[message(markdown_reply)]]))
+run([], fullscreen_copy_other_form, serve_items([[message(markdown_reply)]]),
+    variables={'PATH': clipboard_bin + os.pathsep + env['PATH'], 'WAYLAND_DISPLAY': 'wayland-test', 'DISPLAY': '',
+               'CLIPBOARD': clipboard})
 # With piped input the clipboard tool copies; without one there is no terminal for OSC 52.
 for variables, said in [({'PATH': clipboard_bin + os.pathsep + env['PATH'], 'WAYLAND_DISPLAY': 'wayland-test',
                           'CLIPBOARD': clipboard}, 'Copied last agent message to clipboard'),

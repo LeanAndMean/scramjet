@@ -4,6 +4,13 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.515.0 — Alt+C copies the other form
+
+### Added
+
+- Alt+C copies the selection in the form Copy as markdown does not choose: as shown while it is on, as markdown while it is off. A copy from a reply notes which form went, "Copied as markdown" or "Copied as shown". Remappable as `tui.input.copyOther`.
+- In Apple's Terminal and iTerm2, `/hotkeys` notes that Alt with a letter (Alt+C, Alt+O, Alt+V, …) arrives only when the terminal's Option key sends Meta ("Use Option as Meta key", or iTerm2's Left Option key set to Esc+).
+
 ## 2.514.0 — A chain's earlier sessions open on their own
 
 ### Changed

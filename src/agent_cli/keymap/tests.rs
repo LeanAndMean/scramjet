@@ -417,3 +417,43 @@ fn earlier_versions_files_are_read_as_they_were() {
         assert_eq!(holders, 1, "{}", path.display());
     }
 }
+
+#[test]
+fn hotkeys_note_where_option_with_a_letter_types_a_character() {
+    let typist = |program: &str| {
+        option_typist_in(|name| match name {
+            "TERM_PROGRAM" => program.to_owned(),
+            _ => String::new(),
+        })
+    };
+    let keymap = Keymap::defaults();
+    let all = || keymap.0.iter().flatten().copied();
+    assert_eq!(typist("WezTerm"), None);
+    assert_eq!(option_note(typist("tmux"), all()), None);
+    let apple = option_note(typist("Apple_Terminal"), all()).expect("a note");
+    assert!(
+        apple.starts_with("Apple's Terminal types a character"),
+        "{apple}"
+    );
+    assert!(apple.contains("\"Use Option as Meta key\""), "{apple}");
+    for key in ["Alt+C", "Alt+O", "Alt+V", "Alt+B"] {
+        assert!(apple.contains(key), "{key} in {apple}");
+    }
+    // Alt with other keys than letters arrives, Alt+Enter so reported.
+    assert!(
+        !apple.contains("Alt+Enter") && !apple.contains("Alt+Up"),
+        "{apple}"
+    );
+    let iterm = option_note(typist("iTerm.app"), keymap.of(B::CopyOther).iter().copied());
+    assert_eq!(
+        iterm.as_deref(),
+        Some(
+            "iTerm2 types a character for Option with a letter unless the profile's Left Option \
+             key is Esc+ (Settings → Profiles → Keys): Alt+C arrives only then."
+        )
+    );
+    assert_eq!(
+        option_note(typist("iTerm.app"), keymap.of(B::Copy).iter().copied()),
+        None
+    );
+}
