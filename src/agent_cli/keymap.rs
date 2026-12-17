@@ -59,6 +59,7 @@ pub(super) enum Binding {
     Interrupt,
     Clear,
     Copy,
+    Cut,
     Exit,
     Suspend,
     ThinkingCycle,
@@ -189,7 +190,7 @@ const UNDO: &[&str] = &["ctrl+z", "ctrl+_", "ctrl+shift+-", "ctrl+-", "ctrl+/"];
 /// (`docs/keybindings.md`) where scramjet-rs's action is Scramjet's; those Scramjet lacks are
 /// named in its manner.
 #[rustfmt::skip]
-const DEFINITIONS: [Definition; 101] = [
+const DEFINITIONS: [Definition; 102] = [
     define(B::CursorUp, "tui.editor.cursorUp", &["up"], S::Navigation, "Move cursor up / browse history"),
     define(B::CursorDown, "tui.editor.cursorDown", &["down", "ctrl+n"], S::Navigation, "Move cursor down / browse history"),
     define(B::CursorLeft, "tui.editor.cursorLeft", &["left", "ctrl+b"], S::Navigation, "Move cursor left"),
@@ -229,6 +230,7 @@ const DEFINITIONS: [Definition; 101] = [
     define(B::Interrupt, "app.interrupt", &["escape"], S::Other, "Cancel autocomplete / interrupt the turn"),
     define(B::Clear, "app.clear", &["ctrl+c"], S::Other, "Clear editor (first) / exit (second)"),
     define(B::Copy, "tui.input.copy", &["ctrl+c"], S::Other, "Copy the text selected"),
+    define(B::Cut, "tui.input.cut", &["ctrl+x"], S::Other, "Cut the text selected in the prompt"),
     define(B::Exit, "app.exit", &["ctrl+d"], S::Other, "Exit (when editor is empty)"),
     define(B::Suspend, "app.suspend", &[], S::Other, "Suspend to background"),
     define(B::ThinkingCycle, "app.thinking.cycle", &["shift+tab"], S::Other, "Cycle thinking level"),

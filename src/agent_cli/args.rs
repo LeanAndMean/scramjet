@@ -356,8 +356,8 @@ does.
 Ctrl-C clears the prompt, or on an empty one interrupts a turn; on an empty prompt press it
 twice, or Ctrl-D, or type /exit, to quit. Dragging selects text, a double click a word, a triple
 click the line;
-Ctrl+C or a right click copies it, and a right click without a selection pastes the clipboard
-into the prompt. Ctrl+V (Alt+V in Windows Terminal, which keeps Ctrl+V) saves the clipboard's image to a file in the temporary directory
+Ctrl+C or a right click copies it, Ctrl+Q quotes it in the prompt, Ctrl+X cuts the prompt's, and a
+right click without a selection pastes the clipboard into the prompt. Ctrl+V (Alt+V in Windows Terminal, which keeps Ctrl+V) saves the clipboard's image to a file in the temporary directory
 and pastes its path, for the model to read. Ctrl+O shows tool results whole, or cut again. Ctrl+T
 hides reasoning summaries behind a `Thinking...` line, or shows them again. Shift+Tab sets the
 reasoning effort to the next level the model takes. Both are saved in the settings.

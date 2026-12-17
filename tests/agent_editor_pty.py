@@ -5315,6 +5315,15 @@ def fullscreen_mouse(read, until, send, output):
     on_screen('> Xhello_')
     send(b'\x05\x15')
     on_screen('hello_', gone=True)
+    # Ctrl+X cuts it: copied, then deleted, which one undo brings back.
+    send(b'cut this\x1b[1;6D\x1b[1;2D\x18')
+    copied_text(' this')
+    rows = on_screen('> cut this', gone=True)
+    assert any(row.rstrip() == '> cut' for row in rows), rows
+    send(b'\x1a')
+    on_screen('> cut this')
+    send(b'\x05\x15')
+    on_screen('cut this', gone=True)
     # A click selects nothing; Escape lets a selection go and goes back to the end.
     send(b'\x1b[<0;3;3M\x1b[<0;3;3m\x03')
     rows = on_screen('Ctrl+C again')

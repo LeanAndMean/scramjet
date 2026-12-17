@@ -4,6 +4,12 @@ What changed in each version of Scramjet, for the people using it. The newest co
 
 ## Unreleased
 
+## 2.513.0 — Ctrl+X cuts in the prompt
+
+### Added
+
+- Ctrl+X cuts the text selected in the prompt, or in a question's text box: it is copied as Ctrl+C copies it, then deleted, and Ctrl+Z brings it back in one step. Without a selection there it does nothing, and `/resume`'s and `/models`' own Ctrl+X stay theirs. Remappable as `tui.input.cut`.
+
 ## 2.512.1 — Site packages in versioned directories
 
 ### Fixed

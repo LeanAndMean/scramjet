@@ -156,11 +156,19 @@ impl App {
                 self.clear_selection();
             }
         }
-        // The prompt's own selection: the copy key copies it, which stays, and Escape lets it go.
-        if let Some((_, draft)) = self.editing()
+        // The prompt's own selection: the copy key copies it, which stays, the cut key copies and
+        // deletes it, and Escape lets it go.
+        let copying = self.copying.is_some();
+        if let Some((editor, draft)) = self.editing()
             && let Some(text) = draft.selected().map(str::to_owned)
         {
             if key.is(Binding::Copy) {
+                self.copy_text(text, None);
+                return Flow::Go;
+            }
+            // Not while an earlier copy runs, which would leave this one uncopied.
+            if key.is(Binding::Cut) && !copying {
+                editor.key(draft, Key::Press(Press::new(Code::Backspace, 0)), false);
                 self.copy_text(text, None);
                 return Flow::Go;
             }
